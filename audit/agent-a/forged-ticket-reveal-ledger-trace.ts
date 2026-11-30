@@ -15,7 +15,7 @@
  */
 
 import {
-  Constr, Data, Lucid, Blockfrost, getAddressDetails, scriptFromNative,
+  CML, Constr, Data, Lucid, Blockfrost, getAddressDetails, scriptFromNative,
   mintingPolicyToId, validatorToScriptHash, validatorToAddress,
   type Script, type UTxO,
 } from '@lucid-evolution/lucid'
@@ -88,6 +88,66 @@ function sameAssetsForAudit(a: Record<string, bigint>, b: Record<string, bigint>
     .map(([k, v]) => [k, v.toString()] as [string, string])
     .sort(([left], [right]) => left.localeCompare(right))
   return JSON.stringify(normalize(a)) === JSON.stringify(normalize(b))
+}
+
+/**
+ * Match the already-published Prize and B1 scripts to reference witnesses only.
+ * This mirrors the bounded CML witness qualification used by the EXPIRE trace.
+ */
+async function completeWithReferenceScriptWitnesses<T>(
+  expectedScriptHashes: string[],
+  build: () => Promise<T>,
+): Promise<T> {
+  const expected = new Set(expectedScriptHashes.map((hash) => hash.toLowerCase()))
+  const witnessClass = CML.PlutusScriptWitness as unknown as {
+    new_script: (script: any) => any
+    new_ref: (hash: any) => any
+  }
+  if (typeof witnessClass.new_ref !== 'function') {
+    throw new Error('CML PlutusScriptWitness.new_ref is unavailable in the pinned Lucid runtime')
+  }
+  const descriptor = Object.getOwnPropertyDescriptor(witnessClass, 'new_script')
+  if (!descriptor || typeof descriptor.value !== 'function') {
+    throw new Error('CML PlutusScriptWitness.new_script is not patchable for the bounded reference-witness probe')
+  }
+  const originalNewScript = descriptor.value as (script: any) => any
+  const referenced = new Set<string>()
+
+  Object.defineProperty(witnessClass, 'new_script', {
+    ...descriptor,
+    value: (script: any) => {
+      const hash = script.hash()
+      const hashHex = hash.to_hex().toLowerCase()
+      if (!expected.has(hashHex)) {
+        return originalNewScript.call(witnessClass, script)
+      }
+      referenced.add(hashHex)
+      console.log(JSON.stringify({
+        revealReferenceWitnessIntercepted: hashHex,
+        scriptBytes: typeof script.to_bytes === 'function' ? script.to_bytes().length : null,
+      }))
+      return witnessClass.new_ref(hash)
+    },
+  })
+
+  try {
+    const result = await build()
+    const missing = [...expected].filter((hash) => !referenced.has(hash))
+    if (missing.length > 0) {
+      throw new Error(
+        'Lucid did not route every Reveal script through a reference witness: ' +
+        missing.join(', '),
+      )
+    }
+    console.log(JSON.stringify({
+      revealReferenceWitnesses: 'CML.new_ref',
+      referencedScriptHashes: [...referenced].sort(),
+      inlineFallbackForExpectedScripts: false,
+    }))
+    return result
+  } finally {
+    Object.defineProperty(witnessClass, 'new_script', descriptor)
+  }
 }
 
 function hashJson(value: unknown): string {
@@ -733,24 +793,32 @@ if (validatorToScriptHash((poolReferenceInput as any).scriptRef) !== expectedPoo
 }
 
 const revealEvaluationStart = evaluationCalls.length
-const reveal = await lucid
-  .newTx()
-  .readFrom([prizeReferenceInput, poolReferenceInput])
-  .collectFrom([prizeUtxo], c(1, [toHex(playerSecret)]))
-  .collectFrom([poolUtxo], c(2, [PRICE_USDM]))
-  .pay.ToContract(
-    scripts.prizeAddress as string,
-    { kind: 'inline', value: Data.to(postPrizeDatum) },
-    prizeUtxo.assets,
-  )
-  .pay.ToContract(
-    scripts.b1PrizePoolAddress as string,
-    { kind: 'inline', value: Data.to(postPoolDatum) },
-    poolUtxo.assets,
-  )
-  .addSigner(address)
-  .validTo(Number(expiresAt))
-  .complete()
+const reveal = await completeWithReferenceScriptWitnesses(
+  [
+    validatorToScriptHash(scripts.prizeValidator as Script),
+    validatorToScriptHash(scripts.b1PrizePool as Script),
+  ],
+  () => lucid
+    .newTx()
+    .readFrom([prizeReferenceInput, poolReferenceInput])
+    .attach.SpendingValidator(scripts.prizeValidator as Script)
+    .attach.SpendingValidator(scripts.b1PrizePool as Script)
+    .collectFrom([prizeUtxo], c(1, [toHex(playerSecret)]))
+    .collectFrom([poolUtxo], c(2, [PRICE_USDM]))
+    .pay.ToContract(
+      scripts.prizeAddress as string,
+      { kind: 'inline', value: Data.to(postPrizeDatum) },
+      prizeUtxo.assets,
+    )
+    .pay.ToContract(
+      scripts.b1PrizePoolAddress as string,
+      { kind: 'inline', value: Data.to(postPoolDatum) },
+      poolUtxo.assets,
+    )
+    .addSigner(address)
+    .validTo(Number(expiresAt))
+    .complete({ localUPLCEval: false }),
+)
 
 let signedReveal: any = null
 /*
