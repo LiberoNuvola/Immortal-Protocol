@@ -256,6 +256,14 @@ jobs:
           IMMORTAL_EXPIRE_AIKEN_V3: "0"
         run: node --import tsx/esm audit/cardano-integration/expire-ledger-trace.ts
 
+      - name: Execute Haskell V2 Revealed Win EXPIRE trace
+        id: expire-revealed-win
+        continue-on-error: true
+        env:
+          IMMORTAL_EXPIRE_CASE: revealed-win
+          IMMORTAL_EXPIRE_AIKEN_V3: "0"
+        run: node --import tsx/esm audit/cardano-integration/expire-ledger-trace.ts
+
       - name: Execute adversarial EXPIRE without ticket NFT (must reject)
         id: expire-no-ticket
         continue-on-error: true
@@ -272,6 +280,7 @@ jobs:
           FORGED_TICKET_REVEAL_OUTCOME: ${{ steps.forged-ticket-reveal.outcome }}
           EXPIRE_PENDING_OUTCOME: ${{ steps.expire-pending.outcome }}
           EXPIRE_REVEALED_LOSS_OUTCOME: ${{ steps.expire-revealed-loss.outcome }}
+          EXPIRE_REVEALED_WIN_OUTCOME: ${{ steps.expire-revealed-win.outcome }}
           EXPIRE_NO_TICKET_OUTCOME: ${{ steps.expire-no-ticket.outcome }}
         run: |
           set -euo pipefail
@@ -281,6 +290,7 @@ jobs:
             "Forged-ticket Reveal:$FORGED_TICKET_REVEAL_OUTCOME" \
             "Pending EXPIRE:$EXPIRE_PENDING_OUTCOME" \
             "Revealed Loss EXPIRE:$EXPIRE_REVEALED_LOSS_OUTCOME" \
+            "Revealed Win EXPIRE:$EXPIRE_REVEALED_WIN_OUTCOME" \
             "EXPIRE without ticket NFT:$EXPIRE_NO_TICKET_OUTCOME"; do
             echo "$item"
             case "$item" in
