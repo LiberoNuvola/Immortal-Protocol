@@ -24,11 +24,11 @@ runs:
         }
         package_path.write_text(json.dumps(package, indent=2) + "\n")
 
-        for directory in ("src", "Adapter"):
+        for directory in ("src", "Adapter", "audit/agent-a"):
             scoped = Path(directory) / "package.json"
             if scoped.exists():
                 raise SystemExit(f"Unexpected existing scoped package boundary: {scoped}")
             scoped.write_text(json.dumps({"type": "module"}) + "\n")
 
         print("Legacy lucid-cardano ESM runtime normalized")
-        print("Scoped repository TS modules to ESM")
+        print("Scoped repository TS modules to ESM (src, Adapter, audit/agent-a)")
