@@ -850,12 +850,12 @@ const bootstrap = await traceExpireBuilder('bootstrap-mint-and-fixture-outputs',
   .pay.ToContract(
     scripts.prizeAddress as string,
     { kind: 'inline', value: Data.to(prePrizeDatum) },
-    {
-      lovelace: 3_000_000n,
-      ...(OMIT_TICKET_NFT ? {} : { [ticketUnit]: 1n }),
-    },
+    { lovelace: 3_000_000n },
   )
-  .pay.ToAddress(address, { lovelace: 2_000_000n })
+  .pay.ToAddress(address, {
+    lovelace: 2_000_000n,
+    ...(OMIT_TICKET_NFT ? {} : { [ticketUnit]: 1n }),
+  })
   .addSigner(address)
   .complete())
 
@@ -882,9 +882,11 @@ const walletTicketQuantityBefore = walletUtxos.reduce(
   (sum, u) => sum + (u.assets[ticketUnit] ?? 0n),
   0n,
 )
-if (walletTicketQuantityBefore !== 0n) {
+const expectedWalletTicketQuantityBefore = OMIT_TICKET_NFT ? 0n : 1n
+if (walletTicketQuantityBefore !== expectedWalletTicketQuantityBefore) {
   throw new Error(
-    'unexpected ticket NFT quantity in wallet before EXPIRE: ' + walletTicketQuantityBefore.toString(),
+    'unexpected wallet ticket NFT quantity before EXPIRE: expected ' +
+    expectedWalletTicketQuantityBefore.toString() + ', observed ' + walletTicketQuantityBefore.toString(),
   )
 }
 
@@ -898,11 +900,10 @@ if (!prizeUtxo || !poolUtxo) {
   throw new Error('EXPIRE bootstrap did not materialize its exact Prize and Pool outpoints')
 }
 const prizeTicketQuantity = prizeUtxo.assets[ticketUnit] ?? 0n
-const expectedPrizeTicketQuantity = OMIT_TICKET_NFT ? 0n : 1n
-if (prizeTicketQuantity !== expectedPrizeTicketQuantity) {
+if (prizeTicketQuantity !== 0n) {
   throw new Error(
-    'unexpected ticket NFT quantity in Prize input: expected ' +
-    expectedPrizeTicketQuantity.toString() + ', observed ' + prizeTicketQuantity.toString(),
+    'Prize input unexpectedly contains the independently held ticket NFT: ' +
+    prizeTicketQuantity.toString(),
   )
 }
 
@@ -979,11 +980,11 @@ if (
   throw new Error('EXPIRE reference-script hash mismatch')
 }
 
-const unexpectedNonLovelacePrizeAssets = Object.entries(prizeUtxo.assets).filter(
-  ([unit, quantity]) => unit !== 'lovelace' && unit !== ticketUnit && quantity !== 0n,
+const nonLovelacePrizeAssets = Object.entries(prizeUtxo.assets).filter(
+  ([unit, quantity]) => unit !== 'lovelace' && quantity !== 0n,
 )
-if (unexpectedNonLovelacePrizeAssets.length > 0) {
-  throw new Error('expired Prize UTxO carries an unexpected non-ticket asset')
+if (nonLovelacePrizeAssets.length > 0) {
+  throw new Error('expired Prize UTxO unexpectedly carries non-ADA assets')
 }
 
 const preStateFingerprint = hashJson({
@@ -1083,7 +1084,6 @@ try {
       .collectFrom([poolUtxo], Data.to(c(4)))
       .pay.ToAddress(address, {
         lovelace: prizeUtxo.assets.lovelace ?? 0n,
-        ...(OMIT_TICKET_NFT ? {} : { [ticketUnit]: prizeTicketQuantity }),
       })
       .pay.ToContract(
         scripts.b1PrizePoolAddress as string,
@@ -1264,7 +1264,8 @@ const actionFingerprint = hashJson({
   poolInput: ref(poolUtxo),
   ticketPolicyId: testPolicyId,
   ticketNameHex: TICKET_NAME_HEX,
-  ticketInputNftQuantity: prizeTicketQuantity,
+  prizeInputNftQuantity: prizeTicketQuantity,
+  walletTicketQuantityBefore,
   priceUsdm: PRICE_USDM,
   expiresAt,
 })
