@@ -14,7 +14,11 @@
  * are changed by this trace.
  */
 
-import { Constr, Data, Lucid, Blockfrost, getAddressDetails, nativeScriptFromJson, type Script, type UTxO } from 'lucid-cardano'
+import {
+  Constr, Data, Lucid, Blockfrost, getAddressDetails, scriptFromNative,
+  mintingPolicyToId, validatorToScriptHash, validatorToAddress,
+  type Script, type UTxO,
+} from '@lucid-evolution/lucid'
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 
@@ -66,14 +70,14 @@ type NativeScript = { type: 'sig'; keyHash: string } | {
 }
 
 function nativePolicy(lucid: any, keyHash: string): Script {
-  return nativeScriptFromJson({
+  return scriptFromNative({
     type: 'all',
     scripts: [{ type: 'sig', keyHash }],
   } as NativeScript)
 }
 
 function callerControlledTicketPolicy(lucid: any, keyHash: string): Script {
-  return nativeScriptFromJson({
+  return scriptFromNative({
     type: 'any',
     scripts: [{ type: 'sig', keyHash }],
   } as NativeScript)
@@ -171,7 +175,30 @@ const wallet = JSON.parse(
   readFileSync('/tmp/immortal-yaci-test-wallet.json', 'utf8'),
 )
 const provider = new Blockfrost(API, '')
-const lucid = await Lucid.new(provider, 'Preprod')
+const latestBlock = await (await fetch(API + '/blocks/latest')).json() as {
+  slot: number
+  time: number
+}
+if (
+  !Number.isSafeInteger(latestBlock.slot) ||
+  latestBlock.slot < 0 ||
+  !Number.isSafeInteger(latestBlock.time) ||
+  latestBlock.time <= 0
+) {
+  throw new Error('Yaci /blocks/latest lacks slot/time: ' + JSON.stringify(latestBlock))
+}
+const latestBlockTimeMs = latestBlock.time < 100_000_000_000
+  ? latestBlock.time * 1000
+  : latestBlock.time
+if (!Number.isSafeInteger(latestBlockTimeMs) || latestBlockTimeMs <= 0) {
+  throw new Error('Yaci /blocks/latest has invalid normalized time: ' + JSON.stringify(latestBlock))
+}
+const devnetSlotConfig = {
+  zeroTime: latestBlockTimeMs,
+  zeroSlot: latestBlock.slot,
+  slotLength: 1000,
+}
+
 const protocolParameters = await provider.getProtocolParameters()
 const jsonReplacer = (_key: string, value: unknown) =>
   typeof value === 'bigint' ? value.toString() : value
@@ -179,20 +206,164 @@ console.log(JSON.stringify({
   protocolParametersCostModelLengths: Object.fromEntries(
     Object.entries(protocolParameters.costModels ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v.length : typeof v]),
   ),
+  devnetSlotConfig,
 }, null, 2))
-lucid.selectWalletFromSeed(SEED)
 
-const address = await lucid.wallet.address()
+type EvaluationUTxO = {
+  txHash: string
+  outputIndex: number
+  address: string
+  assets: Record<string, bigint>
+  datumHash?: string | null
+  datum?: string | null
+  scriptRef?: { type: string; script: string } | null
+}
+type EvaluationRedeemer = {
+  redeemer_tag: string
+  redeemer_index: number
+  ex_units: { mem: number; steps: number }
+}
+type YaciEvaluationResponse = {
+  fault?: unknown
+  result?: { EvaluationResult?: Record<string, { memory: number; steps: number }> }
+  message?: string
+}
+
+const EX_UNITS_SAFETY_MARGIN_BPS = 100
+const EX_UNITS_DENOMINATOR = 10_000n
+const evaluationCalls: EvaluationRedeemer[][] = []
+
+function withExUnitsSafetyMargin(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error('Yaci returned invalid execution units: ' + String(value))
+  }
+  return Number(
+    (BigInt(value) * (EX_UNITS_DENOMINATOR + BigInt(EX_UNITS_SAFETY_MARGIN_BPS))
+      + EX_UNITS_DENOMINATOR - 1n) / EX_UNITS_DENOMINATOR,
+  )
+}
+
+async function evaluateYaciTx(
+  tx: string,
+  additionalUTxOs: EvaluationUTxO[] = [],
+): Promise<EvaluationRedeemer[]> {
+  const cbor = tx.startsWith('0x') ? tx.slice(2) : tx
+  if (!/^[0-9a-fA-F]+$/.test(cbor) || cbor.length % 2 !== 0) {
+    throw new Error('Yaci received invalid transaction CBOR: ' + cbor.slice(0, 80))
+  }
+
+  const additionalUtxoSet = additionalUTxOs.map((utxo) => [
+    { txId: utxo.txHash, index: utxo.outputIndex },
+    {
+      address: utxo.address,
+      value: {
+        ada: { lovelace: Number(utxo.assets.lovelace ?? 0n) },
+        ...Object.entries(utxo.assets)
+          .filter(([unit]) => unit !== 'lovelace')
+          .reduce<Record<string, Record<string, number>>>((assets, [unit, amount]) => {
+            const policyId = unit.slice(0, 56)
+            const assetName = unit.slice(56)
+            assets[policyId] ??= {}
+            assets[policyId][assetName] = Number(amount)
+            return assets
+          }, {}),
+      },
+      ...(utxo.datumHash ? { datumHash: utxo.datumHash } : {}),
+      ...(utxo.datum ? { datum: utxo.datum } : {}),
+      ...(utxo.scriptRef
+        ? {
+            script: {
+              [utxo.scriptRef.type === 'PlutusV1'
+                ? 'plutus:v1'
+                : utxo.scriptRef.type === 'PlutusV3'
+                  ? 'plutus:v3'
+                  : 'plutus:v2']: utxo.scriptRef.script,
+            },
+          }
+        : {}),
+    },
+  ])
+
+  const response = await fetch(API + '/utils/txs/evaluate/utxos', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      cbor,
+      ...(additionalUtxoSet.length ? { additionalUtxoSet } : {}),
+    }),
+  })
+  const raw = await response.text()
+  let parsed: YaciEvaluationResponse
+  try {
+    parsed = JSON.parse(raw) as YaciEvaluationResponse
+  } catch {
+    parsed = { message: raw }
+  }
+  if (!response.ok || parsed.fault || !parsed.result?.EvaluationResult) {
+    throw new Error('Yaci Reveal evaluation failed (HTTP ' + response.status + '): ' + raw.slice(0, 3500))
+  }
+  return Object.entries(parsed.result.EvaluationResult).map(([pointer, data]) => {
+    const [redeemer_tag, redeemer_index] = pointer.split(':')
+    return {
+      redeemer_tag,
+      redeemer_index: Number(redeemer_index),
+      ex_units: { mem: Number(data.memory), steps: Number(data.steps) },
+    }
+  })
+}
+
+const providerWithEvaluation = provider as Blockfrost & {
+  evaluateTx: (tx: string, additionalUTxOs?: EvaluationUTxO[]) => Promise<EvaluationRedeemer[]>
+}
+providerWithEvaluation.evaluateTx = async (tx, additionalUTxOs = []) => {
+  const measured = await evaluateYaciTx(tx, additionalUTxOs)
+  const budgeted = measured.map((redeemer) => ({
+    ...redeemer,
+    ex_units: {
+      mem: withExUnitsSafetyMargin(redeemer.ex_units.mem),
+      steps: withExUnitsSafetyMargin(redeemer.ex_units.steps),
+    },
+  }))
+  if (budgeted.some((x) =>
+    x.redeemer_tag !== 'spend' ||
+    !Number.isSafeInteger(x.redeemer_index) ||
+    x.redeemer_index < 0
+  )) {
+    throw new Error('Yaci Reveal expected valid spending redeemers; got ' + JSON.stringify(budgeted))
+  }
+  evaluationCalls.push(budgeted)
+  console.log(JSON.stringify({
+    yaciEvaluation: 'reveal-harness',
+    measured,
+    budgeted,
+    safetyMarginBps: EX_UNITS_SAFETY_MARGIN_BPS,
+  }))
+  return budgeted
+}
+
+const lucid = await Lucid(providerWithEvaluation, 'Preprod', {
+  slotConfig: devnetSlotConfig,
+})
+lucid.selectWallet.fromSeed(SEED)
+
+const referenceLucid = await Lucid(providerWithEvaluation, 'Preprod', {
+  slotConfig: devnetSlotConfig,
+})
+referenceLucid.selectWallet.fromSeed(SEED, { accountIndex: 1 })
+
+const address = await lucid.wallet().address()
+const referenceAddress = await referenceLucid.wallet().address()
+if (referenceAddress === address) {
+  throw new Error('reference-script receiver must be isolated from the spending wallet')
+}
 const details = getAddressDetails(address)
 const keyHash = details.paymentCredential && details.paymentCredential.hash
 if (!keyHash) throw new Error('test wallet has no payment key hash')
 
 const testPolicy = nativePolicy(lucid, keyHash)
-const testPolicyId = typeof lucid.utils.mintingPolicyToId === 'function' ? lucid.utils.mintingPolicyToId(testPolicy) : lucid.utils.validatorToScriptHash(testPolicy)
+const testPolicyId = mintingPolicyToId(testPolicy)
 const attackerTicketPolicy = callerControlledTicketPolicy(lucid, keyHash)
-const attackerTicketPolicyId = typeof lucid.utils.mintingPolicyToId === 'function'
-  ? lucid.utils.mintingPolicyToId(attackerTicketPolicy)
-  : lucid.utils.validatorToScriptHash(attackerTicketPolicy)
+const attackerTicketPolicyId = mintingPolicyToId(attackerTicketPolicy)
 if (attackerTicketPolicyId === testPolicyId) {
   throw new Error('attacker ticket policy unexpectedly aliases the Pool authority policy')
 }
@@ -203,7 +374,14 @@ const liquidityUnit = testPolicyId + liquidityTokenNameHex
 const ticketUnit = attackerTicketPolicyId + TICKET_NAME_HEX
 
 const scripts = buildScriptsFromLucid(
-  lucid,
+  {
+    ...lucid,
+    utils: {
+      validatorToScriptHash,
+      mintingPolicyToId,
+      validatorToAddress: (script: Script) => validatorToAddress('Preprod', script),
+    },
+  },
   defaultPrizeTable,
   keyHash,
   ORACLE_STATE_POLICY_ID,
@@ -385,10 +563,10 @@ const bootstrap = await lucid
     },
     Data.void(),
   )
-  .attachMintingPolicy(testPolicy)
-  .payToContract(
+  .attach.MintingPolicy(testPolicy)
+  .pay.ToContract(
     scripts.b1PrizePoolAddress,
-    { inline: Data.to(initialPoolDatum) },
+    { kind: 'inline', value: Data.to(initialPoolDatum) },
     {
       lovelace: 5_000_000n,
       [poolUnit]: 1n,
@@ -398,7 +576,7 @@ const bootstrap = await lucid
   .addSigner(address)
   .complete()
 
-const bootstrapSigned = await bootstrap.sign().complete()
+const bootstrapSigned = await bootstrap.sign.withWallet().complete()
 const bootstrapHash = await bootstrapSigned.submit()
 await lucid.awaitTx(bootstrapHash)
 
@@ -416,26 +594,26 @@ const initialPoolUtxo = initialPoolUtxos.find(
 const issue = await lucid
   .newTx()
   .collectFrom([initialPoolUtxo], c(1, [PRICE_USDM]))
-  .attachSpendingValidator(scripts.b1PrizePool as Script)
+  .attach.SpendingValidator(scripts.b1PrizePool as Script)
   .mintAssets({ [ticketUnit]: 1n }, Data.void())
-  .attachMintingPolicy(attackerTicketPolicy)
-  .payToContract(
+  .attach.MintingPolicy(attackerTicketPolicy)
+  .pay.ToContract(
     scripts.b1PrizePoolAddress as string,
-    { inline: Data.to(issuedPoolDatum) },
+    { kind: 'inline', value: Data.to(issuedPoolDatum) },
     initialPoolUtxo.assets,
   )
-  .payToContract(
+  .pay.ToContract(
     scripts.prizeAddress as string,
-    { inline: Data.to(prePrizeDatum) },
+    { kind: 'inline', value: Data.to(prePrizeDatum) },
     { lovelace: 3_000_000n },
   )
-  .payToAddress(address, {
+  .pay.ToAddress(address, {
     lovelace: 3_000_000n,
     [ticketUnit]: 1n,
   })
   .addSigner(address)
   .complete()
-const issueSigned = await issue.sign().complete()
+const issueSigned = await issue.sign.withWallet().complete()
 const issueHash = await issueSigned.submit()
 await lucid.awaitTx(issueHash)
 
@@ -503,29 +681,31 @@ const preStateFingerprint = hashJson({
 // Publish the two validator scripts as reference-script UTxOs before building Reveal.
 const prizeReferenceTx = await lucid
   .newTx()
-  .payToAddressWithData(
-    address,
-    { scriptRef: scripts.prizeValidator as Script },
+  .pay.ToAddressWithData(
+    referenceAddress,
+    undefined,
     { lovelace: 2_000_000n },
+    scripts.prizeValidator as Script,
   )
-  .complete()
-const prizeReferenceSigned = await prizeReferenceTx.sign().complete()
+  .complete({ localUPLCEval: false })
+const prizeReferenceSigned = await prizeReferenceTx.sign.withWallet().complete()
 const prizeReferenceHash = await prizeReferenceSigned.submit()
 await lucid.awaitTx(prizeReferenceHash)
 
 const poolReferenceTx = await lucid
   .newTx()
-  .payToAddressWithData(
-    address,
-    { scriptRef: scripts.b1PrizePool as Script },
+  .pay.ToAddressWithData(
+    referenceAddress,
+    undefined,
     { lovelace: 2_000_000n },
+    scripts.b1PrizePool as Script,
   )
-  .complete()
-const poolReferenceSigned = await poolReferenceTx.sign().complete()
+  .complete({ localUPLCEval: false })
+const poolReferenceSigned = await poolReferenceTx.sign.withWallet().complete()
 const poolReferenceHash = await poolReferenceSigned.submit()
 await lucid.awaitTx(poolReferenceHash)
 
-const referenceUtxos = await lucid.utxosAt(address)
+const referenceUtxos = await referenceLucid.utxosAt(referenceAddress)
 const prizeReferenceUtxo = referenceUtxos.find((u) => u.txHash === prizeReferenceHash)
 const poolReferenceUtxo = referenceUtxos.find((u) => u.txHash === poolReferenceHash)
 if (!prizeReferenceUtxo || !poolReferenceUtxo) {
@@ -543,28 +723,29 @@ const poolReferenceInput = {
   scriptRef: (poolReferenceUtxo as any).scriptRef ?? scripts.b1PrizePool,
 }
 
-const expectedPrizeHash = lucid.utils.validatorToScriptHash(scripts.prizeValidator as Script)
-const expectedPoolHash = lucid.utils.validatorToScriptHash(scripts.b1PrizePool as Script)
-if (lucid.utils.validatorToScriptHash((prizeReferenceInput as any).scriptRef) !== expectedPrizeHash) {
+const expectedPrizeHash = validatorToScriptHash(scripts.prizeValidator as Script)
+const expectedPoolHash = validatorToScriptHash(scripts.b1PrizePool as Script)
+if (validatorToScriptHash((prizeReferenceInput as any).scriptRef) !== expectedPrizeHash) {
   throw new Error('PrizeValidator reference script hash mismatch')
 }
-if (lucid.utils.validatorToScriptHash((poolReferenceInput as any).scriptRef) !== expectedPoolHash) {
+if (validatorToScriptHash((poolReferenceInput as any).scriptRef) !== expectedPoolHash) {
   throw new Error('B1PrizePool reference script hash mismatch')
 }
 
+const revealEvaluationStart = evaluationCalls.length
 const reveal = await lucid
   .newTx()
   .readFrom([prizeReferenceInput, poolReferenceInput])
   .collectFrom([prizeUtxo], c(1, [toHex(playerSecret)]))
   .collectFrom([poolUtxo], c(2, [PRICE_USDM]))
-  .payToContract(
+  .pay.ToContract(
     scripts.prizeAddress as string,
-    { inline: Data.to(postPrizeDatum) },
+    { kind: 'inline', value: Data.to(postPrizeDatum) },
     prizeUtxo.assets,
   )
-  .payToContract(
+  .pay.ToContract(
     scripts.b1PrizePoolAddress as string,
-    { inline: Data.to(postPoolDatum) },
+    { kind: 'inline', value: Data.to(postPoolDatum) },
     poolUtxo.assets,
   )
   .addSigner(address)
@@ -579,15 +760,31 @@ let signedReveal: any = null
  */
 const executionAdapter = createCardanoExecutionAdapter({
   signTx: async (tx: unknown) => {
-    signedReveal = await lucid.signTx(tx as any)
+    signedReveal = await (tx as any).sign.withWallet().complete()
     return signedReveal
   },
-  submitTx: async (signedTx: unknown) => lucid.submitTx(signedTx as any),
+  submitTx: async (signedTx: unknown) => (signedTx as any).submit(),
 })
 const submission = await executionAdapter.submitInfrastructure(reveal)
 const txHash = submission.transactionRef
 if (!signedReveal) throw new Error('Adapter did not retain the signed Reveal for replay evidence')
-const txCbor = signedReveal.toCBOR()
+const revealEvaluation = evaluationCalls.slice(revealEvaluationStart)
+const revealEvaluations = revealEvaluation.at(-1) ?? []
+if (
+  revealEvaluations.length !== 2 ||
+  revealEvaluations.some((x) => x.redeemer_tag !== 'spend') ||
+  new Set(revealEvaluations.map((x) => x.redeemer_index)).size !== 2
+) {
+  throw new Error('Reveal must be evaluated by Yaci with exactly two distinct spending redeemers; got ' + JSON.stringify(revealEvaluations))
+}
+console.log(JSON.stringify({
+  revealLedgerEvaluator: 'yaci-ogmios',
+  revealSpendingRedeemers: revealEvaluations,
+  yaciEvaluationCallCount: revealEvaluation.length,
+}))
+const txCbor = typeof signedReveal.toCBOR === 'function'
+  ? signedReveal.toCBOR()
+  : Buffer.from(signedReveal.toTransaction().to_bytes()).toString('hex')
 const txBytes = Buffer.from(txCbor, 'hex').length
 console.log(JSON.stringify({
   revealSerializedBytes: txBytes,
@@ -679,7 +876,7 @@ assertCardanoObservedTransitionBinding(evidence, {
 let replayRejected = false
 let replayError = ''
 try {
-  await lucid.submitTx(signedReveal)
+  await signedReveal.submit()
 } catch (error) {
   replayRejected = true
   replayError = error instanceof Error ? error.message : String(error)
