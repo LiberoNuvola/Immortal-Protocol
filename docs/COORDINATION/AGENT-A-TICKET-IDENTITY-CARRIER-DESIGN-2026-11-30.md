@@ -17,7 +17,7 @@ The candidate design therefore has two distinct proofs:
 
 The receipt is not the ticket and carries no economic value. It is a one-use proof that the exact Prize datum was admitted through the canonical issuance path.
 
-This is a candidate topology to validate with Plutus and Yaci tests. No validator, policy, datum ABI or economic rule is changed by this document.
+This is a candidate topology to validate with Plutus and Yaci tests. It is an Agent A component and must be implemented independently; do not reuse, modify or couple it to Agent B's B2 Control Carrier. No validator, policy, datum ABI or economic rule is changed by this document.
 
 ## 2. Source-grounded findings
 
