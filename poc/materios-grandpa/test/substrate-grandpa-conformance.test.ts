@@ -284,6 +284,31 @@ describe("Substrate finality-grandpa 0.16.2 commit conformance", () => {
     expect(result.totalWeight).toBe(4n);
   });
 
+  it("rejects a trusted voter's fork that is below the all-commit base but not below the round's trusted-voter base", async () => {
+    const outerBase = header(100n, zeroHash, 0xb5);
+    const roundBase = header(101n, outerBase.hash, 0xb6);
+    const competingFork = header(101n, outerBase.hash, 0xb7);
+    const child = header(102n, roundBase.hash, 0xb8);
+
+    await expect(verify(justification(
+      child,
+      [
+        signed(1, roundBase, 0x11),
+        signed(2, competingFork, 0x22),
+        signed(3, child, 0x33),
+        signed(4, child, 0x44),
+        {
+          precommit: { targetHash: outerBase.hash, targetNumber: outerBase.number },
+          signer: new Uint8Array(32).fill(99),
+          signature: new Uint8Array(64).fill(0x55),
+        },
+      ],
+      [roundBase, competingFork, child],
+    ))).rejects.toMatchObject({
+      code: "PRECOMMIT_TARGET_NOT_DESCENDANT",
+    });
+  });
+
   it("rejects ancestry headers not used by any precommit route", async () => {
     const base = header(100n, zeroHash, 0xa0);
     const target = header(101n, base.hash, 0xa1);
