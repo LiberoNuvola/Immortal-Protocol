@@ -44,6 +44,8 @@ export type VerificationErrorCode =
   | "INVALID_SIGNER"
   | "UNKNOWN_AUTHORITY"
   | "DUPLICATE_SIGNER"
+  | "COMMIT_TARGET_NOT_PRECOMMIT_GHOST"
+  | "AMBIGUOUS_PRECOMMIT_GHOST"
   | "INVALID_SIGNATURE"
   | "INSUFFICIENT_WEIGHT"
   | "INVALID_ANCESTRY"
@@ -90,151 +92,274 @@ export interface VerificationOptions {
  * This is deliberately exported for FinalityProof verification; it does not
  * alter the existing verifier's authority-set trust boundary.
  */
-export function verifyJustificationAncestry(
-  justification: GrandpaJustification
-): void {
-  verifyPrecommitAncestry(
-    justification.votesAncestries,
-    justification.commit.precommits,
-    justification.commit.targetHash,
-    justification.commit.targetNumber
-  );
-}
-
 /**
- * Verify the ancestry semantics of a GRANDPA justification.
+ * Verify a Substrate GRANDPA justification using the round base and GHOST
+ * rules implemented by finality-grandpa 0.16.2.
  *
- * Materios uses the standard Substrate GRANDPA justification shape:
- * `votesAncestries` contains the headers needed to connect precommit targets
- * to the commit target. The commit target itself is the base and is therefore
- * not required to appear in `votesAncestries`.
+ * The round base is the lowest precommit target from a trusted voter. All
+ * precommit targets (including duplicates, equivocations and non-voters)
+ * must have a complete ancestry route to that base. Exact repeated headers
+ * collapse in Substrate's AncestryChain HashMap and are therefore accepted.
  *
- * A precommit on the commit target is valid without an ancestry header. A
- * precommit on a descendant must have every intermediate header required to
- * walk back to the commit target. Headers may be shared by several routes.
- *
- * This mirrors the upstream AncestryChain model: duplicate ancestry headers
- * are invalid, and headers that are not consumed by a successful route are
- * redundant in strict verification.
+ * VoteTracker counts one weight per voter: an exact repeated (precommit,
+ * signature) is ignored; the first distinct second vote marks an equivocation;
+ * later distinct votes are ignored. An equivocator's weight is then included
+ * at every node in the round's vote graph. The commit target must be the
+ * resulting precommit-GHOST, not the ancestry base.
  */
-function verifyPrecommitAncestry(
-  headers: readonly GrandpaAncestryHeader[] | undefined,
-  precommits: GrandpaJustification["commit"]["precommits"],
-  baseHash: Uint8Array,
-  baseNumber: bigint
+export function verifyJustificationAncestry(
+  justification: GrandpaJustification,
+  trusted: TrustedAuthorityState
 ): void {
+  const precommits = justification.commit.precommits;
+  if (precommits.length === 0) {
+    throw new VerificationError("INSUFFICIENT_WEIGHT");
+  }
+
+  const trustedKeys = new Set(
+    trusted.authorities.map(authority => bytesToHex(authority.publicKey))
+  );
+  const trustedPrecommits = precommits.filter(
+    signed => trustedKeys.has(bytesToHex(signed.signer))
+  );
+
+  if (trustedPrecommits.length === 0) {
+    throw new VerificationError("INSUFFICIENT_WEIGHT");
+  }
+
+  // Substrate's validate_commit chooses the first precommit with the lowest
+  // block number as the round base, before the round tracker deduplicates votes.
+  let base = trustedPrecommits[0]!.precommit;
+  for (const signed of trustedPrecommits.slice(1)) {
+    if (signed.precommit.targetNumber < base.targetNumber) {
+      base = signed.precommit;
+    }
+  }
+
+  const baseHash = base.targetHash;
+  const baseNumber = base.targetNumber;
+  const baseKey = bytesToHex(baseHash);
+
   if (baseHash.length !== 32) {
-    throw new VerificationError("TARGET_HASH_MISMATCH");
+    throw new VerificationError("PRECOMMIT_TARGET_MISSING");
   }
-
   if (baseNumber < 0n || baseNumber > 0xffffffffn) {
-    throw new VerificationError("TARGET_NUMBER_MISMATCH");
+    throw new VerificationError("PRECOMMIT_TARGET_NUMBER_MISMATCH");
   }
 
-  const evidence = headers ?? [];
   const verified = new Map<string, VerifiedHeader>();
-
-  for (const header of evidence) {
+  for (const evidence of justification.votesAncestries ?? []) {
     let checked: VerifiedHeader;
-
     try {
-      checked = verifyHeaderEvidence(header);
+      checked = verifyHeaderEvidence(evidence);
     } catch {
       throw new VerificationError("INVALID_ANCESTRY");
     }
 
     const key = bytesToHex(checked.hash);
-
-    if (verified.has(key)) {
-      throw new VerificationError("DUPLICATE_ANCESTRY_HEADER");
+    const previous = verified.get(key);
+    if (previous) {
+      // The upstream Substrate AncestryChain collects headers into a HashMap:
+      // repeated copies of the same canonical header do not add another node.
+      if (!equalBytes(previous.rawHeader, checked.rawHeader)) {
+        throw new VerificationError("DUPLICATE_ANCESTRY_HEADER");
+      }
+      continue;
     }
-
     verified.set(key, checked);
   }
 
-  const used = new Set<string>();
-
-  for (const signed of precommits) {
-    const targetHash = signed.precommit.targetHash;
-    const targetNumber = signed.precommit.targetNumber;
-
+  const routeFor = (
+    targetHash: Uint8Array,
+    targetNumber: bigint
+  ): string[] => {
     if (targetHash.length !== 32) {
       throw new VerificationError("PRECOMMIT_TARGET_MISSING");
     }
-
     if (targetNumber < 0n || targetNumber > 0xffffffffn) {
       throw new VerificationError("PRECOMMIT_TARGET_NUMBER_MISMATCH");
     }
 
-    if (equalBytes(targetHash, baseHash)) {
+    const targetKey = bytesToHex(targetHash);
+    if (targetKey === baseKey) {
       if (targetNumber !== baseNumber) {
-        throw new VerificationError(
-          "PRECOMMIT_TARGET_NUMBER_MISMATCH"
-        );
+        throw new VerificationError("PRECOMMIT_TARGET_NUMBER_MISMATCH");
       }
-
-      continue;
+      return [baseKey];
     }
 
-    if (targetNumber < baseNumber) {
-      throw new VerificationError(
-        "PRECOMMIT_TARGET_NOT_DESCENDANT"
-      );
+    if (targetNumber <= baseNumber) {
+      throw new VerificationError("PRECOMMIT_TARGET_NOT_DESCENDANT");
     }
 
     let currentHash = targetHash;
     let currentNumber = targetNumber;
-    const routeSeen = new Set<string>();
+    const route: string[] = [];
+    const seen = new Set<string>();
 
     while (!equalBytes(currentHash, baseHash)) {
-      const key = bytesToHex(currentHash);
-
-      if (routeSeen.has(key)) {
+      const currentKey = bytesToHex(currentHash);
+      if (seen.has(currentKey)) {
         throw new VerificationError("INVALID_ANCESTRY");
       }
-      routeSeen.add(key);
+      seen.add(currentKey);
 
-      const header = verified.get(key);
-
+      const header = verified.get(currentKey);
       if (!header) {
-        throw new VerificationError(
-          "PRECOMMIT_TARGET_NOT_DESCENDANT"
-        );
+        throw new VerificationError("PRECOMMIT_TARGET_NOT_DESCENDANT");
       }
-
       if (header.number !== currentNumber) {
-        throw new VerificationError(
-          "PRECOMMIT_TARGET_NUMBER_MISMATCH"
-        );
+        throw new VerificationError("PRECOMMIT_TARGET_NUMBER_MISMATCH");
       }
 
-      used.add(key);
-
-      const parentNumber = currentNumber - 1n;
-      if (parentNumber < baseNumber) {
-        throw new VerificationError(
-          "PRECOMMIT_TARGET_NOT_DESCENDANT"
-        );
-      }
-
+      route.push(currentKey);
       currentHash = header.parentHash;
-      currentNumber = parentNumber;
+      currentNumber -= 1n;
 
-      if (equalBytes(currentHash, baseHash)) {
-        if (currentNumber !== baseNumber) {
-          throw new VerificationError(
-            "PRECOMMIT_TARGET_NUMBER_MISMATCH"
-          );
-        }
-        break;
+      if (currentNumber < baseNumber) {
+        throw new VerificationError("PRECOMMIT_TARGET_NOT_DESCENDANT");
       }
+    }
+
+    if (currentNumber !== baseNumber) {
+      throw new VerificationError("PRECOMMIT_TARGET_NUMBER_MISMATCH");
+    }
+
+    route.push(baseKey);
+    return route;
+  };
+
+  // Substrate's verify_with_voter_set checks ancestry for every signed
+  // precommit, including non-voters and votes later ignored by VoteTracker.
+  const routesByPrecommit = precommits.map(signed =>
+    routeFor(signed.precommit.targetHash, signed.precommit.targetNumber)
+  );
+  const usedHeaders = new Set<string>();
+  for (const route of routesByPrecommit) {
+    for (const key of route) {
+      if (key !== baseKey) usedHeaders.add(key);
     }
   }
 
   for (const key of verified.keys()) {
-    if (!used.has(key)) {
+    if (!usedHeaders.has(key)) {
       throw new VerificationError("REDUNDANT_ANCESTRY_HEADER");
     }
+  }
+
+  const groups = new Map<string, {
+    authority: TrustedAuthorityState["authorities"][number];
+    seenVotes: Set<string>;
+    votes: GrandpaJustification["commit"]["precommits"][number][];
+  }>();
+
+  for (const signed of precommits) {
+    const signerKey = bytesToHex(signed.signer);
+    const authority = trusted.authorities.find(candidate =>
+      equalBytes(candidate.publicKey, signed.signer)
+    );
+    if (!authority) continue;
+
+    let group = groups.get(signerKey);
+    if (!group) {
+      group = { authority, seenVotes: new Set<string>(), votes: [] };
+      groups.set(signerKey, group);
+    }
+
+    const voteKey = [
+      bytesToHex(signed.precommit.targetHash),
+      signed.precommit.targetNumber.toString(),
+      bytesToHex(signed.signature)
+    ].join(":");
+
+    if (group.seenVotes.has(voteKey)) continue;
+    group.seenVotes.add(voteKey);
+
+    // VoteTracker stores at most the first two distinct precommits from one
+    // voter. Further distinct votes do not add weight or graph nodes.
+    if (group.votes.length < 2) group.votes.push(signed);
+  }
+
+  const voteGroups = [...groups.values()];
+  const participatingWeight = voteGroups.reduce(
+    (sum, group) => sum + group.authority.weight,
+    0n
+  );
+  const totalWeight = totalAuthorityWeight(trusted);
+
+  if (!hasGrandpaQuorum(participatingWeight, totalWeight)) {
+    throw new VerificationError("INSUFFICIENT_WEIGHT");
+  }
+
+  const equivocators = voteGroups.filter(group => group.votes.length > 1);
+  const equivocationWeight = equivocators.reduce(
+    (sum, group) => sum + group.authority.weight,
+    0n
+  );
+
+  const normalRoutes: Array<{ weight: bigint; route: string[] }> = [];
+  const candidateHeaders = new Map<string, VerifiedHeader>();
+
+  for (const group of voteGroups) {
+    const first = group.votes[0];
+    if (!first) continue;
+
+    const route = routeFor(
+      first.precommit.targetHash,
+      first.precommit.targetNumber
+    );
+
+    for (const key of route) {
+      if (key === baseKey) continue;
+      const header = verified.get(key);
+      if (header) candidateHeaders.set(key, header);
+    }
+
+    if (group.votes.length === 1) {
+      normalRoutes.push({ weight: group.authority.weight, route });
+    }
+  }
+
+  // VoteGraph starts at the round base. Equivocation weight is merged into
+  // every graph node; ordinary votes contribute only on their own ancestry.
+  let ghostHash = new Uint8Array(baseHash);
+  let ghostNumber = baseNumber;
+
+  while (true) {
+    const children = [...candidateHeaders.entries()].filter(([, header]) =>
+      header.number === ghostNumber + 1n &&
+      equalBytes(header.parentHash, ghostHash)
+    );
+
+    const qualifying = children.filter(([key]) => {
+      const normalWeight = normalRoutes.reduce(
+        (sum, vote) => vote.route.includes(key) ? sum + vote.weight : sum,
+        0n
+      );
+      return hasGrandpaQuorum(
+        equivocationWeight + normalWeight,
+        totalWeight
+      );
+    });
+
+    if (qualifying.length === 0) break;
+    if (qualifying.length > 1) {
+      throw new VerificationError("AMBIGUOUS_PRECOMMIT_GHOST");
+    }
+
+    const [nextKey, nextHeader] = qualifying[0]!;
+    if (bytesToHex(nextHeader.hash) !== nextKey) {
+      throw new VerificationError("INVALID_ANCESTRY");
+    }
+    ghostHash = new Uint8Array(nextHeader.hash);
+    ghostNumber = nextHeader.number;
+  }
+
+  if (!equalBytes(ghostHash, justification.commit.targetHash)) {
+    throw new VerificationError("COMMIT_TARGET_NOT_PRECOMMIT_GHOST");
+  }
+  if (ghostNumber !== justification.commit.targetNumber) {
+    throw new VerificationError("TARGET_NUMBER_MISMATCH");
   }
 }
 
@@ -300,8 +425,7 @@ export async function verifyFinality(
   crypto: Ed25519Verifier,
   optionsInput: VerificationOptions
 ): Promise<VerificationResult> {
-  // Match Orynq's immutable-input hardening: own every verification input
-  // before the first asynchronous signature check can yield control.
+  // Snapshot every input before the first asynchronous signature check yields.
   const checkpoint = snapshotCheckpoint(checkpointInput);
   const justification = snapshotJustification(justificationInput);
   const trusted = snapshotTrustedAuthorityState(trustedInput);
@@ -310,178 +434,80 @@ export async function verifyFinality(
   try {
     validateAuthorityState(trusted);
   } catch {
-    throw new VerificationError(
-      "INVALID_AUTHORITY_STATE"
-    );
+    throw new VerificationError("INVALID_AUTHORITY_STATE");
   }
 
-  if (
-    checkpoint.chainId !==
-    trusted.chainId
-  ) {
-    throw new VerificationError(
-      "CHAIN_ID_MISMATCH"
-    );
+  if (checkpoint.chainId !== trusted.chainId) {
+    throw new VerificationError("CHAIN_ID_MISMATCH");
+  }
+  if (!equalBytes(checkpoint.genesisHash, trusted.genesisHash)) {
+    throw new VerificationError("GENESIS_HASH_MISMATCH");
   }
 
-  if (
-    !equalBytes(
-      checkpoint.genesisHash,
-      trusted.genesisHash
-    )
-  ) {
-    throw new VerificationError(
-      "GENESIS_HASH_MISMATCH"
-    );
-  }
-
-  /*
-   * PoC-1A deliberately gets set_id only
-   * from trusted authority state.
-   *
-   * There is no justification.setId field
-   * to trust.
-   */
+  // The set id comes only from the caller's already-authenticated authority state.
   const setId = trusted.setId;
 
   if (
     checkpoint.blockHash.length !== 32 ||
     justification.commit.targetHash.length !== 32
   ) {
-    throw new VerificationError(
-      "TARGET_HASH_MISMATCH"
-    );
+    throw new VerificationError("TARGET_HASH_MISMATCH");
+  }
+  if (!equalBytes(justification.commit.targetHash, checkpoint.blockHash)) {
+    throw new VerificationError("TARGET_HASH_MISMATCH");
+  }
+  if (justification.commit.targetNumber !== checkpoint.blockNumber) {
+    throw new VerificationError("TARGET_NUMBER_MISMATCH");
   }
 
-  if (
-    !equalBytes(
-      justification.commit.targetHash,
-      checkpoint.blockHash
-    )
-  ) {
-    throw new VerificationError(
-      "TARGET_HASH_MISMATCH"
+  const totalWeight = totalAuthorityWeight(trusted);
+  const countedSigners = new Set<string>();
+
+  // Substrate verifies every signature in the commit, even if a vote is an
+  // exact duplicate, a later equivocation, or from an identity outside VoterSet.
+  // Non-voters are excluded from weight by finality-grandpa::validate_commit.
+  for (const signed of justification.commit.precommits) {
+    if (signed.signer.length !== 32) {
+      throw new VerificationError("INVALID_SIGNER");
+    }
+    if (signed.signature.length !== 64) {
+      throw new VerificationError("INVALID_SIGNATURE");
+    }
+
+    const authority = findAuthority(trusted, signed.signer);
+    const payload = encodeLocalizedPrecommitPayload(
+      signed.precommit,
+      justification.round,
+      setId
     );
-  }
-
-  if (
-    justification.commit.targetNumber !==
-    checkpoint.blockNumber
-  ) {
-    throw new VerificationError(
-      "TARGET_NUMBER_MISMATCH"
+    const valid = await verifyEd25519(
+      crypto,
+      signed.signer,
+      signed.signature,
+      payload
     );
-  }
-
-  let signedWeight = 0n;
-
-  const totalWeight =
-    totalAuthorityWeight(trusted);
-
-  const seen = new Set<string>();
-
-  for (
-    const signed of
-    justification.commit.precommits
-  ) {
-    if (
-      signed.signer.length !== 32
-    ) {
-      throw new VerificationError(
-        "INVALID_SIGNER"
-      );
-    }
-
-    if (
-      signed.signature.length !== 64
-    ) {
-      throw new VerificationError(
-        "INVALID_SIGNATURE"
-      );
-    }
-
-    const signerId =
-      bytesToHex(signed.signer);
-
-    if (
-      seen.has(signerId)
-    ) {
-      throw new VerificationError(
-        "DUPLICATE_SIGNER"
-      );
-    }
-
-    seen.add(signerId);
-
-    const authority =
-      findAuthority(
-        trusted,
-        signed.signer
-      );
-
-    if (!authority) {
-      throw new VerificationError(
-        "UNKNOWN_AUTHORITY"
-      );
-    }
-
-    const payload =
-      encodeLocalizedPrecommitPayload(
-        signed.precommit,
-        justification.round,
-        setId
-      );
-
-    const valid =
-      await verifyEd25519(
-        crypto,
-        signed.signer,
-        signed.signature,
-        payload
-      );
-
     if (!valid) {
-      throw new VerificationError(
-        "INVALID_SIGNATURE"
-      );
+      throw new VerificationError("INVALID_SIGNATURE");
     }
 
-    signedWeight += authority.weight;
+    if (authority) {
+      countedSigners.add(bytesToHex(signed.signer));
+    }
   }
 
-  if (
-    !hasGrandpaQuorum(
-      signedWeight,
-      totalWeight
-    )
-  ) {
-    throw new VerificationError(
-      "INSUFFICIENT_WEIGHT"
+  const signedWeight = [...countedSigners].reduce((sum, signerKey) => {
+    const authority = trusted.authorities.find(
+      candidate => bytesToHex(candidate.publicKey) === signerKey
     );
+    return sum + (authority?.weight ?? 0n);
+  }, 0n);
+
+  if (!hasGrandpaQuorum(signedWeight, totalWeight)) {
+    throw new VerificationError("INSUFFICIENT_WEIGHT");
   }
 
-  /*
-   * A successful signature + quorum check
-   * is NOT enough for finality when ancestry
-   * verification has been requested.
-   */
   if (options.verifyAncestry) {
-    verifyPrecommitAncestry(
-      justification.votesAncestries,
-      justification.commit.precommits,
-      justification.commit.targetHash,
-      justification.commit.targetNumber
-    );
-
-    /*
-     * The ancestry and precommit-target
-     * relationships are now structurally
-     * verified.
-     *
-     * Authority-set authentication remains a
-     * separate proof obligation, enforced at the
-     * TrustedAuthorityState construction boundary.
-     */
+    verifyJustificationAncestry(justification, trusted);
   }
 
   return {
