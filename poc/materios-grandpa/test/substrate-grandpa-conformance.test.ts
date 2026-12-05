@@ -257,6 +257,33 @@ describe("Substrate finality-grandpa 0.16.2 commit conformance", () => {
     expect(result.totalWeight).toBe(4n);
   });
 
+  it("uses the trusted-voter base for GHOST but the all-precommit base for Substrate's outer ancestry proof", async () => {
+    const ancestryBase = header(100n, zeroHash, 0xb0);
+    const parent = header(101n, ancestryBase.hash, 0xb1);
+    const target = header(102n, parent.hash, 0xb2);
+
+    const result = await verify(justification(
+      target,
+      [
+        signed(1, target, 0x11),
+        signed(2, target, 0x22),
+        signed(3, target, 0x33),
+        // Non-voter supplies the lower outer ancestry base. It contributes no
+        // weight to the round graph, but Substrate still checks its signature
+        // and requires its header route in the wrapper's ancestry pass.
+        {
+          precommit: { targetHash: ancestryBase.hash, targetNumber: ancestryBase.number },
+          signer: new Uint8Array(32).fill(99),
+          signature: new Uint8Array(64).fill(0x44),
+        },
+      ],
+      [target, parent],
+    ));
+
+    expect(result.signedWeight).toBe(3n);
+    expect(result.totalWeight).toBe(4n);
+  });
+
   it("rejects ancestry headers not used by any precommit route", async () => {
     const base = header(100n, zeroHash, 0xa0);
     const target = header(101n, base.hash, 0xa1);
