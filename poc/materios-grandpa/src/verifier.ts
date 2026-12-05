@@ -127,25 +127,25 @@ export function verifyJustificationAncestry(
     throw new VerificationError("INSUFFICIENT_WEIGHT");
   }
 
-  // Substrate's validate_commit chooses the first precommit with the lowest
-  // block number as the round base, before the round tracker deduplicates votes.
-  let base = trustedPrecommits[0]!.precommit;
-  for (const signed of trustedPrecommits.slice(1)) {
-    if (signed.precommit.targetNumber < base.targetNumber) {
-      base = signed.precommit;
+  const lowestByNumber = (
+    votes: typeof precommits
+  ): typeof precommits[number]["precommit"] => {
+    let base = votes[0]!.precommit;
+    for (const signed of votes.slice(1)) {
+      if (signed.precommit.targetNumber < base.targetNumber) {
+        base = signed.precommit;
+      }
     }
-  }
+    return base;
+  };
 
-  const baseHash = base.targetHash;
-  const baseNumber = base.targetNumber;
-  const baseKey = bytesToHex(baseHash);
+  // validate_commit uses only voters from the trusted set to construct the
+  // round graph and determine its base.
+  const roundBase = lowestByNumber(trustedPrecommits);
 
-  if (baseHash.length !== 32) {
-    throw new VerificationError("PRECOMMIT_TARGET_MISSING");
-  }
-  if (baseNumber < 0n || baseNumber > 0xffffffffn) {
-    throw new VerificationError("PRECOMMIT_TARGET_NUMBER_MISMATCH");
-  }
+  // The Substrate wrapper's subsequent ancestry check deliberately chooses
+  // the lowest precommit across the entire commit, including non-voters.
+  const ancestryBase = lowestByNumber(precommits);
 
   const verified = new Map<string, VerifiedHeader>();
   for (const evidence of justification.votesAncestries ?? []) {
@@ -159,8 +159,9 @@ export function verifyJustificationAncestry(
     const key = bytesToHex(checked.hash);
     const previous = verified.get(key);
     if (previous) {
-      // The upstream Substrate AncestryChain collects headers into a HashMap:
-      // repeated copies of the same canonical header do not add another node.
+      // Substrate's AncestryChain collects into a HashMap: exact repeated
+      // headers collapse; conflicting bytes under one hash are impossible
+      // for valid hash evidence and are rejected here.
       if (!equalBytes(previous.rawHeader, checked.rawHeader)) {
         throw new VerificationError("DUPLICATE_ANCESTRY_HEADER");
       }
@@ -171,7 +172,9 @@ export function verifyJustificationAncestry(
 
   const routeFor = (
     targetHash: Uint8Array,
-    targetNumber: bigint
+    targetNumber: bigint,
+    baseHash: Uint8Array,
+    baseNumber: bigint
   ): string[] => {
     if (targetHash.length !== 32) {
       throw new VerificationError("PRECOMMIT_TARGET_MISSING");
@@ -179,7 +182,11 @@ export function verifyJustificationAncestry(
     if (targetNumber < 0n || targetNumber > 0xffffffffn) {
       throw new VerificationError("PRECOMMIT_TARGET_NUMBER_MISMATCH");
     }
+    if (baseHash.length !== 32) {
+      throw new VerificationError("PRECOMMIT_TARGET_MISSING");
+    }
 
+    const baseKey = bytesToHex(baseHash);
     const targetKey = bytesToHex(targetHash);
     if (targetKey === baseKey) {
       if (targetNumber !== baseNumber) {
@@ -229,15 +236,21 @@ export function verifyJustificationAncestry(
     return route;
   };
 
-  // Substrate's verify_with_voter_set checks ancestry for every signed
-  // precommit, including non-voters and votes later ignored by VoteTracker.
-  const routesByPrecommit = precommits.map(signed =>
-    routeFor(signed.precommit.targetHash, signed.precommit.targetNumber)
+  // Match the Substrate wrapper's outer check: every signed precommit,
+  // including non-voters, must be a descendant/equal of ancestryBase, and
+  // every supplied header must be used by at least one such route.
+  const ancestryRoutes = precommits.map(signed =>
+    routeFor(
+      signed.precommit.targetHash,
+      signed.precommit.targetNumber,
+      ancestryBase.targetHash,
+      ancestryBase.targetNumber
+    )
   );
   const usedHeaders = new Set<string>();
-  for (const route of routesByPrecommit) {
+  for (const route of ancestryRoutes) {
     for (const key of route) {
-      if (key !== baseKey) usedHeaders.add(key);
+      if (key !== bytesToHex(ancestryBase.targetHash)) usedHeaders.add(key);
     }
   }
 
@@ -247,10 +260,14 @@ export function verifyJustificationAncestry(
     }
   }
 
+  // Build the round's VoteGraph from the trusted voter set only. The first
+  // unique vote from each voter determines its graph route. Equivocations
+  // contribute the voter's weight to every node, exactly as Context::weight
+  // does in finality-grandpa 0.16.2.
   const groups = new Map<string, {
     authority: TrustedAuthorityState["authorities"][number];
     seenVotes: Set<string>;
-    votes: GrandpaJustification["commit"]["precommits"][number][];
+    votes: typeof precommits[number][];
   }>();
 
   for (const signed of precommits) {
@@ -275,8 +292,7 @@ export function verifyJustificationAncestry(
     if (group.seenVotes.has(voteKey)) continue;
     group.seenVotes.add(voteKey);
 
-    // VoteTracker stores at most the first two distinct precommits from one
-    // voter. Further distinct votes do not add weight or graph nodes.
+    // VoteTracker stores only a single vote or the first two distinct votes.
     if (group.votes.length < 2) group.votes.push(signed);
   }
 
@@ -291,9 +307,10 @@ export function verifyJustificationAncestry(
     throw new VerificationError("INSUFFICIENT_WEIGHT");
   }
 
-  const equivocators = voteGroups.filter(group => group.votes.length > 1);
-  const equivocationWeight = equivocators.reduce(
-    (sum, group) => sum + group.authority.weight,
+  const equivocationWeight = voteGroups.reduce(
+    (sum, group) => group.votes.length > 1
+      ? sum + group.authority.weight
+      : sum,
     0n
   );
 
@@ -306,11 +323,13 @@ export function verifyJustificationAncestry(
 
     const route = routeFor(
       first.precommit.targetHash,
-      first.precommit.targetNumber
+      first.precommit.targetNumber,
+      roundBase.targetHash,
+      roundBase.targetNumber
     );
 
     for (const key of route) {
-      if (key === baseKey) continue;
+      if (key === bytesToHex(roundBase.targetHash)) continue;
       const header = verified.get(key);
       if (header) candidateHeaders.set(key, header);
     }
@@ -320,10 +339,8 @@ export function verifyJustificationAncestry(
     }
   }
 
-  // VoteGraph starts at the round base. Equivocation weight is merged into
-  // every graph node; ordinary votes contribute only on their own ancestry.
-  let ghostHash = new Uint8Array(baseHash);
-  let ghostNumber = baseNumber;
+  let ghostHash = new Uint8Array(roundBase.targetHash);
+  let ghostNumber = roundBase.targetNumber;
 
   while (true) {
     const children = [...candidateHeaders.entries()].filter(([, header]) =>
