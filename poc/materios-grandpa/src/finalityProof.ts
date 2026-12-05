@@ -179,7 +179,8 @@ export async function verifyFinalityProof(
     );
 
   verifyJustificationAncestry(
-    justification
+    justification,
+    trusted
   );
 
   verifyCheckpointBridge(
