@@ -260,6 +260,19 @@ export function verifyJustificationAncestry(
     }
   }
 
+  // validate_commit separately requires every trusted-voter precommit,
+  // including repeats and both sides of equivocations, to descend from the
+  // trusted-voter round base. The wrapper's all-precommit ancestry base above
+  // does not replace this check: it can be lower because of non-voter votes.
+  for (const signed of trustedPrecommits) {
+    routeFor(
+      signed.precommit.targetHash,
+      signed.precommit.targetNumber,
+      roundBase.targetHash,
+      roundBase.targetNumber
+    );
+  }
+
   // Build the round's VoteGraph from the trusted voter set only. The first
   // unique vote from each voter determines its graph route. Equivocations
   // contribute the voter's weight to every node, exactly as Context::weight
