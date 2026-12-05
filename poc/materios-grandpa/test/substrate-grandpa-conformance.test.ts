@@ -144,6 +144,7 @@ describe("Substrate finality-grandpa 0.16.2 commit conformance", () => {
         signed(1, target, 0x11),
         signed(2, target, 0x22),
         signed(3, target, 0x33),
+        signed(4, base, 0x44),
       ],
       [target, target],
     ));
@@ -249,7 +250,7 @@ describe("Substrate finality-grandpa 0.16.2 commit conformance", () => {
         signed(3, target, 0x33),
         signed(99, target, 0x44),
       ],
-      [target],
+      [],
     ));
 
     expect(result.signedWeight).toBe(3n);
