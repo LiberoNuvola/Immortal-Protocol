@@ -119,13 +119,14 @@ const emptyDigest: GrandpaDigest = {
 
 function syntheticHeader(
   number: bigint,
-  parentHash: Uint8Array
+  parentHash: Uint8Array,
+  salt = 0x22
 ): GrandpaAncestryHeader {
   const decoded = {
     parentHash,
     number,
     stateRoot:
-      new Uint8Array(32).fill(0x22),
+      new Uint8Array(32).fill(salt),
     extrinsicsRoot:
       new Uint8Array(32).fill(0x33),
     digest: emptyDigest
@@ -144,72 +145,6 @@ function syntheticHeader(
       ),
     encoding:
       MATERIOS_HEADER_ENCODING
-  };
-}
-
-function makeValidAncestry(): GrandpaAncestryHeader[] {
-  const commitTarget =
-    syntheticHeader(
-      100n,
-      new Uint8Array(32)
-    );
-
-  const precommitTarget =
-    syntheticHeader(
-      101n,
-      commitTarget.hash
-    );
-
-  return [
-    precommitTarget
-  ];
-}
-
-function makeValidJustification(): GrandpaJustification {
-  const ancestry =
-    makeValidAncestry();
-
-  const commitTarget =
-    syntheticHeader(
-      100n,
-      new Uint8Array(32)
-    );
-
-  const precommitTarget =
-    ancestry[0];
-
-  return {
-    round: 7n,
-    commit: {
-      targetHash:
-        commitTarget.hash,
-      targetNumber:
-        commitTarget.number,
-      precommits: [
-        1,
-        2,
-        3
-      ].map(
-        signer => ({
-          precommit: {
-            targetHash:
-              precommitTarget.hash,
-            targetNumber:
-              precommitTarget.number
-          },
-          signature:
-            new Uint8Array(
-              64
-            ).fill(0x55),
-          signer:
-            new Uint8Array(
-              32
-            ).fill(signer)
-        })
-      )
-    },
-    votesAncestries:
-      ancestry
   };
 }
 
@@ -515,18 +450,7 @@ describe("verifier", () => {
     async () => {
       const base = syntheticHeader(100n, new Uint8Array(32));
       const votedTarget = syntheticHeader(101n, base.hash);
-      const differentTarget = syntheticHeader(101n, base.hash);
-      // Give the competing target a distinct canonical header hash.
-      differentTarget.stateRoot.fill(0x44);
-      const raw = encodeMateriosHeader({
-        parentHash: differentTarget.parentHash,
-        number: differentTarget.number,
-        stateRoot: differentTarget.stateRoot,
-        extrinsicsRoot: differentTarget.extrinsicsRoot,
-        digest: emptyDigest
-      });
-      differentTarget.rawHeader = raw;
-      differentTarget.hash = blake2b(raw, { dkLen: 32 });
+      const differentTarget = syntheticHeader(101n, base.hash, 0x44);
 
       const justification: GrandpaJustification = {
         round: 7n,
@@ -558,7 +482,6 @@ describe("verifier", () => {
       });
     }
   );
-});
 });
 
 describe("B3-A chain identity regression", () => {
