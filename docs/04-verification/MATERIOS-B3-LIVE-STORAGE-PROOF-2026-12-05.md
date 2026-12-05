@@ -117,3 +117,81 @@ Until both the authenticated historical state proof and the semantic binding are
 ## 9. Non-regression
 
 No changes to Plutus V3, Reveal semantics, PRE-RICH economics, the 500× multiplier, Materios selector semantics, or authority-selection policy are part of this evidence update.
+
+## 10. Exact historical public-state probe — re-run 2026-12-05
+
+The original exact-anchor probe from 2026-11-07 was rerun on 2026-12-05, without changing its target, genesis pin, key or RPC origin. This tests whether the public RPC has since begun retaining the historical state.
+
+- Workflow: [Materios B3-B exact anchor public state probe #42339417432](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/42339417432), attempt 2
+- Workflow checkout SHA: **69b22d054d52cec8b6b682380c3dcd0fd02c59db**
+- Job ID: **145601055833**
+- Artifact: **materios-b3-exact-anchor-public-state-42339417432-2**, ID **15922952912**
+- Capture time: **2026-12-05T07:57:38.092Z**
+- ZIP SHA-256: **69ff8f3622f9841c286b76980981bda79e66c5a5b690381d4868b458257dd5e6**
+- Extracted JSON SHA-256: **7b4417de9833fb85c1891b021ff5e53779d0e5dd7b742269c2dd9e3555d5833f**
+
+The probe reconfirmed:
+- observed genesis hash equals the pinned Preprod v6 genesis hash;
+- block **1,856,408** hash equals the exact expected anchor block hash;
+- parent block **1,856,407** hash, header numbers and target parentHash binding all match;
+- target header StateRoot observed again as **0x82500209387c4322ecf0aa877bc3ba09d35f719664c35d90a7fb5165da46e9b3**;
+- parent StateRoot observed again as **0x8997cb8ad78c69dbdca2cb065e942c3351a1955174656eb645e34e1d4d016a0d**.
+
+Historical state remains unavailable:
+- state_call(GrandpaApi_current_set_id), state_call(GrandpaApi_grandpa_authorities) and state_getStorage(Grandpa.CurrentSetId) fail with JSON-RPC code **4003** on both parent and target hashes;
+- the exact OrinqReceipts::Anchors[anchorId] state_getStorage fails with code **4003**;
+- the exact state_getReadProof fails with code **4003**;
+- each unavailable-state error is **UnknownBlock: State already discarded**.
+
+Final classification: **HISTORICAL_STATE_PRUNED**. The job correctly fails the evidence gate and its always-run diagnostic upload succeeds. This is a second, fresh confirmation that the public Preprod RPC exposes the headers but does not retain the state trie for the historical Anchor or its parent. The StateRoot values above remain RPC-observed header fields; this probe does not independently recompute raw SCALE header hashes or authenticate finality.
+
+For reproducibility, the original 2026-11-07 attempt-1 artifact remains:
+- artifact ID **13560806867**;
+- ZIP SHA-256 **cca843bb9b0ade60c97673015770a56353039f1abe50292e01352a6c458e2e1f**;
+- JSON SHA-256 **e72436b93fa4a3757194ffbce46346c0cc32a375cca279a618d0f091a52919b0**;
+- it recorded the same target StateRoot and the same parent/height bindings, with historical state also pruned.
+
+## 11. State-retention and upstream replay blockers are distinct
+
+A separate public RPC boundary probe on 2026-11-06 measured this endpoint's effective rolling state window at the sampled best head:
+- state calls were available 256 blocks behind the best head;
+- state calls failed with State already discarded at 257 and 258 blocks behind;
+- accessible samples showed byte-equal Grandpa::Authorities / GrandpaApi_grandpa_authorities and Grandpa::CurrentSetId / GrandpaApi_current_set_id results;
+- this is a measured endpoint observation, not proof that every Materios node uses the same pruning configuration.
+
+The upstream Materios repository also tracks a separate Preprod v6 historical replay problem:
+- [Issue #105](https://github.com/Flux-Point-Studios/materios/issues/105) documents that v6 committee selection can read moving Cardano data from the current epoch, so later nodes may calculate a different committee for some past blocks. The issue explicitly says that archive/indexer nodes cannot reliably rebuild Preprod v6 from genesis under this behavior; it also notes that a full historical replay was not performed, so no exact failing block was yet established in that issue.
+- [Issue #109](https://github.com/Flux-Point-Studios/materios/issues/109) proposes an opt-in chain-state switch to the strict upstream Ariadne rule, after all validators, RPC, explorer, indexer and external operators support it. The issue remains OPEN in the source checked for this report; it requires a coordinated ceremony and freeze of committee inputs. It does not retroactively prove the old history.
+- The current docs/OPERATOR_KIT.md mentions a justification-retaining public sync node as being deployed, but the inspected docs do not give a public endpoint for it. No such endpoint was verified during this work.
+
+These are three separate problems and must not be conflated:
+1. **State pruning:** the public HTTP RPC has discarded the historical state trie at block 1,856,408.
+2. **Justification retention / public sync:** a sync peer that preserves GRANDPA justifications could assist finality evidence collection, but is not itself an archive-state RPC and does not restore the Anchor trie.
+3. **Preprod v6 re-verification from genesis:** even an archive database is not sufficient evidence until the historical v6 committee-selection inputs/runtime behavior are independently reproducible or the upstream chain's transition is addressed.
+
+No new public archive-state URL or usable archive-capable snapshot was found. The prepared materios-b3-b-anchor-proof.yml workflow still requires MATERIOS_ARCHIVE_RPC; the restart-kit log in the Library previously recorded that variable as not configured.
+
+## 12. Append-only pallet review — useful, but not a proof substitute
+
+The currently inspected Materios orinq-receipts source shows:
+- submit_anchor requires a signed origin;
+- it checks !Anchors::contains_key(anchor_id) and returns AnchorAlreadyExists if the key already exists;
+- it then inserts the AnchorRecord and emits AnchorSubmitted;
+- no ordinary pallet call to remove or overwrite Anchors was found in the inspected pallet call implementation.
+
+This gives an append-only property for the ordinary submit_anchor call path. It is not a chain-wide immutability proof. The runtime's root_gate classifies otherwise-unlisted Root calls as Standard; upstream Issue #109 explicitly describes Root using System.set_storage through RootTimelock. A privileged raw-storage write or runtime upgrade therefore remains outside the duplicate-key guard. The current Explorer implementation also queries OrinqReceipts::Anchors from current storage; on initial load it stores block_num: 0 for query-map entries, so its current API/index is not a historical state proof for block 1,856,408.
+
+Consequently, a current-state Anchor query, the event, and the pallet duplicate-key guard cannot replace the exact historical trie proof. Any alternative proof path would need to bind the target block's header and finality, the Anchor's inclusion at that historical state, and the absence of applicable privileged state mutation or runtime-version ambiguity. No such alternate composed proof has been produced.
+
+## 13. Updated gate decision and next executable action
+
+| Gate | Status | Evidence-based reason |
+| --- | --- | --- |
+| B3-A — GRANDPA finality and authority provenance | **OPEN** | No accepted real GRANDPA justification or genesis-rooted authority history for the target; v6 historical re-verification is a separate upstream issue |
+| B3-B — storage / Anchor | **PARTIAL** | Anchor identity and RPC-observed target header/StateRoot are known; fresh exact probe still returns code 4003 for historical Anchor state and read proof |
+| B3-C — RootProof composition | **OPEN** | No composed proof binds authenticated finality, exact historical AnchorRecord, authority transition/runtime evidence and consumer checkpoint semantics |
+| Overall B3 | **OPEN / NOT APPROVED** | Required authenticated finality, historical storage proof, semantic checkpoint binding and composition are not all satisfied |
+
+The next executable dependency is external to this repository's current CI: obtain an archive/full-state Materios RPC or an archive-capable snapshot/database whose StateRoot at block **1,856,408** matches the header hash above. Then use the already-existing archive preflight and capture:anchor collector, and require independent Rust trie-proof verification. In parallel, obtain a source-backed answer from Materios operators on the justification-retaining sync node and the Preprod v6 replay limitation; neither answer should be represented as a storage proof.
+
+Keep B3-B as **PARTIAL** and overall B3 as **OPEN** until these gates pass.
