@@ -215,7 +215,7 @@ function makeValidJustification(): GrandpaJustification {
 
 describe("verifier", () => {
   it(
-    "rejects a precommit signed by an unknown authority",
+    "does not count a non-voter toward the trusted set's quorum",
     async () => {
       await expect(
         verifyFinality(
@@ -230,33 +230,22 @@ describe("verifier", () => {
         )
       ).rejects.toMatchObject({
         code:
-          "UNKNOWN_AUTHORITY"
+          "INSUFFICIENT_WEIGHT"
       });
     }
   );
 
   it(
-    "rejects duplicate signer",
+    "counts a repeated identical precommit only once for its signer",
     async () => {
-      await expect(
-        verifyFinality(
-          makeCheckpoint(),
-          makeJustification([
-            1,
-            1,
-            2
-          ]),
-          makeState(),
-          alwaysValidCrypto,
-          {
-            verifyAncestry:
-              false
-          }
-        )
-      ).rejects.toMatchObject({
-        code:
-          "DUPLICATE_SIGNER"
-      });
+      const result = await verifyFinality(
+        makeCheckpoint(),
+        makeJustification([1, 1, 2, 3]),
+        makeState(),
+        alwaysValidCrypto,
+        { verifyAncestry: false }
+      );
+      expect(result.signedWeight).toBe(3n);
     }
   );
 
@@ -368,7 +357,7 @@ describe("verifier", () => {
         )
       ).rejects.toMatchObject({
         code:
-          "PRECOMMIT_TARGET_NOT_DESCENDANT"
+          "COMMIT_TARGET_NOT_PRECOMMIT_GHOST"
       });
     }
   );
@@ -411,240 +400,165 @@ describe("verifier", () => {
   );
 
   it(
-    "accepts structurally valid ancestry binding for every precommit",
+    "accepts a commit target that is the precommit GHOST above the round base",
     async () => {
-      const justification =
-        makeValidJustification();
+      const base = syntheticHeader(100n, new Uint8Array(32));
+      const parent = syntheticHeader(101n, base.hash);
+      const commitTarget = syntheticHeader(102n, parent.hash);
+      const justification: GrandpaJustification = {
+        round: 7n,
+        commit: {
+          targetHash: commitTarget.hash,
+          targetNumber: commitTarget.number,
+          precommits: [
+            { precommit: { targetHash: base.hash, targetNumber: base.number }, signature: new Uint8Array(64).fill(0x11), signer: new Uint8Array(32).fill(1) },
+            ...[2, 3, 4].map(signer => ({
+              precommit: { targetHash: commitTarget.hash, targetNumber: commitTarget.number },
+              signature: new Uint8Array(64).fill(0x55),
+              signer: new Uint8Array(32).fill(signer)
+            }))
+          ]
+        },
+        votesAncestries: [commitTarget, parent]
+      };
 
-      const commitTarget =
-        syntheticHeader(
-          100n,
-          new Uint8Array(32)
-        );
-
-      const checkpoint =
-        makeCheckpointFromHeader(
-          commitTarget
-        );
-
-      const result =
-        await verifyFinality(
-          checkpoint,
-          justification,
-          makeState(),
-          alwaysValidCrypto,
-          {
-            verifyAncestry:
-              true
-          }
-        );
+      const result = await verifyFinality(
+        makeCheckpointFromHeader(commitTarget),
+        justification,
+        makeState(),
+        alwaysValidCrypto,
+        { verifyAncestry: true }
+      );
 
       expect(result.verified).toBe(true);
-      expect(result.targetNumber).toBe(100n);
-      expect(result.signedWeight).toBe(3n);
+      expect(result.targetNumber).toBe(102n);
+      expect(result.signedWeight).toBe(4n);
       expect(result.totalWeight).toBe(4n);
     }
   );
 
   it(
-    "rejects a precommit target missing from ancestry",
+    "rejects a missing intermediate header between a precommit and the round base",
     async () => {
-      const ancestry =
-        makeValidAncestry();
-
-      const commitTarget =
-        syntheticHeader(
-          100n,
-          new Uint8Array(32)
-        );
-
-      const missingTarget =
-        syntheticHeader(
-          102n,
-          ancestry[0].hash
-        );
-
-      const justification:
-        GrandpaJustification = {
+      const base = syntheticHeader(100n, new Uint8Array(32));
+      const missingIntermediate = syntheticHeader(101n, base.hash);
+      const target = syntheticHeader(102n, missingIntermediate.hash);
+      const justification: GrandpaJustification = {
         round: 7n,
         commit: {
-          targetHash:
-            commitTarget.hash,
-          targetNumber:
-            commitTarget.number,
+          targetHash: target.hash,
+          targetNumber: target.number,
           precommits: [
-            1,
-            2,
-            3
-          ].map(
-            signer => ({
-              precommit: {
-                targetHash:
-                  missingTarget.hash,
-                targetNumber:
-                  missingTarget.number
-              },
-              signature:
-                new Uint8Array(
-                  64
-                ).fill(0x55),
-              signer:
-                new Uint8Array(
-                  32
-                ).fill(signer)
-            })
-          )
+            { precommit: { targetHash: base.hash, targetNumber: base.number }, signature: new Uint8Array(64).fill(0x11), signer: new Uint8Array(32).fill(1) },
+            ...[2, 3, 4].map(signer => ({
+              precommit: { targetHash: target.hash, targetNumber: target.number },
+              signature: new Uint8Array(64).fill(0x55),
+              signer: new Uint8Array(32).fill(signer)
+            }))
+          ]
         },
-        votesAncestries:
-          ancestry
+        votesAncestries: [target]
       };
-
-      const checkpoint =
-        makeCheckpointFromHeader(
-          commitTarget
-        );
 
       await expect(
         verifyFinality(
-          checkpoint,
+          makeCheckpointFromHeader(target),
           justification,
           makeState(),
           alwaysValidCrypto,
-          {
-            verifyAncestry:
-              true
-          }
+          { verifyAncestry: true }
         )
       ).rejects.toMatchObject({
-        code:
-          "PRECOMMIT_TARGET_NOT_DESCENDANT"
+        code: "PRECOMMIT_TARGET_NOT_DESCENDANT"
       });
     }
   );
 
   it(
-    "rejects a precommit target with a mismatched block number",
+    "rejects a precommit target whose claimed number disagrees with its authenticated header",
     async () => {
-      const justification =
-        makeValidJustification();
-
-      const ancestry =
-        justification
-          .votesAncestries!;
-
-      const commitTarget =
-        syntheticHeader(
-          100n,
-          new Uint8Array(32)
-        );
-
-      const checkpoint =
-        makeCheckpointFromHeader(
-          commitTarget
-        );
-
-      const precommit =
-        justification.commit
-          .precommits[0]
-          .precommit;
-
-      precommit.targetNumber =
-        100n;
+      const base = syntheticHeader(100n, new Uint8Array(32));
+      const target = syntheticHeader(101n, base.hash);
+      const justification: GrandpaJustification = {
+        round: 7n,
+        commit: {
+          targetHash: target.hash,
+          targetNumber: target.number,
+          precommits: [
+            { precommit: { targetHash: base.hash, targetNumber: base.number }, signature: new Uint8Array(64).fill(0x11), signer: new Uint8Array(32).fill(1) },
+            ...[2, 3, 4].map(signer => ({
+              precommit: { targetHash: target.hash, targetNumber: 102n },
+              signature: new Uint8Array(64).fill(0x55),
+              signer: new Uint8Array(32).fill(signer)
+            }))
+          ]
+        },
+        votesAncestries: [target]
+      };
 
       await expect(
         verifyFinality(
-          checkpoint,
+          makeCheckpointFromHeader(target),
           justification,
           makeState(),
           alwaysValidCrypto,
-          {
-            verifyAncestry:
-              true
-          }
+          { verifyAncestry: true }
         )
       ).rejects.toMatchObject({
-        code:
-          "PRECOMMIT_TARGET_NUMBER_MISMATCH"
+        code: "PRECOMMIT_TARGET_NUMBER_MISMATCH"
       });
     }
   );
 
   it(
-    "rejects a precommit target that is not a descendant of the commit target",
+    "rejects a commit target that is not the precommit GHOST on the authenticated vote graph",
     async () => {
-      const commitTarget =
-        syntheticHeader(
-          100n,
-          new Uint8Array(32)
-        );
+      const base = syntheticHeader(100n, new Uint8Array(32));
+      const votedTarget = syntheticHeader(101n, base.hash);
+      const differentTarget = syntheticHeader(101n, base.hash);
+      // Give the competing target a distinct canonical header hash.
+      differentTarget.stateRoot.fill(0x44);
+      const raw = encodeMateriosHeader({
+        parentHash: differentTarget.parentHash,
+        number: differentTarget.number,
+        stateRoot: differentTarget.stateRoot,
+        extrinsicsRoot: differentTarget.extrinsicsRoot,
+        digest: emptyDigest
+      });
+      differentTarget.rawHeader = raw;
+      differentTarget.hash = blake2b(raw, { dkLen: 32 });
 
-      const unrelatedTarget =
-        syntheticHeader(
-          101n,
-          new Uint8Array(
-            32
-          ).fill(0xee)
-        );
-
-      const justification:
-        GrandpaJustification = {
+      const justification: GrandpaJustification = {
         round: 7n,
         commit: {
-          targetHash:
-            commitTarget.hash,
-          targetNumber:
-            commitTarget.number,
+          targetHash: differentTarget.hash,
+          targetNumber: differentTarget.number,
           precommits: [
-            1,
-            2,
-            3
-          ].map(
-            signer => ({
-              precommit: {
-                targetHash:
-                  unrelatedTarget.hash,
-                targetNumber:
-                  unrelatedTarget.number
-              },
-              signature:
-                new Uint8Array(
-                  64
-                ).fill(0x55),
-              signer:
-                new Uint8Array(
-                  32
-                ).fill(signer)
-            })
-          )
+            { precommit: { targetHash: base.hash, targetNumber: base.number }, signature: new Uint8Array(64).fill(0x11), signer: new Uint8Array(32).fill(1) },
+            ...[2, 3, 4].map(signer => ({
+              precommit: { targetHash: votedTarget.hash, targetNumber: votedTarget.number },
+              signature: new Uint8Array(64).fill(0x55),
+              signer: new Uint8Array(32).fill(signer)
+            }))
+          ]
         },
-        votesAncestries: [
-          commitTarget,
-          unrelatedTarget
-        ]
+        votesAncestries: [votedTarget]
       };
-
-      const checkpoint =
-        makeCheckpointFromHeader(
-          commitTarget
-        );
 
       await expect(
         verifyFinality(
-          checkpoint,
+          makeCheckpointFromHeader(differentTarget),
           justification,
           makeState(),
           alwaysValidCrypto,
-          {
-            verifyAncestry:
-              true
-          }
+          { verifyAncestry: true }
         )
       ).rejects.toMatchObject({
-        code:
-          "PRECOMMIT_TARGET_NOT_DESCENDANT"
+        code: "COMMIT_TARGET_NOT_PRECOMMIT_GHOST"
       });
     }
   );
+});
 });
 
 describe("B3-A chain identity regression", () => {
