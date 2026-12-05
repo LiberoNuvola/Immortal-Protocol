@@ -149,7 +149,7 @@ describe("Substrate finality-grandpa 0.16.2 commit conformance", () => {
       [target, target],
     ));
 
-    expect(result.signedWeight).toBe(3n);
+    expect(result.signedWeight).toBe(4n);
     expect(result.totalWeight).toBe(4n);
   });
 
