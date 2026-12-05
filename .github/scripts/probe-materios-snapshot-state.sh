@@ -38,12 +38,12 @@ finish() {
   GRANDPA_VOTER_LOGS_JSON="$(
     { grep -Ei 'Starting new voter with set ID|Completed round|Committing: round_number|Voter .*concluded round|GRANDPA voter|authority_set_id' "$LOG" 2>/dev/null || true; } |
       tail -n 100 |
-      jq -Rsc 'split("\\n") | map(select(length > 0))'
+      jq -Rsc 'split("\n") | map(select(length > 0))'
   )"
   GRANDPA_VOTER_SET_IDS_JSON="$(
     { grep -Eo 'Starting new voter with set ID [0-9]+' "$LOG" 2>/dev/null || true; } |
       awk '{print $NF}' |
-      jq -Rsc 'split("\\n") | map(select(length > 0))'
+      jq -Rsc 'split("\n") | map(select(length > 0))'
   )"
   if [[ "$STATUS" != PASS && -n "$NODE_PID" ]]; then
     kill "$NODE_PID" 2>/dev/null || true
