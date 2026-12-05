@@ -195,3 +195,52 @@ Consequently, a current-state Anchor query, the event, and the pallet duplicate-
 The next executable dependency is external to this repository's current CI: obtain an archive/full-state Materios RPC or an archive-capable snapshot/database whose StateRoot at block **1,856,408** matches the header hash above. Then use the already-existing archive preflight and capture:anchor collector, and require independent Rust trie-proof verification. In parallel, obtain a source-backed answer from Materios operators on the justification-retaining sync node and the Preprod v6 replay limitation; neither answer should be represented as a storage proof.
 
 Keep B3-B as **PARTIAL** and overall B3 as **OPEN** until these gates pass.
+
+## 14. Archive-source refresh and local RocksDB candidate — 2026-12-05
+
+A fresh source inventory was performed without repeating the already conclusive public historical-state probe.
+
+### Upstream publication status
+
+The inspected Materios main head is `6ae94d88265822e1248d92b4231660655f926cf3` (2026-11-22); the inspected Operator Kit main head is `06aeaed105067a14e592c39151093a664ba3bbe3` (2026-11-17). No newer public main-branch commit or open pull request surfaced in these repositories that publishes an archive-state RPC, a public justification-retaining endpoint, or an executable B3 proof transport.
+
+The current Materios `docs/OPERATOR_KIT.md` still says that FPS is deploying a justification-retaining public sync node, in future tense, and gives no URL for that service. It separately describes the existing public RPC and an FPS-side GRANDPA-justification-pruning problem. Therefore the currently documented public RPC must not be assumed to be the promised justification-retaining sync peer, and neither is evidence of historical state retention.
+
+The current Operator Kit `install.sh` builds validator mode as a full node plus cert daemon, but the generated node arguments include the chain spec, base path, RPC port and external RPC settings without `--state-pruning archive` or `--state-pruning archive-canonical`. Consequently, “Full Validator” does not imply archive-state. A database's previously persisted pruning mode still controls; absence of a CLI flag on restart does not reveal or change the mode already stored in that database.
+
+### Existing local RocksDB candidate — status corrected to UNCLASSIFIED
+
+A prior local candidate was identified at:
+
+`C:\Users\M&M\Downloads\materios-preprod-rocksdb-work\db\full`
+
+A 2026-11-21 log shows that a read-only helper opened its `col2` column family and enumerated pruning-journal entries. That helper did not perform the exact `get_cf(col2, b"mode")` lookup and the captured output contains no `RAW_TEXT=archive`, `RAW_TEXT=archive_canonical` or `RAW_TEXT=constrained` result. Therefore this candidate is **not classified** by the available log: it is neither confirmed archive nor confirmed constrained.
+
+The correct read-only inspector already exists as `inspect_state_pruning_mode.rs`. It reads exactly the SDK metadata key `b"mode"` from `col2` and reports the decoded mode; it was found in the user's Library, but no execution result against this candidate was found. The intended check is against an offline/consistent copy of this existing DB, not a live RocksDB directory.
+
+A separate, older bootstrap-snapshot attempt is known to have failed with `stored: Constrained(256); requested: ArchiveAll`. That is evidence about that bootstrap snapshot only; it must not be projected onto the distinct `materios-preprod-rocksdb-work` candidate.
+
+### Next local gate
+
+Run the exact `inspect_state_pruning_mode.rs` read-only inspector against the existing offline candidate:
+
+```powershell
+cargo run --bin inspect_state_pruning_mode -- "$HOME\Downloads\materios-preprod-rocksdb-work\db\full"
+```
+
+Interpretation is strict:
+
+- `RAW_TEXT=archive` or `RAW_TEXT=archive_canonical`: candidate may proceed to the existing exact-target preflight; verify that historical `state_getStorage` and `state_getReadProof` work at block hash `0x7db6da35478aa3b56cba56bfbff4feeab7287f2d580df03548528d894cfdf44e`. A mode marker alone is not proof that the target state is available.
+- `RAW_TEXT=constrained`: candidate is not an archive source. Do not try to promote it by changing the CLI flag; pruning is not reversible.
+- `STATUS=NOT_FOUND` or an unknown value: remain unclassified; do not infer archive.
+
+The older constrained bootstrap snapshot, the unclassified local candidate, state pruning, and GRANDPA justification retention are four separate facts and must remain separate in the evidence record.
+
+### Gate status unchanged
+
+- B3-A: **OPEN** — no accepted real GRANDPA justification or genesis-rooted authority history for the target.
+- B3-B: **PARTIAL** — exact historical Anchor identity is known, but its historical trie proof is still unavailable.
+- B3-C: **OPEN** — no composed RootProof.
+- Overall B3: **OPEN / NOT APPROVED**.
+
+No IMMORTAL source code, Materios upstream code, Plutus V3, Reveal, PRE-RICH economics, 500× multiplier, or selector/authority policy was changed by this source audit.
