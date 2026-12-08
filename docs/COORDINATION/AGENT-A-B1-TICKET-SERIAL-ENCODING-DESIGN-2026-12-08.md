@@ -213,7 +213,7 @@ A design option worth validating is to replace address-only Counter identity wit
 - CounterAuthorityPolicy consumes its exact deployment seed input once and mints exactly one marker NFT; no subsequent remint is possible.
 - The one-shot policy itself does not pin the marker output to CounterValidator's address, because adding that script hash would recreate a dependency cycle. Therefore the seed input must be controlled by the deployment authority; the bootstrap transaction must be constructed to pay the marker into the exact CounterValidator address, and a deployment preflight must verify on-ledger that the only marker unit is in that exact UTxO. The Ticket MintPolicy should additionally require the marker input to have a script credential. This bootstrap/address-binding obligation is an explicit trust and evidence boundary, not something the one-shot policy proves by itself.
 - At genesis/migration, the marker is placed in the single canonical Counter UTxO with the existing serial datum.
-- CounterValidator requires marker amount exactly one on its own input, and exactly one continuing output at its own script address carrying marker amount one. Preserve the existing n -> n+1 datum condition and non-decreasing ADA rule.
+- CounterValidator requires marker amount exactly one on its own input, exactly one marker unit across all transaction inputs, and exactly one marker unit across all transaction outputs, with the sole marker continuation at its own script address. It preserves all non-ADA assets exactly and does not decrease lovelace. The n -> n+1 datum condition remains mandatory.
 - CounterValidator checks the same transaction mints exactly one serial NFT under the fixed Ticket MintPolicy ID with the name derived from the current n. It does not need to verify the rest of the ticket sale; Ticket MintPolicy continues to enforce canonical Prize, Registry, Treasury and B1 Pool conditions.
 - Ticket MintPolicy selects the Counter by the unique marker, not by CounterHash; it rejects zero/multiple marker inputs, checks the marker is retained by exactly one continuation, and verifies the continuation datum is exactly n+1.
 - Ticket MintPolicy continues to enforce the existing price, PrizeDatum, commitment, registry, Treasury and Pool reservation checks. Their economic semantics remain untouched.
@@ -256,7 +256,7 @@ The carrier UTxO is initialized only after the dependent script graph has produc
 Replace the address-only integer Counter with a marker-authenticated CounterAuthority UTxO:
 - a CounterAuthority validator is parameterized only by the independent TicketIdentityAuthority validator hash and its marker identity; it does not take Ticket MintPolicy ID or CounterAuthority marker policy ID as script parameters;
 - on each spend it reads the authenticated TicketIdentityAuthority reference input, obtaining the canonical Ticket MintPolicy ID and Counter marker policy ID/name;
-- it requires exactly one marker-bearing own input, one same-address continuation that retains exactly one marker, and the datum transition `n -> n+1`;
+- it requires exactly one marker-bearing own input, exactly one marker-bearing output across the whole transaction, one same-address continuation that retains exactly one marker, and the datum transition `n -> n+1`; it must preserve all non-ADA assets in the Counter UTxO exactly and keep the continuing lovelace amount at least equal to the input amount;
 - it requires that the same transaction mints exactly one ticket NFT under the Ticket MintPolicy ID stored in the authority datum, with the canonical v1 serial name derived from `n`;
 - it also requires the matching receipt mint under the receipt policy identity from the carrier, with the same serial name; thus a Counter-only increment with empty mint fails.
 
@@ -311,6 +311,7 @@ No validator hash in steps 1–6 depends on Ticket MintPolicy ID. The Ticket Min
 - Negative B1 TicketIssued with caller-controlled/native policy and forged PrizeDatum: reject at the intended B1 identity guard.
 - Negative Ticket MintPolicy with missing/wrong/duplicate authority reference, markerless Counter, duplicate Counter marker, wrong serial width, wrong endianness or legacy ASCII.
 - Negative Counter-only spend with empty mint and with missing/wrong receipt.
+- Negative Counter continuation that drops/duplicates the marker, moves the marker to another address, changes non-ADA assets, or drains lovelace.
 - Negative counterfeit/parallel Counter UTxO at the same public address without the unique marker; it must not be selectable by MintPolicy and must not be spendable as the authority Counter.
 - Negative carrier fake address output without marker, duplicate marker, wrong policy datum, wrong network/profile, attempted carrier spend/update, remint or marker burn.
 - Receipt controls: no receipt, wrong receipt policy/name, zero/duplicate quantity, receipt without canonical Ticket mint, remint after EXPIRE, receipt burn through non-EXPIRE actions.
