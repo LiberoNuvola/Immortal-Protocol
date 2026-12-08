@@ -14,6 +14,7 @@ on:
       - plutus/test/CounterValidatorAdvanceTest.hs
       - plutus/pre-rich-plutus.cabal
       - audit/agent-a/ticket-serial-counter-only-increment-yaci.ts
+      - audit/agent-a/parallel-counter-utxo-yaci.ts
       - .github/workflows/agent-a-b1-serial-candidate.yml
 
 permissions:
@@ -201,6 +202,9 @@ jobs:
 
       - name: Execute Counter-only increment probe
         run: node --import tsx/esm audit/agent-a/ticket-serial-counter-only-increment-yaci.ts
+
+      - name: Execute parallel Counter UTxO probe
+        run: node --import tsx/esm audit/agent-a/parallel-counter-utxo-yaci.ts
 
       - name: Preserve Yaci evidence and diagnostics
         if: always()
