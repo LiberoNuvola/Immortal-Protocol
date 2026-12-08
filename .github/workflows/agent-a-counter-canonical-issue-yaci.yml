@@ -1,0 +1,198 @@
+name: Agent A — canonical Issue with counterfeit Counter (local Yaci)
+
+on:
+  push:
+    branches:
+      - audit/b1-canonical-issue-counter-forgery-yaci
+    paths:
+      - audit/agent-a/canonical-issue-counter-forgery-yaci.ts
+      - .github/workflows/agent-a-counter-canonical-issue-yaci.yml
+      - src/loadValidator.ts
+      - src/beacon.ts
+      - src/gameRules.ts
+      - plutus/CounterValidator.hs
+      - plutus/MintPolicy.hs
+      - plutus/B1PrizePool.hs
+      - plutus/PrizeValidator.hs
+      - plutus/Types.hs
+      - .github/actions/setup-plutus/action.yml
+      - .github/actions/setup-legacy-lucid/action.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-a-counter-canonical-issue-yaci-\${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  canonical-issue-counter-forgery:
+    name: Canonical Issue + stale counterfeit Counter replay
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout exact branch commit
+        uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install locked Node dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Setup canonical Plutus CI
+        uses: ./.github/actions/setup-plutus
+
+      - name: Compile fresh Plutus artifacts from this commit
+        run: cabal run exe:export-scripts
+
+      - name: Bind exact compiled artifacts to the audit probe
+        run: |
+          set -euo pipefail
+          mkdir -p src/plutusScripts audit/yaci-evidence
+          for name in treasury counterValidator b1PrizePoolFactory mintPolicyFactory prizeValidatorFactory beaconRegistry; do
+            cp "plutus/out/\${name}.plutus.json" "src/plutusScripts/\${name}.plutus.json"
+          done
+          sha256sum \
+            plutus/out/treasury.plutus.json \
+            plutus/out/counterValidator.plutus.json \
+            plutus/out/b1PrizePoolFactory.plutus.json \
+            plutus/out/mintPolicyFactory.plutus.json \
+            plutus/out/prizeValidatorFactory.plutus.json \
+            plutus/out/beaconRegistry.plutus.json \
+            | tee audit/yaci-evidence/compiled-validator-artifacts.sha256
+
+      - name: Setup legacy Lucid ESM runtime
+        uses: ./.github/actions/setup-legacy-lucid
+
+      - name: Install pinned Yaci DevKit
+        run: npm install -g @bloxbean/yaci-devkit@0.12.0-beta5
+
+      - name: Start isolated local Cardano devnet
+        run: |
+          set -euo pipefail
+          mkdir -p audit/yaci-evidence
+          nohup yaci-devkit up --enable-yaci-store > audit/yaci-evidence/yaci.log 2>&1 &
+          echo $! > audit/yaci-evidence/yaci.pid
+
+      - name: Wait for initial Yaci Store
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 90); do
+            if curl --fail --silent http://localhost:8080/api/v1/epochs/latest > audit/yaci-evidence/epoch-latest.json; then
+              echo "YACI_STORE_INITIAL_READY=1" | tee audit/yaci-evidence/bootstrap.txt
+              exit 0
+            fi
+            sleep 2
+          done
+          tail -300 audit/yaci-evidence/yaci.log > audit/yaci-evidence/yaci-diagnostic-tail.log || true
+          exit 1
+
+      - name: Qualify Ogmios before Yaci Store ledger evaluation
+        run: |
+          set -euo pipefail
+          store_config="$HOME/.yaci-cli/components/store/config/application.properties"
+          if [ ! -f "$store_config" ]; then
+            echo "Yaci Store configuration not found: $store_config"
+            find "$HOME/.yaci-cli" -path '*/store/config/application.properties' -print || true
+            exit 1
+          fi
+
+          curl --fail --silent --show-error --request POST \
+            http://localhost:10000/local-cluster/api/admin/yaci-store/stop \
+            -o audit/yaci-evidence/yaci-store-stop.json
+
+          port_free() { ! timeout 1 bash -c '</dev/tcp/127.0.0.1/8080' 2>/dev/null; }
+          store_stopped=0
+          for i in $(seq 1 60); do
+            if port_free; then store_stopped=1; break; fi
+            sleep 1
+          done
+          if [ "$store_stopped" -ne 1 ]; then
+            echo "Yaci Store did not release port 8080"
+            tail -300 audit/yaci-evidence/yaci.log > audit/yaci-evidence/yaci-diagnostic-tail.log || true
+            exit 1
+          fi
+
+          ogmios_started=0
+          for i in $(seq 1 60); do
+            if curl --fail --silent --show-error --request POST \
+              http://localhost:10000/local-cluster/api/admin/ogmios/start-ogmios \
+              -o audit/yaci-evidence/ogmios-start.json; then
+              ogmios_started=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ogmios_started" -ne 1 ]; then
+            tail -300 audit/yaci-evidence/yaci.log > audit/yaci-evidence/yaci-diagnostic-tail.log || true
+            exit 1
+          fi
+
+          ogmios_ready=0
+          for i in $(seq 1 60); do
+            if timeout 1 bash -c '</dev/tcp/127.0.0.1/1337' 2>/dev/null; then
+              ogmios_ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ogmios_ready" -ne 1 ]; then
+            tail -300 audit/yaci-evidence/yaci.log > audit/yaci-evidence/yaci-diagnostic-tail.log || true
+            exit 1
+          fi
+
+          store_started=0
+          for i in $(seq 1 90); do
+            if curl --fail --silent --show-error --request POST \
+              http://localhost:10000/local-cluster/api/admin/yaci-store/start \
+              -o audit/yaci-evidence/yaci-store-restart.json; then
+              store_started=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$store_started" -ne 1 ]; then
+            tail -300 audit/yaci-evidence/yaci.log > audit/yaci-evidence/yaci-diagnostic-tail.log || true
+            exit 1
+          fi
+
+          store_ready=0
+          for i in $(seq 1 90); do
+            if curl --fail --silent http://localhost:8080/api/v1/epochs/latest > audit/yaci-evidence/epoch-latest-rebound.json; then
+              store_ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$store_ready" -ne 1 ]; then
+            tail -300 audit/yaci-evidence/yaci.log > audit/yaci-evidence/yaci-diagnostic-tail.log || true
+            exit 1
+          fi
+
+          grep -Eq '^store\.submit\.tx-evaluator-mode=ogmios$' "$store_config"
+          {
+            echo "YACI_STORE_EVALUATOR=ogmios"
+            grep -E '^(store\.submit\.tx-evaluator-mode|store\.cardano\.ogmios-url)=' "$store_config"
+          } | tee audit/yaci-evidence/evaluator-mode.txt
+
+      - name: Derive ephemeral funded test wallet
+        run: node audit/cardano-integration/create-test-wallet.mjs
+
+      - name: Execute canonical Issue and counterfeit Counter replay probe
+        run: node --import tsx/esm audit/agent-a/canonical-issue-counter-forgery-yaci.ts
+
+      - name: Preserve Yaci evidence and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-a-canonical-issue-counter-forgery-\${{ github.run_id }}
+          path: audit/yaci-evidence/
+          if-no-files-found: warn
+          retention-days: 14
