@@ -6,8 +6,7 @@ module TicketSerialEncodingCandidate
   , encodeTicketSerialV1
   ) where
 
-import PlutusLedgerApi.V2 (BuiltinByteString)
-import PlutusTx.Prelude
+import PlutusTx.Prelude (BuiltinByteString, Maybe (..), consByteString, divide, emptyByteString, remainder)
 
 -- Candidate-only helper. It is not wired into MintPolicy or any validator.
 -- The accepted domain deliberately matches the current TS safe-integer range.
