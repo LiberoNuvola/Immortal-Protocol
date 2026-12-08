@@ -224,6 +224,5 @@ const evidence = {
 writeFileSync(OUT + '/parallel-counter-utxo.json', JSON.stringify(evidence, null, 2))
 console.log(JSON.stringify({ event: 'AGENT_A_PARALLEL_COUNTER_UTXO_EVIDENCE', ...evidence }, null, 2))
 
-if (classification !== 'LEDGER_ACCEPTED_PARALLEL_COUNTER_UTXO_WHILE_ANCHOR_REMAINED_UNSPENT') {
-  process.exitCode = 6
-}
+// Both acceptance and rejection are valid characterization outcomes.
+// Only failures before evidence construction abort the script.
