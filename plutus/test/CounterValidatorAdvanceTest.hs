@@ -7,11 +7,12 @@ import Data.Monoid (mempty)
 
 import PlutusLedgerApi.V1.Address (Address (..))
 import PlutusLedgerApi.V1.Credential (Credential (..))
-import PlutusLedgerApi.V1.Scripts (Datum (..), ScriptHash (..))
+import PlutusLedgerApi.V1.Scripts (Datum (..))
 import PlutusLedgerApi.V1.Tx (TxId (..), TxOutRef (..))
 import PlutusLedgerApi.V1.Time (POSIXTime (..))
 import PlutusLedgerApi.V1.Interval (interval)
 import PlutusLedgerApi.V1.Value (Value, adaSymbol, adaToken, singleton)
+import PlutusLedgerApi.V2 (ScriptHash (..))
 import PlutusLedgerApi.V2.Contexts
   ( ScriptContext (..)
   , ScriptPurpose (Spending)
