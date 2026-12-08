@@ -2,8 +2,8 @@ module Main where
 
 import qualified Data.ByteString as ByteString
 import Data.Word (Word8)
-import PlutusLedgerApi.V2 (BuiltinByteString)
 import PlutusTx.Builtins (toBuiltin)
+import PlutusTx.Prelude (BuiltinByteString)
 import TicketSerialEncodingCandidate
   ( encodeTicketSerialV1
   , ticketSerialV1Max
@@ -27,7 +27,7 @@ vectors =
   , (255, [0,0,0,0,0,0,255], "serial 255")
   , (256, [0,0,0,0,0,1,0], "serial 256")
   , (257, [0,0,0,0,0,1,1], "serial 257")
-  , (65535, [0,0,0,0,255,255, "serial 65535")
+  , (65535, [0,0,0,0,0,255,255], "serial 65535")
   , (9007199254740991, [31,255,255,255,255,255,255], "maximum safe serial")
   ]
 
