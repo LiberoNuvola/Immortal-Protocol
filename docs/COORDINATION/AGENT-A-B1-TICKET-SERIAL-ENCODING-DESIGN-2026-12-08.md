@@ -27,7 +27,7 @@ At the reviewed branch head:
 - `plutus/MintPolicy.hs` defines `tokenNameFromInteger n = TokenName (integerToBuiltinByteString n)`, where `integerToBuiltinByteString n = consByteString n emptyByteString`. It therefore emits one byte in the current implementation.
 - The Plutus V1/V2 builtin semantics reduce the first `consByteString` argument modulo 256; they do not encode an arbitrary integer as a decimal string or a multi-byte integer.
 - `src/mint.ts` parses the Counter as a JavaScript `number`, checks `Number.isSafeInteger`, then derives `tokenNameAscii = String(n)` and `tokenNameHex = strToHex(tokenNameAscii)`. This UTF-8 decimal value is used as the asset name and `pdTicketName`.
-- The current off-chain commitment preimage uses UTF-8 bytes of `tokenNameAscii`, while the on-chain Reveal path derives ticket identity from `pdTicketName` bytes. Any encoding freeze must align those bytes exactly.
+- The TypeScript producer uses UTF-8 decimal bytes for the `ticketId` argument to `ticketCommitment` and stores those same bytes in `pdTicketName`. The Plutus `PrizeValidator` recomputes the commitment from `pdTicketName`, but the MintPolicy's `newPrizeDatumValid` computes the initial commitment from `expectedNameBytes`, which comes from the current one-byte `tokenNameFromInteger n`. Thus the source disagreement affects both the minted asset name and the MintPolicy's initial commitment preimage. This is a source-level mismatch; the canonical Issue/Yaci path has not yet been qualified.
 
 Examples of current source disagreement:
 
@@ -91,7 +91,7 @@ Given the already-parsed safe integer `n`:
 3. serialize that array as the seven-byte asset name;
 4. use those exact seven bytes for the mint unit and the `pdTicketName` datum field.
 
-The commitment function's algorithm and field order must remain unchanged, but its ticket-id input for v1 must be these same seven canonical bytes (not UTF-8 decimal display text). This is an identity-encoding/profile change for newly issued tickets, not authorization to alter Reveal computation, game rules, or lifecycle semantics. Add cross-language test vectors proving the producer and Plutus produce identical bytes and identical commitment preimages.
+For v1, the `ticketId` field in the commitment preimage must use these same seven canonical bytes (not UTF-8 decimal display text). Because this changes the preimage, newly issued v1 tickets must use the explicit commitment domain `PRE-RICH/TICKET/SERIAL-U53BE7/V1` in both Plutus and TypeScript; they must not reuse the legacy domain `PRE-RICH/TICKET/V2`. Keep the SHA-256 construction, field framing and field order unchanged. The Plutus MintPolicy and PrizeValidator, and the TypeScript producer, must all select the same immutable identity profile for each ticket. The version selector must be tied to the new policy/script or an explicit immutable datum/profile field; it must not be inferred ambiguously from display text. Existing tickets remain on the legacy `PRE-RICH/TICKET/V2` commitment path or require an explicit migration. Reveal retains the same recompute-and-compare validation semantics, but verifies the versioned commitment profile appropriate to the issued ticket. Add full cross-language test vectors for both the exact preimage bytes and SHA-256 commitment output. This is an identity/profile change for new issuance, not authorization to alter randomness derivation, outcome computation, Reveal state transitions, game rules or lifecycle semantics.
 
 The current `ticketNonce` field may remain a separate application integer. Do not silently conflate a display serial, token-name bytes, and ticket nonce; document their respective representations.
 
@@ -113,7 +113,9 @@ The uniqueness argument is conditional on the authoritative Counter UTxO remaini
 - [ ] Assert 256 differs from 0; 257 differs from 1.
 - [ ] Reject `-1`, `2^53`, and values above the declared maximum.
 - [ ] Assert decimal display formatting is independent of the bytes.
-- [ ] Assert commitment preimage uses the exact seven raw bytes.
+- [ ] Assert the v1 commitment domain is exactly `PRE-RICH/TICKET/SERIAL-U53BE7/V1` in both Plutus and TypeScript and differs from legacy `PRE-RICH/TICKET/V2`.
+- [ ] Assert full commitment preimage and SHA-256 digest parity across Plutus and TypeScript for fixed v1 vectors.
+- [ ] Assert legacy tickets remain on the legacy domain/path and are not silently reinterpreted as v1.
 
 ### Canonical local-Yaci issuance (ledger tests)
 
