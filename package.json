@@ -19,6 +19,7 @@
     "admin:treasury": "node scripts/admin-treasury.js",
     "test:predeploy": "node --experimental-strip-types scripts/predeploy-check.mjs",
     "test:pre-staking": "vitest run src/__tests__/preStaking.test.ts",
+    "test:b1-ticket-serial-v1": "vitest run src/__tests__/ticketSerialEncodingV1.test.ts",
     "deploy:counter": "tsx scripts/deployCounter.ts",
     "deploy:v3-carrier": "node --import=tsx ./scripts/deployV3Carrier.mts",
     "v3:initial-datum": "tsx scripts/printV3InitialDatum.ts",
