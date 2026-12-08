@@ -181,7 +181,36 @@ The normal DApp producer's singleton-count check mitigates the ordinary client p
 - full canonical MintPolicy + PrizeValidator + Treasury + B1 reservation Issue trace using a counterfeit Counter while an authentic Counter UTxO remains unspent: required before classifying duplicate serial/token-name issuance.
 - DApp producer test with multiple Counter UTxOs: demonstrates its existing fail-closed behavior, not on-chain security.
 
-## 10. Migration and compatibility
+## 10. Candidate non-circular Counter authority topology (not approved)
+
+A design option worth validating is to replace address-only Counter identity with a unique one-shot authority marker, and to make the Ticket MintPolicy independent of the CounterValidator hash.
+
+### Proposed dependency order
+
+1. **CounterAuthorityPolicy** — a separate one-shot minting policy parameterized only by a deployment-controlled seed TxOutRef and fixed marker token name. It mints exactly one marker NFT and has no CounterHash or Ticket MintPolicy parameter.
+2. **Ticket MintPolicy** — receives the CounterAuthority marker policy ID/name plus the existing PrizeValidator, Registry, Treasury, B1 Pool and Oracle parameters. It does not receive CounterHash. It finds exactly one input carrying the authority marker NFT, reads its counter datum n, validates the serial ticket mint and all existing canonical sale conditions, and requires exactly one marker-bearing continuation with datum n+1.
+3. **CounterValidator** — is parameterized with the independent marker identity and the now-derivable Ticket MintPolicy ID. It requires the spent input and exactly one continuation at its own address to carry the same unique marker; it also requires exactly one expected ticket asset under the canonical Ticket MintPolicy ID to be minted in the same transaction. Therefore a Counter-only increment with empty mint fails, and a caller-created Counter UTxO without the marker cannot be spent as the authoritative Counter.
+4. Derive the parameterized CounterValidator hash/address after the Ticket MintPolicy ID is fixed. The Ticket MintPolicy has no dependency on that hash, so no CounterHash ↔ TicketMintPolicy cycle is introduced.
+
+### Required on-chain conditions
+
+- CounterAuthorityPolicy consumes its exact deployment seed input once and mints exactly one marker NFT; no subsequent remint is possible.
+- At genesis/migration, the marker is placed in the single canonical Counter UTxO with the existing serial datum.
+- CounterValidator requires marker amount exactly one on its own input, and exactly one continuing output at its own script address carrying marker amount one. Preserve the existing n -> n+1 datum condition and non-decreasing ADA rule.
+- CounterValidator checks the same transaction mints exactly one serial NFT under the fixed Ticket MintPolicy ID with the name derived from the current n. It does not need to verify the rest of the ticket sale; Ticket MintPolicy continues to enforce canonical Prize, Registry, Treasury and B1 Pool conditions.
+- Ticket MintPolicy selects the Counter by the unique marker, not by CounterHash; it rejects zero/multiple marker inputs, checks the marker is retained by exactly one continuation, and verifies the continuation datum is exactly n+1.
+- Ticket MintPolicy continues to enforce the existing price, PrizeDatum, commitment, registry, Treasury and Pool reservation checks. Their economic semantics remain untouched.
+- The marker identity is also what EXPIRE/receipt design may reference if it needs to authenticate the canonical issuance authority; do not assume that is solved automatically.
+
+### Benefits and unresolved risks
+
+- A caller can still create arbitrary outputs at the public Counter address, but they lack the unique marker and cannot spend them through CounterValidator or satisfy Ticket MintPolicy's authority-input selection.
+- An empty-mint Counter advance is rejected because the required canonical ticket asset is absent.
+- The Ticket MintPolicy no longer needs CounterHash, removing the direct circular dependency.
+- The design adds one new policy, one marker NFT and versioned Counter deployment/migration. Exact bootstrap authority, marker custody, reorg/replay behavior, token-name binding, execution budget, min-ADA, transaction size and rollback must be tested.
+- This topology is a **candidate design**, not an implementation decision. It requires Haskell/TypeScript parity, policy dependency graph review, a full canonical Issue Yaci trace, counter-only rejection, fake/parallel Counter rejection, duplicate marker and marker remint rejection, and migration rehearsal before approval.
+
+## 11. Migration and compatibility
 
 This encoding is not retroactive. Existing ticket asset names, datum fields, commitments and script identities must not be reinterpreted as v1.
 
