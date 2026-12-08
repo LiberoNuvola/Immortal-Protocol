@@ -309,7 +309,35 @@ No validator hash in steps 1–6 depends on Ticket MintPolicy ID. The Ticket Min
 
 This is the integrated candidate that should be reviewed against LIB-5 and LIB-6. It is design-only; no Haskell/TypeScript production code, datum ABI, policy, validator, Reveal semantics, V3, 500×, economics, B2, Preprod or Mainnet has been changed.
 
-## 12. Migration and compatibility
+## 12. CI evidence snapshot — run #3 and probe correction
+
+Dedicated run #3: https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/48026340838  
+Tested head: `2cc7ed08ed5bd301ed99ebb341de237610d480d2`.
+
+### Pure TypeScript and Plutus — PASS
+
+- TypeScript serial vector step passed.
+- The Plutus V2 test executable passed all serial vectors: 0, 1, 9, 10, 255, 256, 257, 65,535 and maximum safe serial; negative and above-maximum values rejected; 256/0 and 257/1 non-alias checks passed.
+- The Haskell Counter predicate characterization passed and explicitly classified: `UNIT_PREDICATE_ACCEPTS_COUNTER_ONLY_INCREMENT; NOT LEDGER EVIDENCE`.
+- The pure job completed successfully.
+
+### Local Yaci — INCONCLUSIVE, harness defect
+
+All setup stages passed: Plutus artifact compilation, Counter artifact binding, ESM setup, Yaci DevKit install, local devnet bootstrap, Yaci Store restart under Ogmios, evaluator-mode qualification and test-wallet derivation.
+
+The Counter-only script reached the post-attempt state query, then threw `ReferenceError: originalInputStillUnspent is not defined` while assembling the evidence object. The declared variable is `originalStillUnspent`. Because the script failed before writing `counter-only-increment.json`, the run contains no durable classification of ledger acceptance/rejection. The Yaci artifact zip has the startup/evaluator logs and artifact hash but no counter result JSON. The exact artifact digest is `sha256:959934541b63d31ed1c413251109ffd412784a5c2a729174b366ce4b6ecc76fe`.
+
+The parallel Counter probe was skipped because the Counter-only script exited non-zero before the next step. Therefore neither Counter behavior is ledger-classified by run #3. Do not interpret the job's failure as a ledger rejection or the Haskell predicate PASS as ledger acceptance.
+
+### Probe correction and next run
+
+- Fixed the evidence object field to map `originalInputStillUnspent: originalStillUnspent`.
+- Changed both characterization scripts so either ledger acceptance or ledger rejection is recorded as a successful test outcome; pre-evidence setup/build exceptions still fail normally.
+- The workflow now proceeds from Counter-only characterization to the parallel Counter UTxO probe for either recorded ledger outcome.
+
+The correction commits are `1baf888984657f23ffe1152cf10aec347d26e619` (Counter-only probe) and `9bac156791daac855557151aecbd8c8fed6928e5` (parallel probe and latest branch head at this checkpoint). Dedicated workflow run #5 is queued: https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/48072492502.
+
+## 13. Migration and compatibility
 
 This encoding is not retroactive. Existing ticket asset names, datum fields, commitments and script identities must not be reinterpreted as v1.
 
@@ -325,7 +353,7 @@ Before any implementation PR is deployment-eligible, provide:
 
 No retroactive migration, silent policy-ID switch, or deployment to Preprod/Mainnet is authorized by this design note.
 
-## 13. Non-regression and disposition
+## 14. Non-regression and disposition
 
 - PR #52 remains open, Draft, and evidence-only. Do not add hardening code to it.
 - Hardening belongs in a separate implementation PR after design review.
