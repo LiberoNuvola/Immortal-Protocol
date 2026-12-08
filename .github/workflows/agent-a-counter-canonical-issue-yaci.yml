@@ -23,7 +23,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: agent-a-counter-canonical-issue-yaci-\${{ github.ref_name }}
+  group: agent-a-counter-canonical-issue-yaci-${{ github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -35,7 +35,7 @@ jobs:
       - name: Checkout exact branch commit
         uses: actions/checkout@v4
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -57,7 +57,7 @@ jobs:
           set -euo pipefail
           mkdir -p src/plutusScripts audit/yaci-evidence
           for name in treasury counterValidator b1PrizePoolFactory mintPolicyFactory prizeValidatorFactory beaconRegistry; do
-            cp "plutus/out/\${name}.plutus.json" "src/plutusScripts/\${name}.plutus.json"
+            cp "plutus/out/${name}.plutus.json" "src/plutusScripts/${name}.plutus.json"
           done
           sha256sum \
             plutus/out/treasury.plutus.json \
@@ -192,7 +192,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: agent-a-canonical-issue-counter-forgery-\${{ github.run_id }}
+          name: agent-a-canonical-issue-counter-forgery-${{ github.run_id }}
           path: audit/yaci-evidence/
           if-no-files-found: warn
           retention-days: 14
