@@ -166,7 +166,22 @@ Source interpretation:
 
 The seven-byte serial encoding candidate does not solve this Counter authority problem by itself. Serial uniqueness/no-reuse claims remain conditional until the Counter authority and singleton invariant are independently qualified.
 
-## 9. Migration and compatibility
+## 9. Impact hypotheses and proof levels
+
+The Counter authority findings have three distinct possible consequences. Keep them separately classified:
+
+1. **DApp availability denial (source-derived):** the ordinary `src/mint.ts` producer requires exactly one UTxO at `counterAddress`. A caller-created second output at the public Counter script address can make the producer reject Issue as ambiguous. This is a fail-closed UI/producer behavior, but it can be abused as a denial of service if arbitrary outputs are accepted and indexed.
+2. **Serial skipping/exhaustion (source-derived):** the current CounterValidator appears to accept a spend of the active Counter input with no mint operation, provided the same-address continuation has datum `n+1` and preserves ADA. Repeated permissionless increments can consume serials and potentially exhaust the safe serial domain.
+3. **Manual counterfeit Issue / duplicate token-name possibility (source-derived, not yet established):** MintPolicy selects exactly one Counter input from the submitted transaction by Counter script hash, reads its datum `n`, and expects a single minted ticket whose name is derived from `n`. It does not prove that the selected input is the unique canonical ledger Counter UTxO, and it does not check historical supply of the derived ticket asset. A manually constructed transaction might therefore select a caller-created Counter UTxO carrying the same datum as the authentic Counter while leaving the authentic UTxO unspent. If the rest of the MintPolicy, PrizeValidator, Treasury and B1 Pool conditions can be satisfied, this may permit duplicate ticket-name issuance. This is a threat hypothesis only; do not call it a demonstrated exploit without a full canonical Issue ledger trace.
+
+The normal DApp producer's singleton-count check mitigates the ordinary client path but does not substitute for on-chain singleton authentication. Required evidence tiers:
+- CounterValidator predicate unit test: proves only the pure predicate.
+- local Yaci empty-mint Counter spend: proves or rejects permissionless mutation of a chosen Counter input.
+- local Yaci parallel Counter output and spend: proves or rejects parallel/counterfeit state acceptance.
+- full canonical MintPolicy + PrizeValidator + Treasury + B1 reservation Issue trace using a counterfeit Counter while an authentic Counter UTxO remains unspent: required before classifying duplicate serial/token-name issuance.
+- DApp producer test with multiple Counter UTxOs: demonstrates its existing fail-closed behavior, not on-chain security.
+
+## 10. Migration and compatibility
 
 This encoding is not retroactive. Existing ticket asset names, datum fields, commitments and script identities must not be reinterpreted as v1.
 
