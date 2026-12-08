@@ -166,7 +166,7 @@ Before any implementation PR is deployment-eligible, provide:
 
 - old and new ticket MintPolicy IDs;
 - old and new PrizeValidator/B1 script hashes and addresses, if parameters or source changes alter them;
-- mapping/treatment of already-issued tickets and outstanding liabilities;
+- mapping/treatment of already-issued tickets and outstanding liabilities; legacy tickets must continue to be verifiable under their legacy commitment domain/identity path or be handled by an explicit migration, never silently reinterpreted as v1;
 - whether legacy tickets remain operable under a separate versioned path;
 - carrier/receipt initialization and authority;
 - cutover, pause, rollback and recovery procedure;
