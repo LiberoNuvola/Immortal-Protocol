@@ -187,6 +187,8 @@ The normal DApp producer's singleton-count check mitigates the ordinary client p
 
 A design option worth validating is to replace address-only Counter identity with a unique one-shot authority marker, and to make the Ticket MintPolicy independent of the CounterValidator hash.
 
+**Limitation:** this Counter-only option does not by itself close LIB-5. A subsequent source review of `plutus/B1PrizePool.hs` confirmed that `TicketIssued` passes `pdTicketPolicy` and `pdTicketName` from the transaction-created PrizeDatum into `ticketMinted`; that helper only checks quantity 1 under those caller-selected fields. B1 does not independently pin that policy to the canonical Ticket MintPolicy. Section 11 supersedes this option with an integrated immutable identity carrier that binds B1, MintPolicy, Counter and receipt authority without a circular script-hash dependency.
+
 ### Proposed dependency order
 
 1. **CounterAuthorityPolicy** — a separate one-shot minting policy parameterized only by a deployment-controlled seed TxOutRef and fixed marker token name. It mints exactly one marker NFT and has no CounterHash or Ticket MintPolicy parameter.
@@ -213,7 +215,101 @@ A design option worth validating is to replace address-only Counter identity wit
 - The design adds one new policy, one marker NFT and versioned Counter deployment/migration. Exact bootstrap authority, marker custody, reorg/replay behavior, token-name binding, execution budget, min-ADA, transaction size and rollback must be tested.
 - This topology is a **candidate design**, not an implementation decision. It requires Haskell/TypeScript parity, policy dependency graph review, a full canonical Issue Yaci trace, counter-only rejection, fake/parallel Counter rejection, duplicate marker and marker remint rejection, and migration rehearsal before approval.
 
-## 11. Migration and compatibility
+## 11. Revised integrated authority topology — immutable identity carrier (candidate, not approved)
+
+A full source review of `plutus/B1PrizePool.hs` establishes the missing B1 boundary: `TicketIssued` decodes the transaction-created PrizeDatum, then calls `ticketMinted info (pdTicketPolicy pd) (pdTicketName pd)`. That helper checks only that quantity 1 was minted under the policy/name selected by the PrizeDatum. It does not compare the policy to the canonical Ticket MintPolicy. Therefore the Counter-only marker proposal in section 10 is insufficient for LIB-5 on its own.
+
+The integrated candidate below reuses the earlier Agent A `TicketIdentityAuthority` carrier + per-ticket `TicketIssueReceipt` concept and extends the carrier datum with Counter authority identity. It makes the canonical policy ID a value in one immutable, marker-authenticated UTxO, so validators can consult it at runtime rather than receiving it as a static parameter that would create a circular hash dependency.
+
+### 11.1 Immutable TicketIdentityAuthority carrier
+
+Create an independent authority validator and one-shot marker minting policy. Their script identities are derived only from a deployment seed/reference, fixed marker name and the authority validator address; neither depends on PrizeHash, B1Hash, CounterAuthorityHash or TicketPolicyId.
+
+The unique carrier UTxO contains exactly one marker NFT and an immutable inline datum with at least:
+- schema and carrier version;
+- Cardano network and PRE-RICH deployment/profile identity;
+- canonical Ticket MintPolicy ID;
+- CounterAuthority marker policy ID and token name;
+- TicketIssueReceipt policy ID and identity version;
+- ticket serial encoding ID `PRE-RICH-TICKET-SERIAL-U53BE7-V1`;
+- ticket commitment domain `PRE-RICH/TICKET/SERIAL-U53BE7/V1`;
+- activation/deployment reference.
+
+The carrier marker policy consumes its exact one-shot seed once, mints exactly one marker, and requires exactly one output at the independent authority validator address containing that marker and a decodable datum. The authority validator has no ordinary spend/update path. A fake output at the same address without the unique marker is not authoritative.
+
+The carrier UTxO is initialized only after the dependent script graph has produced the canonical Ticket MintPolicy ID and CounterAuthority marker policy ID. Those values are placed in the datum at bootstrap. Because the carrier script/policy identities do not depend on those datum values, the initialization does not introduce a hash cycle. The one-shot policy cannot itself know the future Ticket MintPolicy ID; therefore deployment preflight must verify the initialized datum against the derived policy IDs, profile, network and exact marker UTxO. A mismatch fails closed in all consuming validators.
+
+### 11.2 CounterAuthority state and marker
+
+Replace the address-only integer Counter with a marker-authenticated CounterAuthority UTxO:
+- a CounterAuthority validator is parameterized only by the independent TicketIdentityAuthority validator hash and its marker identity; it does not take Ticket MintPolicy ID or CounterAuthority marker policy ID as script parameters;
+- on each spend it reads the authenticated TicketIdentityAuthority reference input, obtaining the canonical Ticket MintPolicy ID and Counter marker policy ID/name;
+- it requires exactly one marker-bearing own input, one same-address continuation that retains exactly one marker, and the datum transition `n -> n+1`;
+- it requires that the same transaction mints exactly one ticket NFT under the Ticket MintPolicy ID stored in the authority datum, with the canonical v1 serial name derived from `n`;
+- it also requires the matching receipt mint under the receipt policy identity from the carrier, with the same serial name; thus a Counter-only increment with empty mint fails.
+
+A separate one-shot CounterAuthority marker policy is parameterized by the already-derived CounterAuthority validator hash and a fixed marker name. It consumes its deployment seed once, mints exactly one marker, and requires exactly one output at that CounterAuthority script address with initial serial datum 0. This is non-circular because the CounterAuthority validator hash depends only on the already-independent TicketIdentityAuthority identity, not on the Counter marker policy ID or Ticket MintPolicy ID. The resulting Counter marker policy ID is then recorded in the TicketIdentityAuthority datum.
+
+The ordinary DApp producer must be updated to locate exactly one Counter UTxO carrying the authority marker, rather than counting every output at the public address. Markerless decoy outputs should not create a client-side denial of service. Multiple or missing marker-bearing UTxOs still fail closed.
+
+### 11.3 B1PrizePool TicketIssued canonical policy binding
+
+B1PrizePool receives the independent TicketIdentityAuthority validator/marker identity and TicketIssueReceipt policy identity as parameters. It does **not** receive Ticket MintPolicy ID as a direct parameter.
+
+For every TicketIssued transition it must:
+1. find exactly one reference input with the authenticated TicketIdentityAuthority marker at the configured authority script address;
+2. decode and validate the authority datum's network, profile and identity versions;
+3. require `pdTicketPolicy == authority.ticketMintPolicyId`;
+4. require the same transaction mints exactly one ticket asset under that canonical policy ID with the datum's `pdTicketName`;
+5. require exactly one matching receipt NFT under `authority.receiptPolicyId`, with the same serial name, placed in the exact PrizeValidator output whose datum is being admitted;
+6. preserve all existing Pending, zero-prize, price, reserve/count delta, physical Pool Value equality and solvency conditions.
+
+This closes the present gap where B1 trusts the PrizeDatum to select both the policy and asset name used by its mint check. A caller-controlled policy cannot become authoritative simply by writing its own ID into `pdTicketPolicy`.
+
+### 11.4 Ticket MintPolicy and receipt policy
+
+Ticket MintPolicy continues to depend on CounterAuthorityHash, PrizeHash, RegistryHash, TreasuryHash, B1PrizePoolHash and Oracle configuration. It no longer needs a direct TicketPolicyId parameter (its own currency symbol is the canonical ID), nor a static Counter marker policy ID. Instead it:
+- reads the same immutable TicketIdentityAuthority reference input;
+- requires the authority datum's `ticketMintPolicyId` to equal its own currency symbol;
+- requires the CounterAuthority input to be at the configured CounterAuthority script hash and carry the exact marker identity in the authority datum;
+- enforces the serial `n -> n+1`, seven-byte name and matching PrizeDatum commitment under the versioned profile;
+- retains the existing registry, Treasury and B1 atomic sale checks.
+
+TicketIssueReceiptPolicy is independent of PrizeHash, B1Hash and Ticket MintPolicy ID at script-identity derivation time. On Issue it reads the authority reference, checks its own policy ID matches `authority.receiptPolicyId`, and requires the one canonical Ticket NFT mint plus exactly one receipt NFT mint with the same serial name. The receipt is placed in the matching Prize output; B1PrizePool additionally verifies it is in the actual PrizeValidator output.
+
+On valid EXPIRE, the receipt is consumed and burned exactly once. PrizeValidator and B1 both require the same receipt identity and ensure SyncBeacon, Reveal and Claim preserve it. The ordinary transferable ticket NFT remains separate and may already have been voluntarily burned; it is not required for permissionless EXPIRE. Receipt burn/remint/replay rules remain subject to the adversarial matrix in the earlier carrier design note.
+
+### 11.5 Dependency order and why it is acyclic
+
+1. Derive the independent TicketIdentityAuthority validator and seed-bound marker policy.
+2. Derive the independent TicketIssueReceipt policy.
+3. Derive CounterAuthority validator using only the TicketIdentityAuthority hash/marker identity (not ticket policy or Counter marker policy IDs).
+4. Derive CounterAuthority one-shot marker policy using the already-fixed CounterAuthority validator hash.
+5. Derive PrizeValidator using the independent authority marker and receipt identity; obtain PrizeHash.
+6. Derive B1PrizePool using PrizeHash + independent authority marker + receipt identity; obtain B1Hash. B1 does not take Ticket MintPolicy ID as a static parameter.
+7. Derive Ticket MintPolicy using CounterAuthorityHash + PrizeHash + RegistryHash + TreasuryHash + B1Hash + Oracle configuration; obtain Ticket MintPolicy ID.
+8. Initialize the immutable TicketIdentityAuthority datum with that Ticket MintPolicy ID, CounterAuthority marker policy ID/name, receipt policy ID, serial encoding version and commitment domain. Verify it by predeployment ledger observation and a hash-bound deployment manifest.
+9. Bootstrap the CounterAuthority marker UTxO at the exact CounterAuthority validator address using its one-shot marker policy and initial datum 0.
+
+No validator hash in steps 1–6 depends on Ticket MintPolicy ID. The Ticket MintPolicy may therefore depend on B1Hash and CounterAuthorityHash without feeding back into either. CounterAuthority's validator reads the canonical Ticket MintPolicy ID dynamically from the authenticated reference carrier, so it does not need that ID as a static script parameter. B1PrizePool does the same for its TicketIssued identity check. This avoids both the CounterHash ↔ MintPolicy cycle and the B1Hash ↔ TicketMintPolicy cycle.
+
+### 11.6 Required end-to-end gates
+
+- Positive local-Yaci Issue: canonical Ticket MintPolicy + authenticated authority reference + marked CounterAuthority spend + matching receipt + PrizeDatum + Treasury + B1 TicketIssued reservation in one transaction.
+- Negative B1 TicketIssued with caller-controlled/native policy and forged PrizeDatum: reject at the intended B1 identity guard.
+- Negative Ticket MintPolicy with missing/wrong/duplicate authority reference, markerless Counter, duplicate Counter marker, wrong serial width, wrong endianness or legacy ASCII.
+- Negative Counter-only spend with empty mint and with missing/wrong receipt.
+- Negative counterfeit/parallel Counter UTxO at the same public address without the unique marker; it must not be selectable by MintPolicy and must not be spendable as the authority Counter.
+- Negative carrier fake address output without marker, duplicate marker, wrong policy datum, wrong network/profile, attempted carrier spend/update, remint or marker burn.
+- Receipt controls: no receipt, wrong receipt policy/name, zero/duplicate quantity, receipt without canonical Ticket mint, remint after EXPIRE, receipt burn through non-EXPIRE actions.
+- Full EXPIRE controls: exact receipt consumed/burned, ordinary ticket NFT not required, accounting semantics unchanged.
+- Transaction size, execution units, minimum ADA, reference-input count and script-hash migration measurements under the 16,384-byte Cardano transaction constraint.
+- Legacy ticket handling: existing V2 ticket identity/commitments remain verifiable under an explicit legacy path or undergo a deliberate migration; no silent re-interpretation.
+- Deployment preflight proves the unique authority and Counter marker supplies are held by their exact intended UTxOs and records script/policy IDs, datum hashes, tx refs and artifact digests.
+
+This is the integrated candidate that should be reviewed against LIB-5 and LIB-6. It is design-only; no Haskell/TypeScript production code, datum ABI, policy, validator, Reveal semantics, V3, 500×, economics, B2, Preprod or Mainnet has been changed.
+
+## 12. Migration and compatibility
 
 This encoding is not retroactive. Existing ticket asset names, datum fields, commitments and script identities must not be reinterpreted as v1.
 
@@ -229,7 +325,7 @@ Before any implementation PR is deployment-eligible, provide:
 
 No retroactive migration, silent policy-ID switch, or deployment to Preprod/Mainnet is authorized by this design note.
 
-## 12. Non-regression and disposition
+## 13. Non-regression and disposition
 
 - PR #52 remains open, Draft, and evidence-only. Do not add hardening code to it.
 - Hardening belongs in a separate implementation PR after design review.
