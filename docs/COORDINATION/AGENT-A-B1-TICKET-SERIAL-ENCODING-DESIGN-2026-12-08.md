@@ -156,6 +156,13 @@ Required design gates before canonical MintPolicy/Counter work:
 4. Prove the authorization topology is non-circular. Do not add a direct CounterValidator → MintPolicy parameter without a complete dependency-graph analysis; MintPolicy already depends on the Counter script hash.
 5. Test serial skip, rollback/fork, duplicate Counter UTxOs, empty mint, and canonical Issue in local Yaci with exact transaction and UTxO evidence.
 
+A second dedicated local-Yaci probe has now been added at `audit/agent-a/parallel-counter-utxo-yaci.ts`. It creates two independent outputs at the public Counter script address in one ordinary wallet transaction: an anchor datum 777 and a candidate forged datum 5. It then spends only the latter through the actual CounterValidator with an output datum 6 and checks that the anchor UTxO remains unspent. This is intentionally a separate probe from the empty-mint single-input test. It is not yet attached to the active workflow and has not run; the CI bootstrap/run status must be recorded before any ledger classification.
+
+Source interpretation:
+- A payment to a script address does not execute that address's spending validator at output-creation time; validation occurs when an output is later spent.
+- The current Counter script hash is the only Counter identity used by `MintPolicy.findCounterInputs`; a unique marker token or authenticated genesis reference is not checked there.
+- If the parallel probe is accepted by Yaci, it establishes that multiple Counter UTxOs can coexist and a caller-created one can be spent through the current CounterValidator. It still does not by itself prove a complete canonical ticket issuance using the counterfeit Counter; a separate full MintPolicy + PrizeValidator + Treasury + B1 reservation Issue trace is required to prove that end-to-end effect.
+
 The seven-byte serial encoding candidate does not solve this Counter authority problem by itself. Serial uniqueness/no-reuse claims remain conditional until the Counter authority and singleton invariant are independently qualified.
 
 ## 9. Migration and compatibility
