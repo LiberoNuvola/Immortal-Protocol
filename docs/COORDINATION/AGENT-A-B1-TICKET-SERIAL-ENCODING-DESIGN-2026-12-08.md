@@ -117,6 +117,18 @@ The uniqueness argument is conditional on the authoritative Counter UTxO remaini
 - [ ] Assert full commitment preimage and SHA-256 digest parity across Plutus and TypeScript for fixed v1 vectors.
 - [ ] Assert legacy tickets remain on the legacy domain/path and are not silently reinterpreted as v1.
 
+Commitment v1 golden vector (all integer fields use the existing ASCII-decimal length-prefixed framing):
+- Domain: `PRE-RICH/TICKET/SERIAL-U53BE7/V1` (32 bytes).
+- Ticket ID: serial 256, raw bytes `00000000000100`.
+- Player commitment: 32 bytes of `0x11`.
+- Game version: UTF-8 `V1`.
+- Nonce: 7; price: 100.
+- Beacon target encoding: `01020304`.
+- Expected complete preimage hex: `33325052452d524943482f5449434b45542f53455249414c2d5535334245372f56313700000000000100333211111111111111111111111111111111111111111111111111111111111111113256313137333130303401020304`.
+- Expected SHA-256 digest: `f8367adbef9e6ea1a06780d98965306b72a8db46ce438fc7087f0aa0e0cc5327`.
+
+This vector is a framing/hash oracle for the v1 commitment helper; it does not qualify canonical Issue or Reveal ledger execution.
+
 ### Canonical local-Yaci issuance (ledger tests)
 
 - [ ] Positive: canonical MintPolicy + Counter + Treasury receipt + PrizeDatum + B1 reservation in one transaction at serials 0, 9, 10, 255, 256, 257 and maximum supported serial (with a separate fixture for the maximum if practical).
