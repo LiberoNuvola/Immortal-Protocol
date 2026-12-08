@@ -227,7 +227,7 @@ Before any implementation PR is deployment-eligible, provide:
 
 No retroactive migration, silent policy-ID switch, or deployment to Preprod/Mainnet is authorized by this design note.
 
-## 9. Non-regression and disposition
+## 12. Non-regression and disposition
 
 - PR #52 remains open, Draft, and evidence-only. Do not add hardening code to it.
 - Hardening belongs in a separate implementation PR after design review.
