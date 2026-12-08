@@ -137,7 +137,28 @@ The uniqueness argument is conditional on the authoritative Counter UTxO remaini
 
 A test is not a pass if it stops in the builder, provider, script compilation, or fixture layer. It must reach the intended ledger validator and produce a declared result.
 
-## 8. Migration and compatibility
+## 8. Counter authority and singleton state — additional blocker
+
+A source review of the current Counter path found a separate authority gap that must be resolved before treating serial monotonicity or the v1 name-uniqueness proof as established.
+
+- `CounterValidator.mkValidator` takes the current integer from the Counter datum. It finds the currently spent input, requires exactly one output at that same script address with datum `current + 1`, and requires the continuing output's ADA not to decrease.
+- The validator body does not inspect `txInfoMint`, require a ticket mint, require the canonical MintPolicy, require a signer, or authenticate a unique Counter marker asset.
+- `MintPolicy.findCounterInputs` selects inputs by the configured Counter script hash and expects exactly one such input in the transaction. It does not authenticate a unique marker token or a one-time initialized Counter identity.
+- A public script address can receive datum-bearing outputs without executing its spending validator. A caller may therefore be able to create a parallel Counter UTxO at that address with an arbitrary datum, then spend it through the current `n -> n+1` predicate.
+
+Potential effects include permissionless serial skipping/exhaustion, parallel Counter states, and a counterfeit Counter input being selected by the canonical MintPolicy path. These are **source-derived risks**, not yet a ledger-reproduced exploit. The Yaci trace must establish whether the current validator accepts (a) a counter-only increment with empty mint and (b) a caller-created lower/parallel Counter UTxO spent to its own n+1 continuation while the other Counter UTxO remains unspent.
+
+Required design gates before canonical MintPolicy/Counter work:
+
+1. Decide and enforce an authoritative singleton Counter identity, not merely a datum at a public script address.
+2. Prevent unauthorized spending of the live Counter, including counter-only increments that are not coupled to a valid Issue.
+3. Prevent a second/parallel Counter UTxO from being used as the unique Counter input to MintPolicy.
+4. Prove the authorization topology is non-circular. Do not add a direct CounterValidator → MintPolicy parameter without a complete dependency-graph analysis; MintPolicy already depends on the Counter script hash.
+5. Test serial skip, rollback/fork, duplicate Counter UTxOs, empty mint, and canonical Issue in local Yaci with exact transaction and UTxO evidence.
+
+The seven-byte serial encoding candidate does not solve this Counter authority problem by itself. Serial uniqueness/no-reuse claims remain conditional until the Counter authority and singleton invariant are independently qualified.
+
+## 9. Migration and compatibility
 
 This encoding is not retroactive. Existing ticket asset names, datum fields, commitments and script identities must not be reinterpreted as v1.
 
