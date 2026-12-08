@@ -24,6 +24,7 @@ library
         B1PrizePool
         CounterValidator
         MintPolicy
+        TicketSerialEncodingCandidate
         PrizeValidator
         Treasury
         EconomicProfile
@@ -147,6 +148,30 @@ test-suite v3-golden-vector-tests
     main-is: GoldenVectorsTest.hs
     build-depends:
         base ^>=4.18.2,
+        pre-rich-plutus
+    default-language: Haskell2010
+
+test-suite ticket-serial-encoding-v1-tests
+    type: exitcode-stdio-1.0
+    hs-source-dirs: test
+    main-is: TicketSerialEncodingV1Test.hs
+    build-depends:
+        base ^>=4.18.2,
+        bytestring,
+        plutus-ledger-api ^>=1.67.0.0,
+        plutus-tx ^>=1.67.0.0,
+        pre-rich-plutus
+    default-language: Haskell2010
+
+test-suite counter-only-advance-tests
+    type: exitcode-stdio-1.0
+    hs-source-dirs: test
+    main-is: CounterValidatorAdvanceTest.hs
+    build-depends:
+        base ^>=4.18.2,
+        bytestring,
+        plutus-ledger-api ^>=1.67.0.0,
+        plutus-tx ^>=1.67.0.0,
         pre-rich-plutus
     default-language: Haskell2010
 
