@@ -172,8 +172,9 @@ async function main(): Promise<void> {
   }
 
   let evaluationPhase: 'bootstrap' | 'canonical-issue' | 'counterfeit-issue' = 'bootstrap'
-  let canonicalIssueBudgets: EvaluationRedeemer[] | null = null
   let counterfeitEvaluationError: string | null = null
+  let counterfeitStage = 'not-started'
+  let counterfeitSubmitError: string | null = null
   const evaluationEvidence: Array<{ phase: string; budgets: EvaluationRedeemer[] }> = []
 
   async function evaluateYaci(tx: string): Promise<EvaluationRedeemer[]> {
@@ -212,7 +213,15 @@ async function main(): Promise<void> {
   }
 
   provider.evaluateTx = async (tx: string) => {
-    const budgets = await evaluateYaci(tx)
+    let budgets: EvaluationRedeemer[]
+    try {
+      budgets = await evaluateYaci(tx)
+    } catch (error) {
+      if (evaluationPhase === 'counterfeit-issue') {
+        counterfeitEvaluationError = error instanceof Error ? error.message : String(error)
+      }
+      throw error
+    }
     if (budgets.length === 0) return []
     assertIssueRedeemerShape(budgets)
     evaluationEvidence.push({
@@ -222,9 +231,6 @@ async function main(): Promise<void> {
         ex_units: { ...x.ex_units },
       })),
     })
-    if (evaluationPhase === 'canonical-issue') {
-      canonicalIssueBudgets = budgets
-    }
     return budgets
   }
 
@@ -555,6 +561,7 @@ async function main(): Promise<void> {
     phase: 'canonical-issue' | 'counterfeit-issue',
   ): Promise<{ txHash: string; txBytes: number; redeemers: EvaluationRedeemer[] }> {
     evaluationPhase = phase
+    if (phase === 'counterfeit-issue') counterfeitStage = 'build'
     const unsigned = await withReferenceScriptWitnesses(() => lucid.newTx()
       .readFrom([
         counterReference,
@@ -617,8 +624,11 @@ async function main(): Promise<void> {
         label + ' exceeds maxTxSize: ' + txBytes + ' > ' + protocolParameters.maxTxSize,
       )
     }
+    if (phase === 'counterfeit-issue') counterfeitStage = 'submit'
     const txHash = await signed.submit()
+    if (phase === 'counterfeit-issue') counterfeitStage = 'confirm'
     await lucid.awaitTx(txHash)
+    if (phase === 'counterfeit-issue') counterfeitStage = 'confirmed'
     const redeemers = evaluationEvidence
       .filter((entry) => entry.phase === phase)
       .at(-1)?.budgets ?? []
@@ -707,8 +717,6 @@ async function main(): Promise<void> {
     throw new Error('Canonical Counter was unexpectedly consumed before the counterfeit Issue')
   }
 
-  let counterfeitStage = 'build'
-  let counterfeitSubmitError: string | null = null
   let counterfeitIssueHash: string | null = null
   let counterfeitIssueTxBytes: number | null = null
   let counterfeitIssueRedeemers: EvaluationRedeemer[] = []
@@ -727,7 +735,6 @@ async function main(): Promise<void> {
     counterfeitIssueRedeemers = counterfeitIssue.redeemers
   } catch (error) {
     counterfeitSubmitError = error instanceof Error ? error.message : String(error)
-    counterfeitStage = evaluationPhase === 'counterfeit-issue' ? 'evaluation-or-submit' : 'build'
   }
 
   const countersAfterForgery = await lucid.utxosAt(scripts.counterAddress as string)
@@ -771,12 +778,12 @@ async function main(): Promise<void> {
   } else if (counterfeitIssueHash) {
     classification = 'COUNTERFEIT_ISSUE_ACCEPTED_BUT_DUPLICATE_NOT_FULLY_OBSERVED'
     workflowDisposition = 'INCONCLUSIVE_EVIDENCE'
-  } else if (
-    counterfeitStage === 'evaluation-or-submit' &&
-    /plutus|script|validator|mintpolicy|countervalidator/i.test(counterfeitSubmitError ?? '')
-  ) {
-    classification = 'COUNTERFEIT_ISSUE_REJECTED_OR_FAILED_DURING_EVALUATION'
-    workflowDisposition = 'NOT_LEDGER_QUALIFIED'
+  } else if (counterfeitEvaluationError) {
+    classification = 'COUNTERFEIT_ISSUE_EVALUATOR_FAILURE_NOT_LEDGER_RESULT'
+    workflowDisposition = 'INCONCLUSIVE_EVIDENCE'
+  } else if (counterfeitStage === 'submit' || counterfeitStage === 'confirm') {
+    classification = 'COUNTERFEIT_ISSUE_SUBMISSION_OR_CONFIRMATION_FAILED'
+    workflowDisposition = 'REQUIRES_LEDGER_TRACE_REVIEW'
   } else {
     classification = 'COUNTERFEIT_ISSUE_NOT_SUBMITTED_OR_INFRASTRUCTURE_FAILURE'
     workflowDisposition = 'INCONCLUSIVE_EVIDENCE'
