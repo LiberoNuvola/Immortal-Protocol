@@ -185,7 +185,7 @@ const evidence = {
     continuationReference: continuation ? continuation.txHash + '#' + continuation.outputIndex : null,
     continuationDatumMatchesNPlusOne: Boolean(continuation?.datum === Data.to(NEXT_SERIAL)),
     fullCounterValuePreserved: valuePreserved,
-    originalInputStillUnspent,
+    originalInputStillUnspent: originalStillUnspent,
   },
   scope: 'CounterValidator spend path only; synthetic local Counter UTxO; no canonical Issue path',
   authorizationBoundary: 'No Preprod/Mainnet transaction or deployment was made',
@@ -193,6 +193,5 @@ const evidence = {
 writeFileSync(OUT + '/counter-only-increment.json', JSON.stringify(evidence, null, 2))
 console.log(JSON.stringify({ event: 'AGENT_A_COUNTER_ONLY_INCREMENT_EVIDENCE', ...evidence }, null, 2))
 
-if (classification !== 'LEDGER_ACCEPTED_COUNTER_ONLY_INCREMENT') {
-  process.exitCode = 5
-}
+// Both acceptance and rejection are valid characterization outcomes.
+// Only failures before evidence construction abort the script.
