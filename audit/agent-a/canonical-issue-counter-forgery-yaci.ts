@@ -30,6 +30,11 @@ import {
   type Script,
   type UTxO,
 } from '@lucid-evolution/lucid'
+
+import {
+  Lucid as LegacyLucid,
+  Blockfrost as LegacyBlockfrost,
+} from 'lucid-cardano'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
@@ -256,15 +261,13 @@ async function main(): Promise<void> {
   const liquidityUnit = fixturePolicyId + LIQUIDITY_TOKEN_NAME_HEX
   const oracleUnit = fixturePolicyId + ORACLE_TOKEN_NAME_HEX
 
+  // src/loadValidator.ts and ScriptSerialization.ts use lucid-cardano.
+  // Build the parameterized topology with that same library rather than
+  // passing a lucid-evolution facade across the package boundary.
+  const legacyProvider = new LegacyBlockfrost(API, '')
+  const legacyLucid = await LegacyLucid.new(legacyProvider, 'Preprod')
   const scripts = buildScriptsFromLucid(
-    {
-      ...lucid,
-      utils: {
-        validatorToScriptHash,
-        mintingPolicyToId,
-        validatorToAddress: (script: Script) => validatorToAddress('Preprod', script),
-      },
-    } as any,
+    legacyLucid,
     defaultPrizeTable,
     keyHash,
     fixturePolicyId,
@@ -272,6 +275,33 @@ async function main(): Promise<void> {
     fixturePolicyId,
     POOL_TOKEN_NAME_HEX,
   )
+
+  const legacyPoolHash = legacyLucid.utils.validatorToScriptHash(scripts.b1PrizePool as any)
+  const evolutionPoolHash = validatorToScriptHash(scripts.b1PrizePool as Script)
+  const legacyCounterHash = legacyLucid.utils.validatorToScriptHash(rawCounterValidator as any)
+  const evolutionCounterHash = validatorToScriptHash(rawCounterValidator as Script)
+  if (
+    scripts.b1PrizePoolHash.toLowerCase() !== legacyPoolHash.toLowerCase() ||
+    scripts.b1PrizePoolHash.toLowerCase() !== evolutionPoolHash.toLowerCase() ||
+    scripts.counterHash.toLowerCase() !== legacyCounterHash.toLowerCase() ||
+    scripts.counterHash.toLowerCase() !== evolutionCounterHash.toLowerCase()
+  ) {
+    throw new Error('Legacy/evolution script identity mismatch: ' + JSON.stringify({
+      scriptBuilderB1PoolHash: scripts.b1PrizePoolHash,
+      legacyPoolHash,
+      evolutionPoolHash,
+      scriptBuilderCounterHash: scripts.counterHash,
+      legacyCounterHash,
+      evolutionCounterHash,
+    }))
+  }
+  console.log(JSON.stringify({
+    event: 'SCRIPT_FACTORY_IDENTITIES_QUALIFIED',
+    counterHash: scripts.counterHash,
+    b1PrizePoolHash: scripts.b1PrizePoolHash,
+    ticketPolicyId: scripts.ticketPolicyId,
+    legacyAndEvolutionHashesMatch: true,
+  }))
 
   if (
     !scripts.counterAddress ||
