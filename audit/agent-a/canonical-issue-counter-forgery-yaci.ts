@@ -122,6 +122,90 @@ async function waitFor<T>(
   throw new Error('Timed out waiting for ' + label)
 }
 
+async function readAssetSupply(unit: string): Promise<{
+  quantity: bigint
+  status: number
+  raw: unknown
+}> {
+  const response = await fetch(API + '/assets/' + encodeURIComponent(unit))
+  const rawText = await response.text()
+  if (!response.ok) {
+    throw new Error('Yaci asset-supply query failed HTTP ' + response.status + ': ' + rawText.slice(0, 2000))
+  }
+  let raw: unknown
+  try {
+    raw = JSON.parse(rawText)
+  } catch {
+    throw new Error('Yaci asset-supply query returned non-JSON: ' + rawText.slice(0, 2000))
+  }
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Yaci asset-supply response is not an object')
+  }
+  const record = raw as Record<string, unknown>
+  const declaredUnit = record.unit ?? record.asset
+  if (typeof declaredUnit === 'string' && declaredUnit !== unit) {
+    throw new Error('Yaci asset-supply response unit mismatch: ' + declaredUnit + ' != ' + unit)
+  }
+  const quantityValue = record.quantity ?? record.total_supply ?? record.totalSupply
+  if (typeof quantityValue !== 'string' && typeof quantityValue !== 'number') {
+    throw new Error('Yaci asset-supply response has no integer quantity: ' + rawText.slice(0, 2000))
+  }
+  const quantityText = String(quantityValue)
+  if (!/^(0|[1-9][0-9]*)$/.test(quantityText)) {
+    throw new Error('Yaci asset-supply quantity is not a non-negative integer: ' + quantityText)
+  }
+  return { quantity: BigInt(quantityText), status: response.status, raw }
+}
+
+async function readYaciTip(): Promise<Record<string, unknown>> {
+  const response = await fetch(API + '/blocks/latest')
+  const body = await response.text()
+  if (!response.ok) {
+    throw new Error('Yaci tip query failed HTTP ' + response.status + ': ' + body.slice(0, 2000))
+  }
+  const parsed = JSON.parse(body) as Record<string, unknown>
+  return parsed
+}
+
+function describeUtxos(utxos: UTxO[]) {
+  return utxos
+    .map((u) => ({
+      ref: ref(u),
+      txHash: u.txHash,
+      outputIndex: u.outputIndex,
+      address: u.address,
+      datum: u.datum ?? null,
+      datumHash: u.datumHash ?? null,
+      assets: sortedAssets(u.assets),
+    }))
+    .sort((a, b) => a.ref.localeCompare(b.ref))
+}
+
+function serializeError(error: unknown): Record<string, unknown> {
+  if (error instanceof Error) {
+    const value = error as Error & {
+      status?: unknown
+      statusCode?: unknown
+      code?: unknown
+      response?: unknown
+      data?: unknown
+      cause?: unknown
+    }
+    return {
+      name: value.name,
+      message: value.message,
+      stack: value.stack ?? null,
+      status: value.status ?? null,
+      statusCode: value.statusCode ?? null,
+      code: value.code ?? null,
+      response: typeof value.response === 'string' ? value.response : null,
+      data: typeof value.data === 'string' ? value.data : null,
+      cause: value.cause instanceof Error ? value.cause.message : value.cause == null ? null : String(value.cause),
+    }
+  }
+  return { value: String(error) }
+}
+
 function exUnitsWithMargin(value: number): number {
   if (!Number.isSafeInteger(value) || value < 0) {
     throw new Error('Yaci returned invalid execution units: ' + String(value))
@@ -180,6 +264,9 @@ async function main(): Promise<void> {
   let counterfeitEvaluationError: string | null = null
   let counterfeitStage = 'not-started'
   let counterfeitSubmitError: string | null = null
+  let counterfeitSubmitErrorEvidence: Record<string, unknown> | null = null
+  let counterfeitSubmitAttempted = false
+  let counterfeitExpectedTxHash: string | null = null
   const evaluationEvidence: Array<{ phase: string; budgets: EvaluationRedeemer[] }> = []
 
   async function evaluateYaci(tx: string): Promise<EvaluationRedeemer[]> {
@@ -589,7 +676,7 @@ async function main(): Promise<void> {
     reserveAfter: bigint,
     countAfter: bigint,
     phase: 'canonical-issue' | 'counterfeit-issue',
-  ): Promise<{ txHash: string; txBytes: number; redeemers: EvaluationRedeemer[] }> {
+  ): Promise<{ txHash: string; computedTxHash: string; txBytes: number; txCborPath: string; redeemers: EvaluationRedeemer[] }> {
     evaluationPhase = phase
     if (phase === 'counterfeit-issue') counterfeitStage = 'build'
     const unsigned = await withReferenceScriptWitnesses(() => lucid.newTx()
@@ -654,15 +741,36 @@ async function main(): Promise<void> {
         label + ' exceeds maxTxSize: ' + txBytes + ' > ' + protocolParameters.maxTxSize,
       )
     }
-    if (phase === 'counterfeit-issue') counterfeitStage = 'submit'
+    const computedTxHash = CML.Transaction.from_cbor_hex(txCbor).body().hash().to_hex()
+    const txCborPath = OUT + '/' + phase + '.tx.cbor.hex'
+    writeFileSync(txCborPath, txCbor + '\n')
+    writeFileSync(
+      OUT + '/' + phase + '.tx-attempt.json',
+      JSON.stringify({
+        phase,
+        txHash: computedTxHash,
+        txBytes,
+        maxTxSize: protocolParameters.maxTxSize ?? null,
+        cborPath: txCborPath,
+        exactBranchCommit: process.env.GITHUB_SHA ?? null,
+      }, null, 2),
+    )
+    if (phase === 'counterfeit-issue') {
+      counterfeitExpectedTxHash = computedTxHash
+      counterfeitSubmitAttempted = true
+      counterfeitStage = 'submit'
+    }
     const txHash = await signed.submit()
+    if (txHash.toLowerCase() !== computedTxHash.toLowerCase()) {
+      throw new Error('Submitted transaction hash does not match CBOR-derived body hash: ' + txHash + ' != ' + computedTxHash)
+    }
     if (phase === 'counterfeit-issue') counterfeitStage = 'confirm'
     await lucid.awaitTx(txHash)
     if (phase === 'counterfeit-issue') counterfeitStage = 'confirmed'
     const redeemers = evaluationEvidence
       .filter((entry) => entry.phase === phase)
       .at(-1)?.budgets ?? []
-    return { txHash, txBytes, redeemers }
+    return { txHash, computedTxHash, txBytes, txCborPath, redeemers }
   }
 
   const canonicalIssue = await submitCanonicalIssue(
@@ -707,6 +815,14 @@ async function main(): Promise<void> {
   const ticketSupplyAfterCanonical = (await lucid.utxosAt(address))
     .reduce((sum, u) => sum + (u.assets[ticketUnit] ?? 0n), 0n)
 
+  let canonicalLedgerSupply: { quantity: bigint; status: number; raw: unknown } | null = null
+  let canonicalLedgerSupplyError: string | null = null
+  try {
+    canonicalLedgerSupply = await readAssetSupply(ticketUnit)
+  } catch (error) {
+    canonicalLedgerSupplyError = error instanceof Error ? error.message : String(error)
+  }
+
   const canonicalControlPassed = Boolean(
     realCounterContinuation &&
     realPoolContinuation &&
@@ -747,6 +863,28 @@ async function main(): Promise<void> {
     throw new Error('Canonical Counter was unexpectedly consumed before the counterfeit Issue')
   }
 
+  const poolBeforeForgery = await lucid.utxosAt(scripts.b1PrizePoolAddress as string)
+  const prizesBeforeForgery = await lucid.utxosAt(scripts.prizeAddress as string)
+  const ledgerTipBeforeForgery = await readYaciTip()
+  let ledgerSupplyBeforeForgery: { quantity: bigint; status: number; raw: unknown } | null = null
+  let ledgerSupplyBeforeForgeryError: string | null = null
+  try {
+    ledgerSupplyBeforeForgery = await readAssetSupply(ticketUnit)
+  } catch (error) {
+    ledgerSupplyBeforeForgeryError = error instanceof Error ? error.message : String(error)
+  }
+  const preForgeryLedgerSnapshot = {
+    tip: ledgerTipBeforeForgery,
+    authenticCounter: describeUtxos(countersBeforeForgery).filter((u) => u.ref === ref(realCounterContinuation)),
+    counterfeitCounter: describeUtxos(countersBeforeForgery).filter((u) => u.ref === ref(counterfeitCounter)),
+    pool: describeUtxos(poolBeforeForgery),
+    prizes: describeUtxos(prizesBeforeForgery),
+    testWalletTicketQuantity: ticketSupplyAfterCanonical.toString(),
+    totalAssetSupply: ledgerSupplyBeforeForgery?.quantity.toString() ?? null,
+    totalAssetSupplyError: ledgerSupplyBeforeForgeryError,
+  }
+  writeFileSync(OUT + '/pre-counterfeit-ledger-snapshot.json', JSON.stringify(preForgeryLedgerSnapshot, null, 2))
+
   let counterfeitIssueHash: string | null = null
   let counterfeitIssueTxBytes: number | null = null
   let counterfeitIssueRedeemers: EvaluationRedeemer[] = []
@@ -765,38 +903,85 @@ async function main(): Promise<void> {
     counterfeitIssueRedeemers = counterfeitIssue.redeemers
   } catch (error) {
     counterfeitSubmitError = error instanceof Error ? error.message : String(error)
+    counterfeitSubmitErrorEvidence = serializeError(error)
+    writeFileSync(
+      OUT + '/counterfeit-submit-error.json',
+      JSON.stringify(counterfeitSubmitErrorEvidence, null, 2),
+    )
   }
 
   const countersAfterForgery = await lucid.utxosAt(scripts.counterAddress as string)
-  const fakeCounterContinuation = counterfeitIssueHash
+  const counterfeitTxLookupHash = counterfeitIssueHash ?? counterfeitExpectedTxHash
+  const fakeCounterContinuation = counterfeitTxLookupHash
     ? countersAfterForgery.find((u) =>
-        u.txHash === counterfeitIssueHash && u.datum === Data.to(NEXT_SERIAL))
+        u.txHash === counterfeitTxLookupHash && u.datum === Data.to(NEXT_SERIAL))
     : undefined
   const canonicalCounterStillUnspent = countersAfterForgery.some((u) =>
     ref(u) === ref(realCounterContinuation))
   const fakeCounterInputStillUnspent = countersAfterForgery.some((u) =>
     ref(u) === ref(counterfeitCounter))
   const poolsAfterForgery = await lucid.utxosAt(scripts.b1PrizePoolAddress as string)
-  const counterfeitPoolContinuation = counterfeitIssueHash
+  const counterfeitPoolContinuation = counterfeitTxLookupHash
     ? poolsAfterForgery.find((u) =>
-        u.txHash === counterfeitIssueHash && u.assets[poolUnit] === 1n)
+        u.txHash === counterfeitTxLookupHash && u.assets[poolUnit] === 1n)
     : undefined
   const prizesAfterForgery = await lucid.utxosAt(scripts.prizeAddress as string)
   const canonicalPrizeCount = prizesAfterForgery.filter((u) =>
     u.txHash === canonicalIssue.txHash).length
-  const counterfeitPrize = counterfeitIssueHash
-    ? prizesAfterForgery.find((u) => u.txHash === counterfeitIssueHash)
+  const counterfeitPrize = counterfeitTxLookupHash
+    ? prizesAfterForgery.find((u) => u.txHash === counterfeitTxLookupHash)
     : undefined
   const ticketSupplyAfterForgery = (await lucid.utxosAt(address))
     .reduce((sum, u) => sum + (u.assets[ticketUnit] ?? 0n), 0n)
-  const duplicateSerialObserved = Boolean(
-    counterfeitIssueHash &&
+  const ledgerTipAfterForgery = await readYaciTip()
+  let ledgerSupplyAfterForgery: { quantity: bigint; status: number; raw: unknown } | null = null
+  let ledgerSupplyAfterForgeryError: string | null = null
+  try {
+    ledgerSupplyAfterForgery = await readAssetSupply(ticketUnit)
+  } catch (error) {
+    ledgerSupplyAfterForgeryError = error instanceof Error ? error.message : String(error)
+  }
+  const realPoolContinuationStillUnspent = poolsAfterForgery.some((u) =>
+    ref(u) === ref(realPoolContinuation))
+  const counterfeitIssueAcceptedByLedger = Boolean(
     fakeCounterContinuation &&
     counterfeitPoolContinuation &&
     counterfeitPrize &&
-    canonicalCounterStillUnspent &&
     !fakeCounterInputStillUnspent &&
+    canonicalCounterStillUnspent,
+  )
+  const postForgeryLedgerSnapshot = {
+    tip: ledgerTipAfterForgery,
+    authenticCounter: describeUtxos(countersAfterForgery).filter((u) => u.ref === ref(realCounterContinuation)),
+    counterfeitCounterInput: describeUtxos(countersAfterForgery).filter((u) => u.ref === ref(counterfeitCounter)),
+    counterfeitCounterContinuation: fakeCounterContinuation ? describeUtxos(countersAfterForgery).filter((u) => u.ref === ref(fakeCounterContinuation)) : [],
+    pool: describeUtxos(poolsAfterForgery),
+    prizes: describeUtxos(prizesAfterForgery),
+    testWalletTicketQuantity: ticketSupplyAfterForgery.toString(),
+    totalAssetSupply: ledgerSupplyAfterForgery?.quantity.toString() ?? null,
+    totalAssetSupplyError: ledgerSupplyAfterForgeryError,
+    expectedCounterfeitTxHash: counterfeitExpectedTxHash,
+    submittedCounterfeitTxHash: counterfeitIssueHash,
+    counterfeitIssueAcceptedByLedger,
+  }
+  writeFileSync(OUT + '/post-counterfeit-ledger-snapshot.json', JSON.stringify(postForgeryLedgerSnapshot, null, 2))
+
+  const noLedgerTransitionObserved = Boolean(
+    counterfeitSubmitAttempted &&
+    !counterfeitIssueAcceptedByLedger &&
+    canonicalCounterStillUnspent &&
+    fakeCounterInputStillUnspent &&
+    realPoolContinuationStillUnspent &&
+    !counterfeitPrize &&
+    ledgerSupplyBeforeForgery &&
+    ledgerSupplyAfterForgery &&
+    ledgerSupplyBeforeForgery.quantity === ledgerSupplyAfterForgery.quantity &&
+    ticketSupplyAfterForgery === ticketSupplyAfterCanonical,
+  )
+  const duplicateSerialObserved = Boolean(
+    counterfeitIssueAcceptedByLedger &&
     ticketSupplyAfterForgery === 2n &&
+    ledgerSupplyAfterForgery?.quantity === 2n &&
     canonicalPrizeCount === 1,
   )
 
@@ -805,15 +990,18 @@ async function main(): Promise<void> {
   if (duplicateSerialObserved) {
     classification = 'SECURITY_FINDING_DUPLICATE_SERIAL_ISSUED_VIA_COUNTERFEIT_COUNTER'
     workflowDisposition = 'FAIL_CLOSED_SECURITY_FINDING'
-  } else if (counterfeitIssueHash) {
-    classification = 'COUNTERFEIT_ISSUE_ACCEPTED_BUT_DUPLICATE_NOT_FULLY_OBSERVED'
+  } else if (counterfeitIssueAcceptedByLedger) {
+    classification = 'COUNTERFEIT_ISSUE_ACCEPTED_BUT_TOTAL_SUPPLY_OR_DUPLICATE_PROOF_INCOMPLETE'
     workflowDisposition = 'INCONCLUSIVE_EVIDENCE'
+  } else if (noLedgerTransitionObserved) {
+    classification = 'COUNTERFEIT_ISSUE_NO_LEDGER_TRANSITION_OBSERVED'
+    workflowDisposition = 'LEDGER_STATE_UNCHANGED; SUBMIT_CAUSE_RETAINED_AS_DIAGNOSTIC'
   } else if (counterfeitEvaluationError) {
     classification = 'COUNTERFEIT_ISSUE_EVALUATOR_FAILURE_NOT_LEDGER_RESULT'
     workflowDisposition = 'INCONCLUSIVE_EVIDENCE'
-  } else if (counterfeitStage === 'submit' || counterfeitStage === 'confirm') {
-    classification = 'COUNTERFEIT_ISSUE_SUBMISSION_OR_CONFIRMATION_FAILED'
-    workflowDisposition = 'REQUIRES_LEDGER_TRACE_REVIEW'
+  } else if (counterfeitSubmitAttempted || counterfeitExpectedTxHash) {
+    classification = 'COUNTERFEIT_ISSUE_SUBMISSION_ATTEMPTED_BUT_LEDGER_STATE_INCONCLUSIVE'
+    workflowDisposition = 'INCONCLUSIVE_EVIDENCE'
   } else {
     classification = 'COUNTERFEIT_ISSUE_NOT_SUBMITTED_OR_INFRASTRUCTURE_FAILURE'
     workflowDisposition = 'INCONCLUSIVE_EVIDENCE'
@@ -843,6 +1031,8 @@ async function main(): Promise<void> {
     canonicalPositiveIssue: {
       transactionRef: canonicalIssue.txHash,
       serializedBytes: canonicalIssue.txBytes,
+      txHash: canonicalIssue.computedTxHash,
+      rawCborArtifact: canonicalIssue.txCborPath,
       maxTxSize: protocolParameters.maxTxSize ?? null,
       redeemers: canonicalIssue.redeemers,
       canonicalCounterContinuation: ref(realCounterContinuation),
@@ -851,6 +1041,8 @@ async function main(): Promise<void> {
       treasuryOutput: canonicalTreasury ? ref(canonicalTreasury) : null,
       ticketAssetUnit: ticketUnit,
       ticketSupplyAfterIssue: ticketSupplyAfterCanonical.toString(),
+      totalLedgerAssetSupplyAfterIssue: canonicalLedgerSupply?.quantity.toString() ?? null,
+      totalLedgerAssetSupplyError: canonicalLedgerSupplyError,
       physicalPoolValuePreserved: sameAssets(initialPool.assets, realPoolContinuation.assets),
       acceptedAndObserved: canonicalControlPassed,
     },
@@ -861,6 +1053,10 @@ async function main(): Promise<void> {
       realCounterStillUnspentAfterAttempt: canonicalCounterStillUnspent,
       counterfeitInputStillUnspentAfterAttempt: fakeCounterInputStillUnspent,
       attemptedTransactionRef: counterfeitIssueHash,
+      expectedTransactionHash: counterfeitExpectedTxHash,
+      rawCborArtifact: counterfeitExpectedTxHash ? OUT + '/counterfeit-issue.tx.cbor.hex' : null,
+      submitAttempted: counterfeitSubmitAttempted,
+      submitErrorEvidence: counterfeitSubmitErrorEvidence,
       serializedBytes: counterfeitIssueTxBytes,
       redeemers: counterfeitIssueRedeemers,
       evaluationError: counterfeitEvaluationError,
@@ -869,9 +1065,17 @@ async function main(): Promise<void> {
       secondPrizeOutputObserved: Boolean(counterfeitPrize),
       secondPoolContinuationObserved: Boolean(counterfeitPoolContinuation),
       ticketSupplyAfterAttempt: ticketSupplyAfterForgery.toString(),
+      totalLedgerAssetSupplyBeforeAttempt: ledgerSupplyBeforeForgery?.quantity.toString() ?? null,
+      totalLedgerAssetSupplyAfterAttempt: ledgerSupplyAfterForgery?.quantity.toString() ?? null,
+      totalLedgerAssetSupplyError: ledgerSupplyAfterForgeryError,
+      authenticPoolContinuationStillUnspent: realPoolContinuationStillUnspent,
+      noLedgerTransitionObserved,
+      counterfeitIssueAcceptedByLedger,
       duplicateSerialObserved,
     },
     evaluationEvidence,
+    preForgeryLedgerSnapshot,
+    postForgeryLedgerSnapshot,
     classification,
     workflowDisposition,
     invariant: 'A stale parallel Counter must not authorize minting an already-issued ticket serial while the real Counter continuation remains unspent',
