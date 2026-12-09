@@ -157,6 +157,80 @@ async function readAssetSupply(unit: string): Promise<{
   return { quantity: BigInt(quantityText), status: response.status, raw }
 }
 
+async function captureYaciProtocolParameters(): Promise<Record<string, unknown>> {
+  const endpoints = [
+    API + '/epochs/latest/parameters',
+    API + '/epochs/parameters',
+  ]
+  const attempts: Array<Record<string, unknown>> = []
+
+  for (const path of endpoints) {
+    try {
+      const response = await fetch(path)
+      const rawText = await response.text()
+      let parsed: unknown = null
+      try {
+        parsed = JSON.parse(rawText)
+      } catch {
+        // Preserve the text below; parsing failures are evidence, not a harness crash.
+      }
+
+      const record = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? parsed as Record<string, unknown>
+        : {}
+      const costModels = record.cost_models ?? record.costModels
+      const modelCounts: Record<string, number | null> = {}
+      if (costModels && typeof costModels === 'object' && !Array.isArray(costModels)) {
+        for (const [name, model] of Object.entries(costModels as Record<string, unknown>)) {
+          modelCounts[name] = Array.isArray(model)
+            ? model.length
+            : model && typeof model === 'object'
+              ? Object.keys(model).length
+              : null
+        }
+      }
+
+      attempts.push({
+        path,
+        status: response.status,
+        ok: response.ok,
+        protocolMajorVersion: record.protocol_major_ver ?? record.protocolMajorVer ?? record.protocol_version ?? null,
+        costModelKeys: Object.keys(modelCounts),
+        costModelParameterCounts: modelCounts,
+        responseBody: parsed ?? rawText.slice(0, 4000),
+      })
+    } catch (error) {
+      attempts.push({
+        path,
+        error: serializeError(error),
+      })
+    }
+  }
+
+  const observation = {
+    capturedAt: new Date().toISOString(),
+    baseApi: API,
+    endpoints: attempts,
+  }
+  writeFileSync(
+    OUT + '/yaci-protocol-parameters-preflight.json',
+    JSON.stringify(observation, null, 2),
+  )
+  console.log(JSON.stringify({
+    event: 'YACI_PROTOCOL_PARAMETERS_PREFLIGHT',
+    endpoints: attempts.map((attempt) => ({
+      path: attempt.path,
+      status: attempt.status ?? null,
+      ok: attempt.ok ?? false,
+      protocolMajorVersion: attempt.protocolMajorVersion ?? null,
+      costModelKeys: attempt.costModelKeys ?? [],
+      costModelParameterCounts: attempt.costModelParameterCounts ?? {},
+      error: attempt.error ?? null,
+    })),
+  }))
+  return observation
+}
+
 async function readYaciTip(): Promise<Record<string, unknown>> {
   const response = await fetch(API + '/blocks/latest')
   const body = await response.text()
@@ -351,8 +425,27 @@ async function main(): Promise<void> {
   // src/loadValidator.ts and ScriptSerialization.ts use lucid-cardano.
   // Build the parameterized topology with that same library rather than
   // passing a lucid-evolution facade across the package boundary.
+  const protocolParameterPreflight = await captureYaciProtocolParameters()
+  console.log(JSON.stringify({ event: 'BEFORE_LEGACY_LUCID_INIT' }))
   const legacyProvider = new LegacyBlockfrost(API, '')
-  const legacyLucid = await LegacyLucid.new(legacyProvider, 'Preprod')
+  const legacyLucid = await LegacyLucid.new(legacyProvider, 'Preprod').catch((error: unknown) => {
+    const details = serializeError(error)
+    writeFileSync(
+      OUT + '/legacy-lucid-initialization-error.json',
+      JSON.stringify({
+        stage: 'LegacyLucid.new',
+        protocolParameterPreflight,
+        error: details,
+      }, null, 2),
+    )
+    console.error(JSON.stringify({
+      event: 'LEGACY_LUCID_INITIALIZATION_FAILED',
+      error: details,
+    }))
+    throw error
+  })
+  console.log(JSON.stringify({ event: 'LEGACY_LUCID_INITIALIZED' }))
+  console.log(JSON.stringify({ event: 'BEFORE_BUILD_PARAMETERIZED_SCRIPTS' }))
   const scripts = buildScriptsFromLucid(
     legacyLucid,
     defaultPrizeTable,
@@ -362,6 +455,7 @@ async function main(): Promise<void> {
     fixturePolicyId,
     POOL_TOKEN_NAME_HEX,
   )
+  console.log(JSON.stringify({ event: 'PARAMETERIZED_SCRIPTS_BUILT' }))
 
   const legacyPoolHash = legacyLucid.utils.validatorToScriptHash(scripts.b1PrizePool as any)
   const evolutionPoolHash = validatorToScriptHash(scripts.b1PrizePool as Script)
@@ -832,6 +926,7 @@ async function main(): Promise<void> {
     (realCounterContinuation.datum === Data.to(NEXT_SERIAL)) &&
     ticketSupplyAfterCanonical === 1n,
   )
+  const canonicalTotalSupplyVerified = canonicalLedgerSupply?.quantity === 1n
   if (!canonicalControlPassed) {
     throw new Error('Canonical positive Issue did not produce all expected ledger outputs')
   }
@@ -881,6 +976,7 @@ async function main(): Promise<void> {
     prizes: describeUtxos(prizesBeforeForgery),
     testWalletTicketQuantity: ticketSupplyAfterCanonical.toString(),
     totalAssetSupply: ledgerSupplyBeforeForgery?.quantity.toString() ?? null,
+    totalAssetSupplyObservation: ledgerSupplyBeforeForgery,
     totalAssetSupplyError: ledgerSupplyBeforeForgeryError,
   }
   writeFileSync(OUT + '/pre-counterfeit-ledger-snapshot.json', JSON.stringify(preForgeryLedgerSnapshot, null, 2))
@@ -959,6 +1055,7 @@ async function main(): Promise<void> {
     prizes: describeUtxos(prizesAfterForgery),
     testWalletTicketQuantity: ticketSupplyAfterForgery.toString(),
     totalAssetSupply: ledgerSupplyAfterForgery?.quantity.toString() ?? null,
+    totalAssetSupplyObservation: ledgerSupplyAfterForgery,
     totalAssetSupplyError: ledgerSupplyAfterForgeryError,
     expectedCounterfeitTxHash: counterfeitExpectedTxHash,
     submittedCounterfeitTxHash: counterfeitIssueHash,
@@ -967,6 +1064,7 @@ async function main(): Promise<void> {
   writeFileSync(OUT + '/post-counterfeit-ledger-snapshot.json', JSON.stringify(postForgeryLedgerSnapshot, null, 2))
 
   const noLedgerTransitionObserved = Boolean(
+    canonicalTotalSupplyVerified &&
     counterfeitSubmitAttempted &&
     !counterfeitIssueAcceptedByLedger &&
     canonicalCounterStillUnspent &&
@@ -979,6 +1077,7 @@ async function main(): Promise<void> {
     ticketSupplyAfterForgery === ticketSupplyAfterCanonical,
   )
   const duplicateSerialObserved = Boolean(
+    canonicalTotalSupplyVerified &&
     counterfeitIssueAcceptedByLedger &&
     ticketSupplyAfterForgery === 2n &&
     ledgerSupplyAfterForgery?.quantity === 2n &&
@@ -993,12 +1092,12 @@ async function main(): Promise<void> {
   } else if (counterfeitIssueAcceptedByLedger) {
     classification = 'COUNTERFEIT_ISSUE_ACCEPTED_BUT_TOTAL_SUPPLY_OR_DUPLICATE_PROOF_INCOMPLETE'
     workflowDisposition = 'INCONCLUSIVE_EVIDENCE'
-  } else if (noLedgerTransitionObserved) {
-    classification = 'COUNTERFEIT_ISSUE_NO_LEDGER_TRANSITION_OBSERVED'
-    workflowDisposition = 'LEDGER_STATE_UNCHANGED; SUBMIT_CAUSE_RETAINED_AS_DIAGNOSTIC'
   } else if (counterfeitEvaluationError) {
     classification = 'COUNTERFEIT_ISSUE_EVALUATOR_FAILURE_NOT_LEDGER_RESULT'
     workflowDisposition = 'INCONCLUSIVE_EVIDENCE'
+  } else if (noLedgerTransitionObserved) {
+    classification = 'COUNTERFEIT_ISSUE_NO_LEDGER_TRANSITION_OBSERVED'
+    workflowDisposition = 'LEDGER_STATE_UNCHANGED; SUBMIT_CAUSE_RETAINED_AS_DIAGNOSTIC'
   } else if (counterfeitSubmitAttempted || counterfeitExpectedTxHash) {
     classification = 'COUNTERFEIT_ISSUE_SUBMISSION_ATTEMPTED_BUT_LEDGER_STATE_INCONCLUSIVE'
     workflowDisposition = 'INCONCLUSIVE_EVIDENCE'
@@ -1045,6 +1144,8 @@ async function main(): Promise<void> {
       totalLedgerAssetSupplyError: canonicalLedgerSupplyError,
       physicalPoolValuePreserved: sameAssets(initialPool.assets, realPoolContinuation.assets),
       acceptedAndObserved: canonicalControlPassed,
+      totalLedgerSupplyVerifiedEqualsOne: canonicalTotalSupplyVerified,
+      canonicalTotalSupplyObservation: canonicalLedgerSupply,
     },
     counterfeitCounter: {
       forgedInput: ref(counterfeitCounter),
@@ -1074,6 +1175,7 @@ async function main(): Promise<void> {
       duplicateSerialObserved,
     },
     evaluationEvidence,
+    yaciProtocolParameters: protocolParameterPreflight,
     preForgeryLedgerSnapshot,
     postForgeryLedgerSnapshot,
     classification,
