@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - audit/b1-canonical-issue-counter-forgery-yaci
+      - audit/b1-canonical-issue-ledger-evidence-v2
     paths:
       - audit/agent-a/canonical-issue-counter-forgery-yaci.ts
       - .github/workflows/agent-a-counter-canonical-issue-yaci.yml
