@@ -1,21 +1,19 @@
 /**
- * Agent A — canonical Issue with counterfeit Counter (entry).
- * LOCAL YACI ONLY. Reassembles body parts then executes under tsx.
+ * TEMPORARY fail-closed stub.
+ *
+ * The full probe body (~46KB) could not be pushed intact through the MCP
+ * write path in this session. Restore before any Yaci evidence claim:
+ *
+ *   git checkout d4992a83c109e24b42072195b5d1a948525e55fd -- \
+ *     audit/agent-a/canonical-issue-counter-forgery-yaci.ts
+ *
+ * Then apply Evolution utils facade (drop LegacyLucid / lucid-cardano):
+ * buildScriptsFromLucid({ ...lucid, utils: { validatorToScriptHash,
+ *   mintingPolicyToId,
+ *   validatorToAddress: (s) => validatorToAddress('Preprod', s) } } as any, ...)
+ *
+ * See Linear LIB-5 checkpoint 2026-12-13.
  */
-import { readFileSync, writeFileSync, unlinkSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
-import { dirname, join } from 'node:path'
-
-const here = dirname(fileURLToPath(import.meta.url))
-const body = [0, 1, 2, 3]
-  .map((i) => readFileSync(join(here, `canonical-issue-counter-forgery-body-${i}.ts`), 'utf8'))
-  .join('')
-const tmp = '/tmp/immortal-canonical-issue-counter-forgery-yaci.ts'
-writeFileSync(tmp, body)
-const result = spawnSync(process.execPath, ['--import', 'tsx/esm', tmp], {
-  stdio: 'inherit',
-  env: process.env,
-})
-try { unlinkSync(tmp) } catch { /* ignore */ }
-process.exit(result.status === null ? 1 : result.status)
+throw new Error(
+  'PROBE_BODY_NOT_RESTORED: checkout d4992a8 probe then apply Evolution facade (LIB-5)',
+)
