@@ -33,3 +33,6 @@ build-wsl.log
 index_restore_tmp.html
 .env
 .env.*
+
+# Amp orb portal registrations (generated per orb)
+.amp/portals/*

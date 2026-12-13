@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# Prepares a fresh Amp orb: Node dependencies for the web workspace and its
+# sub-packages, plus the Haskell/Plutus toolchain pinned by CI
+# (.github/workflows/immortal-haskell-conformance.yml, cabal.project).
+# Idempotent: a warm run (stale snapshot) skips work that is already done.
+# It does not build the Plutus Cabal dependencies: on orb hardware that takes
+# far longer than the setup time limit. The first `cabal build` in an orb does it.
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
+
+GHC_VERSION=9.6.7
+CABAL_VERSION=3.12.1.0
+BLST_VERSION=0.3.14
+
+step() {
+  local name="$1"
+  shift
+  local start=$SECONDS
+  echo "==> $name"
+  "$@"
+  echo "    done: $name ($((SECONDS - start))s)"
+}
+
+apt_packages() {
+  local wanted=(build-essential pkg-config libsodium-dev libsecp256k1-dev libffi-dev libgmp-dev libncurses-dev zlib1g-dev)
+  local missing=()
+  local pkg
+  for pkg in "${wanted[@]}"; do
+    dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed' || missing+=("$pkg")
+  done
+  if ((${#missing[@]})); then
+    sudo apt-get update -qq
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${missing[@]}"
+  else
+    echo "    system packages already installed"
+  fi
+}
+
+haskell_toolchain() {
+  local ghcup="$HOME/.ghcup/bin/ghcup"
+  if [[ ! -x "$ghcup" ]]; then
+    mkdir -p "$HOME/.ghcup/bin"
+    curl -fsSL --compressed -o "$ghcup.tmp" https://downloads.haskell.org/~ghcup/x86_64-linux-ghcup
+    chmod +x "$ghcup.tmp"
+    mv "$ghcup.tmp" "$ghcup"
+  fi
+  # ghcup skips versions that are already installed.
+  "$ghcup" install ghc "$GHC_VERSION" --set
+  "$ghcup" install cabal "$CABAL_VERSION" --set
+  # Login bash reads ~/.bash_profile; Amp keeps the PATH directories it adds
+  # when it saves a shared snapshot.
+  local line='export PATH="$HOME/.cabal/bin:$HOME/.ghcup/bin:$PATH"'
+  grep -Fqx "$line" "$HOME/.bash_profile" 2>/dev/null || echo "$line" >>"$HOME/.bash_profile"
+}
+
+blst() {
+  if pkg-config --exists "libblst >= $BLST_VERSION" 2>/dev/null; then
+    echo "    blst $(pkg-config --modversion libblst) already installed"
+    return
+  fi
+  local src
+  src="$(mktemp -d)"
+  git clone -q --depth 1 --branch "v$BLST_VERSION" https://github.com/supranational/blst.git "$src"
+  # build.sh may exit non-zero after producing the archive (same as CI).
+  (cd "$src" && ./build.sh >/dev/null) || true
+  test -s "$src/libblst.a"
+  sudo install -m 0644 "$src/libblst.a" /usr/local/lib/libblst.a
+  sudo install -m 0644 "$src/bindings/blst_aux.h" "$src/bindings/blst.h" "$src/bindings/blst.hpp" /usr/local/include/
+  sudo mkdir -p /usr/local/lib/pkgconfig
+  sudo tee /usr/local/lib/pkgconfig/libblst.pc >/dev/null <<EOF
+prefix=/usr/local
+exec_prefix=\${prefix}
+libdir=\${exec_prefix}/lib
+includedir=\${prefix}/include
+
+Name: libblst
+Description: Multilingual BLS12-381 signature library
+Version: $BLST_VERSION
+Cflags: -I\${includedir}
+Libs: -L\${libdir} -lblst
+EOF
+  sudo ldconfig
+  rm -rf "$src"
+}
+
+cabal_index() {
+  # cabal.project pins index-state, so a fresh index is only needed once per
+  # snapshot. A network failure here should not block the rest of the orb.
+  "$HOME/.ghcup/bin/cabal" update || echo "    WARNING: cabal update failed; run it manually before cabal build"
+}
+
+# Root package and sub-packages with a lockfile: npm ci only when the installed
+# tree no longer matches the lockfile (npm ci always wipes node_modules).
+npm_ci_if_changed() {
+  local dir="$1"
+  local stamp="$dir/node_modules/.orb-setup-lock.sha256"
+  local want
+  want="$(cat "$dir/package-lock.json" "$dir/package.json" | sha256sum | cut -d' ' -f1)"
+  if [[ -f "$stamp" && "$(cat "$stamp")" == "$want" ]]; then
+    echo "    $dir: node_modules up to date"
+    return
+  fi
+  npm ci --prefix "$dir" --no-audit --no-fund --loglevel=error
+  echo "$want" >"$stamp"
+}
+
+# Sub-packages without a lockfile (CI uses npm install for them). Do not write
+# a lockfile into the worktree.
+npm_install_unlocked() {
+  local dir="$1"
+  npm install --prefix "$dir" --no-package-lock --no-audit --no-fund --loglevel=error
+}
+
+node_dependencies() {
+  local dir
+  for dir in . poc/materios-grandpa poc/materios-checkpoint blockfrost-proxy; do
+    npm_ci_if_changed "$dir"
+  done
+  for dir in audit/cardano-integration relayer; do
+    npm_install_unlocked "$dir"
+  done
+}
+
+total_start=$SECONDS
+step "system packages" apt_packages
+step "GHC $GHC_VERSION and cabal $CABAL_VERSION" haskell_toolchain
+step "blst $BLST_VERSION" blst
+step "cabal package index" cabal_index
+step "Node dependencies" node_dependencies
+echo "==> setup finished in $((SECONDS - total_start))s"
