@@ -68,23 +68,41 @@ runs:
     - name: Configure canonical Hackage HTTPS endpoint
       shell: bash
       run: |
-        cat > "$RUNNER_TEMP/cabal-immortal-ci-config" <<'EOF'
+        set -euo pipefail
+        # Isolate Cabal state on the runner so residual ~/.cabal config from
+        # haskell-actions/setup cannot reintroduce discontinued HTTP mirrors
+        # (objects-us-east-1.dream.io/hackage-mirror returned 403 on FailT).
+        mkdir -p "$RUNNER_TEMP/cabal-packages" "$RUNNER_TEMP/cabal-store"
+        cat > "$RUNNER_TEMP/cabal-immortal-ci-config" <<EOF
         repository hackage.haskell.org
           url: https://hackage.haskell.org/
           secure: True
+
+        remote-repo-cache: $RUNNER_TEMP/cabal-packages
+        world-file: $RUNNER_TEMP/cabal-world
+        extra-prog-path: $HOME/.local/bin
+        store-dir: $RUNNER_TEMP/cabal-store
         EOF
         echo "CABAL_CONFIG=$RUNNER_TEMP/cabal-immortal-ci-config" >> "$GITHUB_ENV"
+        # Make every subsequent cabal invocation explicit; do not rely on env alone.
+        echo "CABAL_CONFIG_FILE=$RUNNER_TEMP/cabal-immortal-ci-config" >> "$GITHUB_ENV"
 
     - name: Initialize Cabal package index
       if: inputs.update-hackage == 'true'
       shell: bash
       run: |
         set -euo pipefail
-        config="$RUNNER_TEMP/cabal-immortal-ci-config"
-        # Keep Cabal's secure Hackage metadata verification enabled. Retry
-        # transient mirror/CDN failures rather than disabling repository security.
+        config="${CABAL_CONFIG_FILE:-$RUNNER_TEMP/cabal-immortal-ci-config}"
+        # Keep Cabal secure metadata verification. Retry transient CDN failures
+        # rather than falling back to discontinued HTTP mirrors.
         for attempt in 1 2 3 4; do
           if cabal --config-file="$config" update; then
+            # Prove the active index is the secure Hackage endpoint only.
+            if grep -RIn "dream\.io\|hackage-mirror" "$RUNNER_TEMP/cabal-packages" 2>/dev/null; then
+              echo "ERROR: residual dream.io/hackage-mirror reference in Cabal package cache" >&2
+              exit 1
+            fi
+            echo "Cabal index update OK (attempt $attempt); mirror ban check passed."
             exit 0
           else
             rc=$?
