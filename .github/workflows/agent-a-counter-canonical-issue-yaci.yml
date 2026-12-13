@@ -52,7 +52,26 @@ jobs:
         uses: ./.github/actions/setup-plutus
 
       - name: Compile fresh Plutus artifacts from this commit
-        run: cabal run exe:export-scripts
+        run: |
+          set -euo pipefail
+          config="${CABAL_CONFIG_FILE:-${CABAL_CONFIG:-}}"
+          if [ -z "$config" ] || [ ! -f "$config" ]; then
+            echo "ERROR: Cabal config not set by setup-plutus (CABAL_CONFIG_FILE / CABAL_CONFIG)" >&2
+            exit 1
+          fi
+          # Explicit --config-file so package downloads cannot inherit a residual
+          # ~/.cabal config that still points at the discontinued dream.io mirror.
+          for attempt in 1 2 3; do
+            if cabal --config-file="$config" run exe:export-scripts; then
+              exit 0
+            fi
+            rc=$?
+            echo "cabal run failed (attempt $attempt/3, exit $rc)" >&2
+            if [ "$attempt" -eq 3 ]; then
+              exit "$rc"
+            fi
+            sleep $((attempt * 10))
+          done
 
       - name: Bind exact compiled artifacts to the audit probe
         run: |
