@@ -14,6 +14,23 @@ IMMORTAL is maintained as a layered monorepo.
 - `poc/` — proofs of concept and experimental evidence extraction.
 - `blockfrost-proxy/` — separately classified infrastructure component.
 
+## Branch model
+
+`main` is a curated public snapshot, not the integration branch. Work reaches it through occasional promotions (24 September and 2 October 2026) and targeted pull requests.
+
+| Branch | Role |
+|---|---|
+| `main` | Curated snapshot: public site, specifications, promoted code |
+| `work/immortal-green-closure` | Shared working branch and coordination records (`docs/COORDINATION/`) |
+| `work/b3-materios-provenance-evidence` | Beacon B3 / Materios / GRANDPA evidence work |
+| `audit/*`, `design/*` | Bounded evidence and design work, usually tied to an issue |
+
+Consequences:
+
+- Status and coordination documents on `main` reflect the last promotion. For the current state of a front, read the working branch and the linked issues.
+- Most conformance workflows trigger on the working branches, not on `main`. `TypeScript checks (main)` covers `main`.
+- A fix found on `main` should be checked against the working branch first; it may already exist there.
+
 ## Root web workspace
 
 The repository currently contains a multi-page Vite web workspace at the root. It is intentionally mixed for build-system compatibility and must be treated as two logical surfaces:

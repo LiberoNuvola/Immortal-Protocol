@@ -6,6 +6,8 @@
 
 **Status:** experimental open source — not a finished product, not certified mainnet, and not a custodial service.
 
+**Branch model:** `main` is a curated snapshot, last promoted from the working branch on 2 October 2026 with later targeted fixes. Active engineering, coordination records and evidence happen on `work/immortal-green-closure`, `work/b3-materios-provenance-evidence` and `audit/*` branches. Status documents on `main` describe the state at the last promotion; see [Branch model](REPOSITORY-STRUCTURE.md#branch-model).
+
 ```text
 IMMORTAL
   universal economic rules, obligations and EXP boundaries
