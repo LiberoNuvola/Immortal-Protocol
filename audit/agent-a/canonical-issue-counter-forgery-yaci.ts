@@ -7,6 +7,8 @@
  */
 import { writeFileSync, unlinkSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
 
 const SOURCE =
   'https://raw.githubusercontent.com/LiberoNuvola/Immortal-Protocol/' +
@@ -102,17 +104,21 @@ if (src.includes('LegacyLucid') || src.includes("from 'lucid-cardano'")) {
   throw new Error('Evolution transform left residual Legacy Lucid references')
 }
 
-const tmp = '/tmp/immortal-canonical-issue-counter-forgery-yaci.ts'
+// Write next to this bootstrap so ../../src and node_modules resolve like the original probe.
+const here = dirname(fileURLToPath(import.meta.url))
+const tmp = join(here, '_runtime-canonical-issue-counter-forgery-yaci.ts')
 writeFileSync(tmp, src)
 console.log(JSON.stringify({
   event: 'PROBE_BOOTSTRAP_APPLIED',
   source: SOURCE,
   transformedBytes: src.length,
+  runtimePath: tmp,
   runtime: 'lucid-evolution-utils-facade',
 }))
 const result = spawnSync(process.execPath, ['--import', 'tsx/esm', tmp], {
   stdio: 'inherit',
   env: process.env,
+  cwd: process.cwd(),
 })
 try { unlinkSync(tmp) } catch { /* ignore */ }
 process.exit(result.status === null ? 1 : result.status)
