@@ -1,0 +1,64 @@
+name: TypeScript checks (main)
+
+# Typecheck, build and the TypeScript test suites that run against main's code.
+# No existing workflow runs on pushes to main, so regressions there went unseen.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  typescript:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install root dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Install sub-package dependencies used by the test suites
+        run: |
+          npm ci --no-audit --no-fund --prefix poc/materios-grandpa
+          npm ci --no-audit --no-fund --prefix poc/materios-checkpoint
+
+      - name: Typecheck
+        run: npx tsc --noEmit -p tsconfig.json
+
+      - name: Build web workspace
+        run: npx vite build
+
+      # vite.config.ts excludes suites that are not Vitest suites or that test
+      # code present only on the working branch, each with its reason.
+      - name: Vitest suites
+        run: npx vitest run
+
+      # reference-cardano-differential needs the Haskell toolchain and runs in
+      # the Haskell conformance workflows instead.
+      - name: node:test scripts
+        run: |
+          set -euo pipefail
+          for t in \
+            src/__tests__/b1-invariants.test.ts \
+            src/__tests__/economic-admission-input-binding.test.ts \
+            src/__tests__/immortal-cardano-adapter-conformance.test.ts \
+            src/__tests__/immortal-cardano-replay.test.ts \
+            src/__tests__/immortal-prerich-reveal-transaction-fixture.test.ts \
+            src/__tests__/preSnekDecoder.test.ts \
+            relayer/preprodIssueObservationReader.test.js
+          do
+            echo "::group::$t"
+            npx tsx "$t"
+            echo "::endgroup::"
+          done

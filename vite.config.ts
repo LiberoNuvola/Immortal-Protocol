@@ -1,5 +1,7 @@
+/// <reference types="vitest" />
 import { defineConfig } from 'vite'
 import { fileURLToPath, URL } from 'node:url'
+import { configDefaults } from 'vitest/config'
 
 const lucidWebEntry = fileURLToPath(
   new URL('node_modules/lucid-cardano/web/mod.js', import.meta.url),
@@ -47,5 +49,31 @@ export default defineConfig({
         treasury: 'preprod-treasury.html',
       },
     },
+  },
+  test: {
+    exclude: [
+      ...configDefaults.exclude,
+      // Plain node:test scripts; CI runs them with `npx tsx <file>`.
+      'src/__tests__/b1-invariants.test.ts',
+      'src/__tests__/economic-admission-input-binding.test.ts',
+      'src/__tests__/immortal-cardano-adapter-conformance.test.ts',
+      'src/__tests__/immortal-cardano-replay.test.ts',
+      'src/__tests__/immortal-prerich-reveal-transaction-fixture.test.ts',
+      'src/__tests__/preSnekDecoder.test.ts',
+      'src/__tests__/reference-cardano-differential.test.ts',
+      'relayer/preprodIssueObservationReader.test.js',
+      // CommonJS suites that call require('vitest'), which Vitest rejects.
+      'relayer/authoritativeIssueRefinementEnvelope.test.js',
+      'relayer/issueAdmissionProvider.test.js',
+      'relayer/preprodIssueObservationProvider.test.js',
+      'relayer/__tests__/attention*.test.js',
+      // Suites for modules or syntax that exist only on
+      // work/immortal-green-closure; re-enable when main is realigned.
+      'relayer/preprodIssueAdmissionProvider.test.mjs',
+      'relayer/preprodIssueObservation.test.js',
+      'PRE-RICH/tests/conformance/GenesisTreasuryAdmission.test.ts',
+      'PRE-RICH/tests/conformance/PreRichHysteresisBinding.test.ts',
+      'Adapter/CARDANO/runtime/__tests__/AuthoritativeIssueAdmission.test.ts',
+    ],
   },
 })

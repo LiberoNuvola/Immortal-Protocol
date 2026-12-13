@@ -7,6 +7,26 @@ import type { CanonicalTransitionEvidence } from '../../Adapter/CARDANO/observat
 
 const pool = '11'.repeat(32) + '#0'
 
+function completedLucidTransaction() {
+  const [txHash, indexText] = pool.split('#')
+  const outputIndex = Number(indexText)
+  return {
+    toTransaction: () => ({
+      body: () => ({
+        inputs: () => ({
+          len: () => 1,
+          get: (_index: number) => ({
+            transaction_id: () => ({ to_hex: () => txHash }),
+            index: () => outputIndex,
+          }),
+        }),
+        to_bytes: () => new TextEncoder().encode(pool),
+      }),
+      to_bytes: () => new TextEncoder().encode(pool),
+    }),
+  }
+}
+
 const admission: EconomicAdmissionWitness = {
   gateVersion: 'economic-gate-v1',
   admitted: true,
@@ -72,21 +92,20 @@ async function submitComposedEconomic(
 
 describe('CAES transition closure boundary', () => {
   it('composes admission, canonical evidence and Cardano submission', async () => {
+    const tx = completedLucidTransaction()
+    const signedTx = { toTransaction: () => tx.toTransaction() }
     const lucid = {
-      signTx: vi.fn().mockResolvedValue('signed'),
+      signTx: vi.fn().mockResolvedValue(signedTx),
       submitTx: vi.fn().mockResolvedValue(evidence.transactionRef),
     }
     const adapter = createCardanoExecutionAdapter(lucid)
 
     await expect(
-      submitComposedEconomic(adapter, {
-        canonicalPreState: admission.stateHash,
-        canonicalPostState: admission.postStateHash,
-      }, admission, evidence),
+      submitComposedEconomic(adapter, tx, admission, evidence),
     ).resolves.toEqual({ transactionRef: evidence.transactionRef })
 
     expect(lucid.signTx).toHaveBeenCalledTimes(1)
-    expect(lucid.submitTx).toHaveBeenCalledTimes(1)
+    expect(lucid.submitTx).toHaveBeenCalledWith(signedTx)
   })
 
   it('stops before Cardano signing when canonical evidence diverges', async () => {
@@ -99,7 +118,7 @@ describe('CAES transition closure boundary', () => {
     await expect(
       submitComposedEconomic(
         adapter,
-        {},
+        completedLucidTransaction(),
         admission,
         { ...evidence, postStateFingerprint: 'cc'.repeat(32) },
       ),
