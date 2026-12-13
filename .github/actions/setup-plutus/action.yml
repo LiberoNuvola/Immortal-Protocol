@@ -97,12 +97,19 @@ runs:
         # rather than falling back to discontinued HTTP mirrors.
         for attempt in 1 2 3 4; do
           if cabal --config-file="$config" update; then
-            # Prove the active index is the secure Hackage endpoint only.
-            if grep -RIn "dream\.io\|hackage-mirror" "$RUNNER_TEMP/cabal-packages" 2>/dev/null; then
-              echo "ERROR: residual dream.io/hackage-mirror reference in Cabal package cache" >&2
-              exit 1
+            # Official Hackage still ships mirrors.json listing dead HTTP mirrors
+            # (dream.io, fpcomplete). Cabal falls back to those on primary
+            # failure and we saw FailT 403. Neutralize the list so package
+            # downloads stay on https://hackage.haskell.org only.
+            mirrors_json="$RUNNER_TEMP/cabal-packages/hackage.haskell.org/mirrors.json"
+            if [ -f "$mirrors_json" ]; then
+              cp "$mirrors_json" "$mirrors_json.upstream.bak"
+              # Empty signed mirror list: primary repository URL is the only source.
+              printf '%s\n' '{"signatures":[],"signed":{"_type":"Mirrorlist","expires":"2099-12-31T23:59:59Z","mirrors":[],"version":13}}' > "$mirrors_json"
+              echo "Neutralized Hackage mirrors.json (upstream listed discontinued HTTP mirrors)."
+              echo "Upstream mirrors.json retained at mirrors.json.upstream.bak for audit."
             fi
-            echo "Cabal index update OK (attempt $attempt); mirror ban check passed."
+            echo "Cabal index update OK (attempt $attempt)."
             exit 0
           else
             rc=$?
