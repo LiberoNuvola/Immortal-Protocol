@@ -69,8 +69,20 @@ describe('PRE-RICH Issue admission bridge', () => {
   })
 
   it('rejects a witness bound to a different pool', async () => {
-    const provider: AuthoritativeIssueAdmissionProvider = async () => ({ ...witness(), authenticatedPoolInputReference: 'c'.repeat(64) + '#9' })
-    await expect(obtainAuthoritativeIssueAdmission(provider, inputs, classEvidence)).rejects.toThrow('different B1 PrizePool input')
+    // The witness passes the consumed Counter input off as the pool. Its liquidity
+    // observation is self-consistent, so only the pool binding check can reject it.
+    const provider: AuthoritativeIssueAdmissionProvider = async () => ({
+      ...witness(),
+      executableLiquidityObservation: {
+        ...witness().executableLiquidityObservation,
+        sourceInputReferences: [counter],
+        utxos: [{ txHash: 'a'.repeat(64), index: 0, usdmValue: 500n, spendable: true, ringFenced: false }],
+      },
+      authenticatedPoolInputReference: counter,
+    })
+    await expect(
+      obtainAuthoritativeIssueAdmission(provider, { ...inputs, liquiditySourceReferences: [counter] }, classEvidence),
+    ).rejects.toThrow('different B1 PrizePool input')
   })
 
   it('rejects a non-saleable class before invoking authority', async () => {
