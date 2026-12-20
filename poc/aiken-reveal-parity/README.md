@@ -1,6 +1,6 @@
 # PRE-RICH Reveal — Aiken parity prototype
 
-**Status:** isolated parity harness; not a production validator and not deployable.
+**Status:** isolated Aiken Reveal parity and B1 PrizePool migration harness; includes a compiled Plutus V3 B1 validator candidate, but is not production-qualified or deployable.
 
 This package starts a controlled Aiken implementation path for Cardano without changing the IMMORTAL normative kernel, the existing Haskell validator, the existing V3 carrier, Reveal semantics, or any deployed artifact.
 
@@ -21,7 +21,7 @@ The existing Haskell Reveal validator targets Plutus V2. The isolated Aiken pack
 - `lib/immortal/reveal_types.ak` and `lib/immortal/reveal_transition.ak`: Aiken datum types and a pure Reveal state-transition predicate composed from canonical beacon, game, payout, identity, expiry and PrizePool rules. CI builds generated positive/negative transition tests from Haskell-produced winning/loss snapshots. Separately, the Haskell producer executes the compiled Plutus V2 validator against synthetic `ScriptContext` values; neither harness submits a ledger-valid transaction.
 - `lib/immortal/reveal_context.ak`: typed-context guards over Aiken's actual `cardano/transaction` types. `lib/immortal/reveal_transaction.ak` now wires those guards to datum resolution, unique Prize/PrizePool inputs and outputs, the canonical pure Reveal transition predicate, and pool before/after accounting. The entrypoint is a complete isolated prototype over Aiken's typed transaction context, but it is not yet proven equivalent to the production Haskell validator or validated against ledger-valid transactions.
 - `lib/immortal/claim_transition.ak`: pure Claim state-transition predicate used for explicit parity tests; caller-supplied booleans are not on-chain evidence.
-- `lib/immortal/claim_transaction.ak`: new typed-context Claim candidate. It resolves Prize/Pool datums, checks the ticket-owner signature, aggregates outputs to the enterprise claimant address, values each non-zero asset through the configured Oracle State singleton/publisher with the existing precision, ADA min-UTxO deduction and freshness boundary, and checks the Prize/Pool Claim transition. Unit tests now cover exact settlement, expiry-bound and oracle identity/freshness/price edges. It has **not** yet been compiled or proven against ledger-valid Claim fixtures; treat it as a migration candidate only.
+- `lib/immortal/claim_transaction.ak`: typed-context Prize Claim candidate. It resolves Prize/Pool datums, checks the ticket-owner signature, aggregates outputs to the enterprise claimant address, values each non-zero asset through the configured Oracle State singleton/publisher with the existing precision, ADA min-UTxO deduction and freshness boundary, and checks the Prize/Pool Claim transition. `lib/immortal/b1_pool_claim_transition.ak` composes this with B1 Pool accounting and the oracle-valued physical Pool input/output delta. These sources now compile and their synthetic typed-context tests pass; no ledger-valid Claim fixture or native-ledger differential proof is claimed.
 
 The guard module tests logical predicates only. It does **not** decode a real Cardano transaction context, prove that a byte string is the canonical encoding of a Cardano Value, locate actual UTxOs, or establish full validator equivalence.
 
@@ -242,3 +242,17 @@ The Aiken dispatcher initially failed `aiken check` on `51dc659` because the mat
 - [IMMORTAL Cardano Integration Lab #42369160963](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/42369160963) was still setting up isolated lab dependencies/Plutus CI; no latest-head Yaci result for EXPIRE, Claim or SyncBeacon is claimed.
 
 The Claim Slice workflow is a source-check/build job, not a native-ledger Claim settlement. Its PASS must not be reported as a Yaci or production Claim PASS. The isolated package remains non-deployable pending the full parity, transaction-context, V2→V3 compatibility, cost-model, transaction-size and Prize/B1PrizePool rebinding gates.
+
+
+## B1 PrizePool V3 migration candidate — 2026-12-20
+
+The package now also contains an isolated B1 PrizePool Plutus V3 candidate:
+
+- `validators/b1_pool.ak` defines `pre_rich_b1_pool`, a typed spending-validator entrypoint. It derives the Pool script hash from the actual own input and resolves the unique continuing Pool datum from the same transaction.
+- `lib/immortal/b1_pool_action_transition.ak` dispatches all five Haskell B1 action constructors to their respective transaction-context compositions.
+- `lib/immortal/b1_pool_issue_transition.ak`, `b1_pool_revealed_transition.ak`, `b1_pool_claim_transition.ak`, `b1_pool_expired_transition.ak`, and `b1_pool_fund_treasury_transition.ak` contain the action-specific compositions.
+- Shared Pool context checks cover unique input/output, authority singleton, actual datum binding and pre/post solvency. Claim uses authenticated Oracle valuation for owner settlement and the physical Pool delta; FundTreasury binds recorded liquidity to the Oracle-valued continuing Pool Value; Expire preserves the complete Pool Value and supports both Pending and Revealed branches.
+
+Exact-source Aiken B1 run [#73](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50594466408) passed **248 checks, 0 errors, 4 warnings**, and built the Plutus V3 blueprint. This includes five fail-closed tests for the dispatcher and action-specific synthetic transaction-context tests.
+
+**Qualification limit:** this is a compiled isolated candidate, not a deployable B1 validator. The B1-specific workflow does not submit transactions using this entrypoint. Positive/adversarial local-Yaci tests for all five B1 actions, full Haskell/Aiken decision and state-effect differential tests, script/reference-publication/full-transaction resource measurements, and V2/V3 deployment topology/rebinding remain open. The canonical Haskell B1PrizePool Plutus V2 remains the differential reference and fallback. The separate MintPolicy atomic-sale contract remains outside this B1 dispatcher.
