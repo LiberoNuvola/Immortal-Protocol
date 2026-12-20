@@ -575,14 +575,63 @@ Separately, the run's SyncBeacon adversarial characterization completed 14 cases
 
 The Haskell V2 FundTreasury/Claim and EXPIRE results remain differential references only. The Aiken V3 candidate remains an isolated local-Yaci candidate: no Preprod deployment, production rebinding, or mainnet qualification is implied. The existing V3 carrier, canonical Haskell validators, Reveal semantics, economic constants, and 500× multiplier remain unchanged.
 
-## Paired Aiken V3 FundTreasury and TicketClaimed candidates — 2026-12-20
+## Paired Aiken V3 FundTreasury and TicketClaimed — local Yaci qualification completed — 2026-12-20
 
-The next two local-ledger B1 actions are now wired to the same compiled Aiken V3 blueprint and exact parameterized Prize/Pool hash relationship used by the already qualified Aiken Issue/Reveal/EXPIRE traces.
+### Exact-source integration evidence
 
-- [e935304](https://github.com/LiberoNuvola/Immortal-Protocol/commit/e935304788751da9fac0357cf77a28f1901c7874) adds an opt-in Aiken V3 branch to `fund-treasury-oracle-valuation-trace.ts`. It checks the unparameterized blueprint hashes, parameterizes Prize then B1 Pool, publishes the Aiken Pool as a reference script on a separate test-wallet account, verifies the published script bytes/hash, and uses that verified reference plus the authenticated fixture Oracle reference in the FundTreasury transaction. The canonical Haskell path remains the default/reference and is unchanged.
-- [373679f](https://github.com/LiberoNuvola/Immortal-Protocol/commit/373679fef965bae3c60f5bb5128e5cedb613889d) adds an explicit `IMMORTAL_B1_AIKEN_V3` selector to the Claim trace. When paired with `IMMORTAL_CLAIM_AIKEN_V3=1`, it selects the exact Aiken B1 Pool blueprint, verifies its unparameterized hash, parameterizes it against the Aiken Prize hash, and records the backend and script hashes in a distinct evidence artifact. The existing Haskell Pool path is retained for comparison.
-- [9de0a17](https://github.com/LiberoNuvola/Immortal-Protocol/commit/9de0a177487e0018b6e0956200d53f2882140dc1) adds separate FundTreasury Aiken and paired Aiken Claim steps to the Cardano lab workflow and publishes separate JEV check IDs for both outcomes.
+The IMMORTAL Cardano Integration Lab [run #2956](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50633241518) completed with conclusion **success** on exact commit [`d229903`](https://github.com/LiberoNuvola/Immortal-Protocol/commit/d229903059dda88e4384359766c80b5d567cd5ef). The job completed the Aiken V3 build, local-Yaci action traces, P2.8 context materialization/decoder/evidence gate, resource audit, JEV generation, evidence packet upload, and Notion ledger registration.
 
-The Cardano lab [run #2954](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50631397450) is running on exact commit `9de0a177487e0018b6e0956200d53f2882140dc1`. At checkpoint update time, steps 1–5 have completed successfully and step 6 (restore Cabal/Plutus build state) is in progress. The new qualification targets are FundTreasury at step 38 and paired TicketClaimed at step 48.
+**FundTreasury — paired Aiken V3 Prize + B1 Pool (step 38): PASS.**
 
-**Qualification status:** these are newly wired test paths, not yet Aiken ledger PASS results. Do not mark FundTreasury or TicketClaimed qualified until the corresponding trace signs/submits to Yaci, verifies the continuing Pool/Prize UTxOs, checks negative/replay behavior, and emits backend-bound evidence. No deployment, merge to `main`, production binding, V3 carrier change, economic rule change, or 500× multiplier change is authorized by these commits.
+- Backend recorded in the evidence: `aiken-v3-prize+aiken-v3-b1-pool`; Plutus V3.
+- Parameterized Prize hash: `3d907a9928c331e31727735df5d4ff0f7b3316655d0f2307437d4870b1c195448`.
+- Parameterized B1 Pool hash: `eabddcad9dcffe12183a9cd3d0bf6981f92a788a0f0997d64781d819`.
+- Script sizes: Prize **12,584 bytes**; B1 Pool **13,295 bytes**.
+- The Pool reference-script transaction `c277a4ab51b3e669cd78b66b0f651d4e7f7edacbd86879674e226d5ba556c82e` was published and hash-bound; exactly one verified Pool reference input was used by FundTreasury.
+- The actual spending pointer was `spend` redeemer index **1** (not assumed to be index 0). Yaci measured **844,991 memory / 297,184,946 steps**; the 1% construction budget was **853,441 / 300,156,796**.
+- Accepted FundTreasury transaction: `872996dd39d3f291f1448ddec0f9f3f4b161a10436760053a586fedc1e8e12ea`; bootstrap `f9e066e6b5e00e253c19c53c8e7c2f8b0495329622e247c7f6af72ed1bc51145`.
+- The trace verified the Oracle reference, the continuing Pool UTxO and canonical fixture valuation: liquidity **272 → 432** synthetic USDM subunits. Evidence path: `audit/yaci-evidence/fund-treasury-oracle-valuation-aiken-v3-b1-pool.json`.
+
+**TicketClaimed — paired Aiken V3 Prize + B1 Pool (step 48): PASS.**
+
+- Backend recorded: `aiken-v3-prize+aiken-v3-b1-pool`, with the same exact Prize and Pool script hashes above.
+- Accepted Claim transaction: `3b752e34f06953d3dfd1e9d6441116b62732e4c1d832e8b894768e758dc719a1`; bootstrap `c7dd640d79c9917586db10cffb32786d80c8744bfc872c7f109813386b81f635`.
+- The positive transaction consumed the Prize, Pool and owner-ticket inputs; it produced continuing Prize and Pool outputs. The payout was **50,000 synthetic USDM subunits**, Row1 tier 5 / Row2 tier 0, and the owner retained one Ticket NFT.
+- Five negative twins were rejected and transaction replay was rejected.
+- Yaci measured the positive Claim spending redeemers at indices 1 and 2: **3,051,106 / 1,129,292,570** and **1,148,885 / 451,923,708** (memory / steps). The trace recorded **15 evaluator fallbacks** while constructing diagnostic/negative variants; the final positive and negative decisions remained subject to native-ledger submission. Preserve this as a resource/evaluator limitation rather than presenting it as clean evaluator-only coverage.
+- This fixture starts from a synthetic Revealed state. It is not a production-issued ticket, production Oracle/USDM/EEV, or a full end-to-end issuance-to-claim witness.
+
+### Five-action local-Yaci coverage
+
+At run #2956, the current evidence set includes successful paired Aiken V3 Prize + B1 Pool ledger traces for all five B1 action constructors:
+
+| B1 action | Run #2956 step | Result |
+| --- | ---: | --- |
+| TicketIssued | 40 | PASS — eight positive issues accepted; ninth 500× boundary case rejected by ledger |
+| TicketRevealed | 35 | PASS |
+| TicketClaimed | 48 | PASS |
+| FundTreasury | 38 | PASS |
+| TicketExpired — Pending | 41 | PASS |
+| TicketExpired — Revealed Loss | 42 | PASS |
+| TicketExpired — Revealed Win | 43 | PASS |
+
+This is **five-action branch coverage with both EXPIRE lifecycle cases** on the ephemeral local Yaci ledger. It does not yet mean a full Haskell/Aiken differential decision-and-state-effect matrix, production MintPolicy atomic-sale admission, production USDM/EEV, target-network cost-model qualification, or Preprod/mainnet deployment approval.
+
+### Remaining Haskell V2 differential blocker
+
+The three Haskell V2 EXPIRE comparison steps (45–47) are `continue-on-error`; their actual JEV outcomes are `failure`, despite the overall Cardano lab job being green. The logs show the Haskell Prize reference-script publication transaction failed during Lucid construction at **16,540 bytes** against the unchanged **16,384-byte** limit; the parameterized script is **16,443 bytes**. The traces did not reach transaction submission. This is a pre-submission size/resource block, not a validator semantic rejection. Keep all three Haskell V2 differential cases **BLOCKED** until a size-feasible reference-script strategy is established.
+
+### Independent SyncBeacon release blocker
+
+The SyncBeacon characterization completed 14 cases (harness itself succeeded), but two negative security properties remain accepted:
+
+- An unauthenticated BeaconReady-shaped Registry reference was accepted (`fakeReadyAccepted=true`).
+- Multiple matching Registry references were accepted (`multipleRegistryReferencesAccepted=true`).
+
+Evidence ID: `4ed4345cc650eaf2e447f5198db3d300211eb3a625a8b2fa5e53d5be545cbb5b`; `deploymentGateClosed=true`. This is a separate SyncBeacon/Registry release blocker. The B1 five-action success does not resolve or override it.
+
+### Evidence packet and qualification boundary
+
+The lab uploaded artifact [17370137600](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50633241518/artifacts/17370137600), SHA-256 `09dcf7a60f19b2dbd1b79d0ad6bc39ba6ac3f06c454ad6dcad1f82958edc2d39`. JEV registry generation, P2.8 evidence gate, artifact upload, and Notion evidence registration all succeeded.
+
+**Status:** all five Aiken V3 B1 action branches have local-Yaci transaction evidence, including paired FundTreasury and TicketClaimed. The migration is **not GREEN for production adoption**: Haskell V2 EXPIRE differential references remain blocked by transaction size; comprehensive Haskell/Aiken differential equivalence and production MintPolicy/Oracle/USDM/EEV remain open; the independent SyncBeacon deployment gate remains closed. No merge to `main`, Preprod/mainnet deployment, production rebinding, change to the canonical Haskell validators, change to the existing V3 carrier, or change to Reveal semantics, economic constants or the 500× multiplier is authorized by this evidence.
