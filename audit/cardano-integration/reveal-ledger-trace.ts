@@ -1779,7 +1779,7 @@ const playerCommitmentHex = toHex(
 )
 const commitmentHex = toHex(
   await ticketCommitment(
-    new TextEncoder().encode('RF-REAL-REVEAL'),
+    fromHex(TICKET_NAME_HEX),
     fromHex(playerCommitmentHex),
     GAME_VERSION,
     Number(fixtureTicketNonce),
