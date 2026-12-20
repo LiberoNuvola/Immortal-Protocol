@@ -415,3 +415,55 @@ test pool_context_continuing_datum_rejects_mismatched_expected_after() {
   )
   !pool_continuing_datum_matches(tx, context_test_pool_hash, altered)
 }
+
+
+/// Exact physical Value conservation used by B1 TicketExpired.
+/// The unique Pool input is identified by own_ref and the unique continuing
+/// Pool output by pool_hash. This is deliberately stricter than comparing
+/// only the authority NFT or one selected asset.
+pub fn pool_continuing_value_matches_input(
+  tx: transaction.Transaction,
+  own_ref: transaction.OutputReference,
+  pool_hash: ScriptHash,
+) -> Bool {
+  when transaction.find_input(tx.inputs, own_ref) is {
+    Some(input) ->
+      if
+        input.output.address.payment_credential != Script(pool_hash)
+          || count_script_inputs(tx.inputs, pool_hash) != 1
+      {
+        False
+      } else {
+        when only_script_output(tx.outputs, pool_hash) is {
+          Some(output) -> input.output.value == output.value
+          None -> False
+        }
+      }
+    None -> False
+  }
+}
+
+test pool_context_value_guard_accepts_exact_physical_value() {
+  let datum = context_test_datum()
+  let value = context_test_value()
+  let own_ref = context_test_ref(0)
+  let tx = context_test_tx(
+    [context_test_input(own_ref, context_test_pool_hash, value, transaction.InlineDatum(datum))],
+    [context_test_output(context_test_pool_hash, value, transaction.InlineDatum(datum))],
+  )
+  pool_continuing_value_matches_input(tx, own_ref, context_test_pool_hash)
+}
+
+test pool_context_value_guard_rejects_physical_value_delta() {
+  let datum = context_test_datum()
+  let value = context_test_value()
+  let changed_value =
+    assets.from_lovelace(10_000_001)
+      |> assets.add(context_test_authority_policy, context_test_authority_name, 1)
+  let own_ref = context_test_ref(0)
+  let tx = context_test_tx(
+    [context_test_input(own_ref, context_test_pool_hash, value, transaction.InlineDatum(datum))],
+    [context_test_output(context_test_pool_hash, changed_value, transaction.InlineDatum(datum))],
+  )
+  !pool_continuing_value_matches_input(tx, own_ref, context_test_pool_hash)
+}
