@@ -112,6 +112,21 @@ export function selectLargestFundedUtxo(utxoDocument, minLovelace = MIN_INPUT_LO
   })
 }
 
+export function parseFixtureTransactionId(value) {
+  if (typeof value !== 'string') {
+    fail('M1_FIXTURE_TXID_INVALID', 'Expected CLI transaction-id output to be text')
+  }
+  const matches = value.match(/[0-9a-f]{64}/gi) ?? []
+  if (matches.length !== 1) {
+    fail(
+      'M1_FIXTURE_TXID_INVALID',
+      'Expected exactly one 64-character hexadecimal transaction id in CLI output; found ' +
+        matches.length + '; output=' + JSON.stringify(value)
+    )
+  }
+  return matches[0].toLowerCase()
+}
+
 export function sumFixtureAssetQuantity(utxoDocument, assetUnit) {
   if (!utxoDocument || typeof utxoDocument !== 'object' || Array.isArray(utxoDocument)) {
     fail('M1_FIXTURE_UTXO_DOCUMENT_INVALID')
@@ -370,11 +385,11 @@ async function submit(config) {
     '--signing-key-file', manifest.files.policySigningKey,
     '--out-file', signedTx
   ], 'sign-local-test-asset-transaction')
-  const txId = cli(config, [
+  const txIdOutput = cli(config, [
     'latest', 'transaction', 'txid',
     '--tx-file', signedTx
   ], 'derive-local-fixture-transaction-id')
-  if (!/^[0-9a-f]{64}$/.test(txId)) fail('M1_FIXTURE_TXID_INVALID')
+  const txId = parseFixtureTransactionId(txIdOutput)
   await writeFile(submittedPath, serializeFixtureSubmissionMarker({
     ...attempt,
     status: 'SIGNED_READY_TO_SUBMIT',
