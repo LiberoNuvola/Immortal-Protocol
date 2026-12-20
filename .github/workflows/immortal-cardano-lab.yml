@@ -435,7 +435,15 @@ jobs:
           IMMORTAL_REVEAL_QUEUE_CHARACTERIZATION: "1"
         run: node --import tsx/esm audit/cardano-integration/reveal-ledger-trace.ts
 
-      - name: Execute real FundTreasury canonical Oracle valuation trace
+      - name: Execute real FundTreasury canonical Oracle valuation trace (Haskell V2 reference)
+        id: haskell_fund_treasury_reference
+        run: node --import tsx/esm audit/cardano-integration/fund-treasury-oracle-valuation-trace.ts
+
+      - name: Execute paired Aiken V3 Prize + B1 Pool FundTreasury oracle valuation on local Yaci
+        id: aiken_fund_treasury_ledger
+        if: always() && steps.aiken-reveal-build.outcome == 'success'
+        env:
+          IMMORTAL_B1_AIKEN_V3: "1"
         run: node --import tsx/esm audit/cardano-integration/fund-treasury-oracle-valuation-trace.ts
 
       - name: Execute real TicketIssued 500x solvency boundary trace (Haskell V2 reference)
@@ -507,16 +515,16 @@ jobs:
           IMMORTAL_EXPIRE_CASE: "revealed-win"
         run: node --import tsx/esm audit/cardano-integration/expire-ledger-trace.ts
 
-      # Hybrid Claim conformance fixture: Aiken V3 Prize validator + Haskell V2
-      # B1PrizePool validator. This is not yet an all-Aiken Claim path or a
-      # production Issue-admission witness. Do not allow a failed/non-run Aiken
-      # build to fall through to a stale plutus.json.
-      - name: Execute Aiken Prize + Haskell B1PrizePool Claim trace
+      # Full Aiken V3 Claim candidate: both Prize and B1 Pool validators are
+      # selected from the current successful build and bound to one another.
+      # This remains a synthetic local-Yaci fixture, not production admission.
+      - name: Execute paired Aiken V3 Prize + B1 Pool TicketClaimed on local Yaci
         id: claim_trace
         if: always() && steps.aiken-reveal-build.outcome == 'success'
         env:
           CLAIM_REFERENCE_DIAGNOSTIC: ${{ github.event.inputs.claim_reference_diagnostic == 'true' && '1' || '0' }}
           IMMORTAL_CLAIM_AIKEN_V3: "1"
+          IMMORTAL_B1_AIKEN_V3: "1"
         run: node --import tsx/esm audit/cardano-integration/claim-ledger-trace.ts
 
       # The build is continue-on-error for unrelated lab diagnostics, but Claim
@@ -538,6 +546,7 @@ jobs:
         env:
           CLAIM_REFERENCE_DIAGNOSTIC: ${{ github.event.inputs.claim_reference_diagnostic == 'true' && '1' || '0' }}
           IMMORTAL_CLAIM_AIKEN_V3: "0"
+          IMMORTAL_B1_AIKEN_V3: "0"
         run: node --import tsx/esm audit/cardano-integration/claim-ledger-trace.ts
 
 
@@ -549,6 +558,7 @@ jobs:
         env:
           CLAIM_REFERENCE_DIAGNOSTIC: "1"
           IMMORTAL_CLAIM_AIKEN_V3: "1"
+          IMMORTAL_B1_AIKEN_V3: "1"
         run: node --import tsx/esm audit/cardano-integration/claim-ledger-trace.ts
 
       - name: Materialize raw Yaci ledger context for P2.8
@@ -629,6 +639,8 @@ jobs:
           AIKEN_B1_POOL_PENDING_EXPIRE_OUTCOME: ${{ steps.aiken_expire_pending.outcome || 'unknown' }}
           AIKEN_B1_POOL_REVEALED_LOSS_EXPIRE_OUTCOME: ${{ steps.aiken_expire_revealed_loss.outcome || 'unknown' }}
           AIKEN_B1_POOL_REVEALED_WIN_EXPIRE_OUTCOME: ${{ steps.aiken_expire_revealed_win.outcome || 'unknown' }}
+          AIKEN_B1_POOL_FUND_TREASURY_OUTCOME: ${{ steps.aiken_fund_treasury_ledger.outcome || 'unknown' }}
+          AIKEN_B1_POOL_TICKET_CLAIMED_OUTCOME: ${{ steps.claim_trace.outcome || 'unknown' }}
           HASKELL_PENDING_EXPIRE_OUTCOME: ${{ steps.haskell_pending_expire.outcome || 'unknown' }}
           HASKELL_REVEALED_LOSS_EXPIRE_OUTCOME: ${{ steps.haskell_revealed_loss_expire.outcome || 'unknown' }}
           HASKELL_REVEALED_WIN_EXPIRE_OUTCOME: ${{ steps.haskell_revealed_win_expire.outcome || 'unknown' }}
@@ -733,6 +745,28 @@ jobs:
                 'The active Reveal path is the isolated Aiken Plutus V3 validator paired with the parameterized B1PrizePool Plutus V2 validator.',
                 'This local Yaci result is not Preprod/mainnet qualification and does not by itself establish full Haskell/Aiken semantic parity.',
                 'The existing V3 carrier and economic rules are unchanged; the Haskell Reveal trace is not the blocking integration path.',
+              ],
+            },
+            {
+              checkId: 'AIKEN.B1_POOL_V3.FUND_TREASURY.YACI',
+              requirementRef: 'IMMORTAL Cardano Integration Lab / Execute paired Aiken V3 Prize + B1 Pool FundTreasury oracle valuation on local Yaci',
+              stepOutcome: outcome(process.env.AIKEN_B1_POOL_FUND_TREASURY_OUTCOME),
+              evidenceRefs,
+              limitations: [
+                'This uses paired Aiken V3 Prize and B1 Pool scripts with a synthetic ADA Oracle State on ephemeral local Yaci; it is not production USDM/EEV or Preprod qualification.',
+                'A pass proves this FundTreasury transaction-context path only, not the complete five-action B1 validator or full Haskell/Aiken differential equivalence.',
+                'The reference script is explicitly published and hash-bound in the local fixture; production bindings remain unchanged.',
+              ],
+            },
+            {
+              checkId: 'AIKEN.B1_POOL_V3.TICKET_CLAIMED.YACI',
+              requirementRef: 'IMMORTAL Cardano Integration Lab / Execute paired Aiken V3 Prize + B1 Pool TicketClaimed on local Yaci',
+              stepOutcome: outcome(process.env.AIKEN_B1_POOL_TICKET_CLAIMED_OUTCOME),
+              evidenceRefs,
+              limitations: [
+                'This starts from a synthetic Revealed Prize/Pool fixture and authenticated test Oracle reference; it does not prove a preceding production Issue/Reveal or production USDM/EEV.',
+                'A pass proves only the exercised paired Aiken TicketClaimed transaction and its negative twins on ephemeral local Yaci.',
+                'It is not Preprod/mainnet qualification or complete Haskell/Aiken state-effect differential coverage.',
               ],
             },
             {
