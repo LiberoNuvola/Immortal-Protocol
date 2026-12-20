@@ -426,3 +426,60 @@ The G2 gap is now concretely traced through the source path; it is not merely an
 Thus G2 is **BLOCKED by target-origin/provenance**, not by a missing SHA-256 encoding. The current client defaults are synthetic test/application conventions and cannot serve as Factory authorization. The trustless OpenRound must fail closed until an adopted configuration plus authenticated target input/proof contract deterministically yields the complete tuple.
 
 No source implementation, ABI, validator, target rule, schedule, external proof system, governance rule, or deployment was changed by this audit addendum.
+
+
+## 2026-12-20 addendum — G2 triangulation across PRE-RICH configuration, governance and Materios
+
+This pass answers the narrower question whether an existing authoritative source already determines the complete `BeaconTarget` / `mainchainRef`.
+
+### 1. Normative PRE-RICH / IMMORTAL boundary
+
+The archived PRE-RICH Constitution (Articles 1–4) sets a clear hierarchy and trust boundary:
+- the Constitution is normative; specifications describe implementation; code and tests do not self-promote to authority;
+- trustless PRE-RICH may not rely on a human to determine external-state canonicality;
+- backend, relayer, database, API endpoint and external provider are not economic authority;
+- conditions affecting economic rights must be validator-verifiable and/or bound to authenticated on-chain state;
+- B1 is not B3, and PoC-0 is not final canonicality proof.
+
+The IMMORTAL system map likewise separates universal IMMORTAL semantics, PRE-RICH application policy, Cardano Adapter transport and ledger enforcement. This boundary prohibits treating a Materios RPC response or a browser/config value as the target's authoritative origin.
+
+### 2. Existing B3 target specification — useful, but deliberately abstract
+
+`docs/archive/B1-B3_evidence/beacon-canonicality-spec.md` already defines the target architecture:
+- before ticket commitments, `CreateRound(roundId)` must establish `roundId, checkpointRef, version`;
+- `checkpointRef = f(roundId)` and is immutable for that round;
+- the publisher must not choose or change checkpointRef after observing ticket commitments;
+- exact `f` remains expressly unspecified and must define domain separation, encoding, protocol version, Materios genesis/network identity, checkpoint/finality rule, timeout and stale-checkpoint behavior;
+- a later proof must establish finalized checkpoint and the exact canonical Materios state/key/value.
+
+Thus the protocol's **required property is already specified**, but its production byte-exact function and authenticated source input are not adopted/implemented. This is a B3 design target, not a live B1 rule or deployed proof.
+
+### 3. Materios evidence source — exact state item is known, semantic round binding is not
+
+Research note `docs/research/B3-C-POC2-MATERIOS-ANCHOR-KEY-TRIANGULATION-2026-09-27.md` identifies Materios pallet `orinq-receipts`, storage item `Anchors<T>`, `StorageMap<Blake2_128Concat, H256, AnchorRecord>`. The `submit_anchor` extrinsic accepts caller-supplied `anchor_id`; source does not derive it from PRE-RICH `roundId` or `checkpointRef`.
+
+The Orynq SDK producer convention `anchorId = SHA256(rootHash_bytes || manifestHash_bytes)` is documented as observed SDK behavior only. It is not Materios consensus canonicality or a PRE-RICH-adopted round binding. Native storage proof can authenticate a record at a selected key; it cannot by itself prove that the key is the unique canonical anchor for a PRE-RICH round.
+
+The live B3-B storage proof records likewise establish storage membership at an exact state root, but the cited evidence expressly does not close independent GRANDPA finality or semantic checkpoint-to-round binding. The public RPC GRANDPA-proof methods were previously observed unavailable. Keep these as separate evidence predicates.
+
+### 4. Current operational config / source path
+
+- `src/config.ts` holds browser/deployment environment values (Preprod network, script/address/token identifiers, relayer/oracle endpoints and keys). It has no authenticated on-chain governance configuration object that resolves `roundId -> checkpointRef/mainchainRef`.
+- `src/mint.ts` exposes `networkId, roundId, mainchainRef, gameVersion` as caller-level options and uses a synthetic default `pre-rich-round-${roundId}` when `mainchainRef` is omitted.
+- `src/createRound.ts` accepts the complete target from its caller and creates Pending with ordinary `payToContract`.
+- `relayer/beaconProvider.js` queries a configurable `MATERIOS_API_URL?round=` and accepts `mcHash/materiosContext` from its response. The relayer and RegistryPublish path explicitly describe the current B1 authorized-publisher assumption; the validator deterministically recomputes Beacon from supplied target and observation but does not authenticate the target's origin.
+- Off-chain `GameRoundCommitment` is a consistency commitment; source comments state the canonical seven-field Registry datum does not store/authenticate it.
+
+### Triangulated conclusion
+
+**No existing production-authoritative mapping was found that deterministically derives the full target or `mainchainRef` from adopted governance state plus authenticated Materios state.**
+
+What exists:
+1. Normative constitutional trust boundaries (no off-chain authority for economic truth).
+2. A B3 specification requiring immutable `checkpointRef=f(roundId)`, with exact function explicitly still TBD.
+3. A Materios storage schema and storage-proof work that authenticates a chosen `anchor_id` record, while semantic round-to-anchor binding remains open.
+4. Operational caller-supplied target/default and B1 publisher observation flows.
+
+What is **not** selected by this audit: round-to-anchor mapping, checkpoint cadence/selection, deadline or stale policy, the source of adopted app configuration, a specific governance event-to-UTxO bridge, the exact `mainchainRef` byte encoding, or a fallback to B1/B3. Those require a normative/adopted protocol decision and then ledger-verifiable enforcement. Do not invent a schedule, use SDK hash convention as canon, or treat RPC/indexer/provider responses as authority.
+
+No source, ABI, target rule, governance rule, proof system, Factory implementation, deployment, V3 carrier, Reveal, economics, 500×, or `main` change is included.
