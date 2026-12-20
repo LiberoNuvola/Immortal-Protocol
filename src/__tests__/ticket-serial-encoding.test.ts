@@ -1,5 +1,4 @@
-import { describe, it } from 'node:test'
-import assert from 'node:assert/strict'
+import { describe, it, expect } from 'vitest'
 import { encodeTicketSerial, MAX_TICKET_SERIAL } from '../ticketIdentity'
 
 const vectors: Array<[number, string, string]> = [
@@ -20,7 +19,7 @@ const vectors: Array<[number, string, string]> = [
 describe('PRE-RICH canonical ticket serial encoding', () => {
   for (const [counter, tokenNameAscii, tokenNameHex] of vectors) {
     it(`encodes Counter ${counter} as decimal ASCII`, () => {
-      assert.deepEqual(encodeTicketSerial(counter), {
+      expect(encodeTicketSerial(counter)).toEqual({
         tokenNameAscii,
         tokenNameHex,
       })
@@ -28,15 +27,15 @@ describe('PRE-RICH canonical ticket serial encoding', () => {
   }
 
   it('rejects negative serials', () => {
-    assert.throws(() => encodeTicketSerial(-1), RangeError)
+    expect(() => encodeTicketSerial(-1)).toThrow(RangeError)
   })
 
   it('rejects non-integer serials', () => {
-    assert.throws(() => encodeTicketSerial(1.5), RangeError)
+    expect(() => encodeTicketSerial(1.5)).toThrow(RangeError)
   })
 
   it('rejects the terminal unsafe Counter value', () => {
-    assert.throws(() => encodeTicketSerial(Number.MAX_SAFE_INTEGER), RangeError)
-    assert.throws(() => encodeTicketSerial(Number.MAX_SAFE_INTEGER + 1), RangeError)
+    expect(() => encodeTicketSerial(Number.MAX_SAFE_INTEGER)).toThrow(RangeError)
+    expect(() => encodeTicketSerial(Number.MAX_SAFE_INTEGER + 1)).toThrow(RangeError)
   })
 })
