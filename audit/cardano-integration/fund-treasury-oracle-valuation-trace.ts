@@ -28,6 +28,7 @@ import {
   mintingPolicyToId,
   validatorToScriptHash,
   validatorToAddress,
+  applyParamsToScript as evolutionApplyParamsToScript,
   type Script,
   type UTxO,
 } from '@lucid-evolution/lucid'
@@ -35,6 +36,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 
 import { buildScriptsFromLucid } from '../../src/loadValidator'
+import { bindPublishedReferenceScript } from './revealReferenceScripts'
 import { assertExecutableLiquidityMatchesAuthenticatedPool, type ExecutableLiquidityObservation } from '../../Adapter/CARDANO/observation/ExecutableLiquidityObservation'
 
 const API = 'http://127.0.0.1:8080/api/v1'
@@ -317,6 +319,95 @@ const scripts = buildScriptsFromLucid(
   POOL_TOKEN_NAME_HEX,
 )
 
+const aikenB1PoolV3Candidate = process.env.IMMORTAL_B1_AIKEN_V3 === '1'
+let aikenB1PoolScriptEvidence: Record<string, unknown> | null = null
+if (aikenB1PoolV3Candidate) {
+  const blueprint = JSON.parse(readFileSync('poc/aiken-reveal-parity/plutus.json', 'utf8')) as {
+    preamble?: { plutusVersion?: string }
+    validators?: Array<{ title?: string; compiledCode?: string; hash?: string }>
+  }
+  if (blueprint.preamble?.plutusVersion !== 'v3') {
+    throw new Error('FundTreasury Aiken B1 candidate requires a Plutus V3 blueprint')
+  }
+
+  const prizeMatches = (blueprint.validators ?? []).filter(
+    (validator) => validator.title === 'reveal.pre_rich_reveal.spend',
+  )
+  const poolMatches = (blueprint.validators ?? []).filter(
+    (validator) => validator.title?.endsWith('.pre_rich_b1_pool.spend'),
+  )
+  if (
+    prizeMatches.length !== 1 || !prizeMatches[0].compiledCode || !prizeMatches[0].hash ||
+    poolMatches.length !== 1 || !poolMatches[0].compiledCode || !poolMatches[0].hash
+  ) {
+    throw new Error('FundTreasury expected exactly one compiled Aiken Prize and B1 Pool validator')
+  }
+
+  const unparameterizedPrize = { type: 'PlutusV3', script: prizeMatches[0].compiledCode } as Script
+  const unparameterizedPool = { type: 'PlutusV3', script: poolMatches[0].compiledCode } as Script
+  if (
+    validatorToScriptHash(unparameterizedPrize).toLowerCase() !== prizeMatches[0].hash.toLowerCase() ||
+    validatorToScriptHash(unparameterizedPool).toLowerCase() !== poolMatches[0].hash.toLowerCase()
+  ) {
+    throw new Error('FundTreasury Aiken blueprint hash mismatch')
+  }
+
+  const aikenPrizeScript = {
+    type: 'PlutusV3',
+    script: evolutionApplyParamsToScript(
+      prizeMatches[0].compiledCode,
+      [scripts.registryHash, testPolicyId, ORACLE_STATE_TOKEN_NAME_HEX, keyHash],
+    ),
+  } as Script
+  const aikenPrizeHash = validatorToScriptHash(aikenPrizeScript).toLowerCase()
+  const aikenB1PoolScript = {
+    type: 'PlutusV3',
+    script: evolutionApplyParamsToScript(
+      poolMatches[0].compiledCode,
+      [
+        aikenPrizeHash,
+        testPolicyId,
+        POOL_TOKEN_NAME_HEX,
+        testPolicyId,
+        ORACLE_STATE_TOKEN_NAME_HEX,
+        keyHash,
+      ],
+    ),
+  } as Script
+  const aikenB1PoolHash = validatorToScriptHash(aikenB1PoolScript).toLowerCase()
+  const aikenPrizeScriptBytes = Buffer.from(aikenPrizeScript.script, 'hex').length
+  const aikenB1PoolScriptBytes = Buffer.from(aikenB1PoolScript.script, 'hex').length
+  if (aikenB1PoolScriptBytes >= 16_384) {
+    throw new Error('FundTreasury Aiken B1 Pool reference script reaches/exceeds Cardano transaction-size ceiling')
+  }
+
+  Object.assign(scripts, {
+    prizeValidator: aikenPrizeScript,
+    prizeHash: aikenPrizeHash,
+    b1PrizePool: aikenB1PoolScript,
+    b1PrizePoolHash: aikenB1PoolHash,
+    prizeAddress: validatorToAddress('Preprod', aikenPrizeScript),
+    b1PrizePoolAddress: validatorToAddress('Preprod', aikenB1PoolScript),
+  })
+  aikenB1PoolScriptEvidence = {
+    backend: 'aiken-v3-prize+aiken-v3-b1-pool',
+    plutusVersion: 'v3',
+    prizeBlueprintTitle: prizeMatches[0].title,
+    poolBlueprintTitle: poolMatches[0].title,
+    prizeHash: aikenPrizeHash,
+    poolHash: aikenB1PoolHash,
+    prizeScriptBytes: aikenPrizeScriptBytes,
+    poolScriptBytes: aikenB1PoolScriptBytes,
+    authorityPolicyId: testPolicyId,
+    authorityTokenNameHex: POOL_TOKEN_NAME_HEX,
+    oracleStatePolicyId: testPolicyId,
+    oracleStateTokenNameHex: ORACLE_STATE_TOKEN_NAME_HEX,
+    oraclePublisherPkh: keyHash,
+    localOnly: true,
+  }
+  console.log(JSON.stringify({ fundTreasuryAikenScriptsBound: aikenB1PoolScriptEvidence }, null, 2))
+}
+
 if (!scripts.b1PrizePoolAddress) {
   throw new Error('failed to derive B1PrizePool address')
 }
@@ -414,6 +505,55 @@ const oracleUtxos = await waitFor(
 )
 const oracleRef = oracleUtxos.find((u) => u.assets[oracleStateUnit] === 1n) as UTxO
 
+// Publish the Aiken Pool candidate as a reference script on a distinct wallet
+// account so it cannot be selected as a funding input. The canonical Haskell
+// reference trace keeps its original inline-witness path.
+let poolReferenceInputs: UTxO[] = []
+let poolReferenceTransactionRef: string | null = null
+if (aikenB1PoolV3Candidate) {
+  const referenceLucid = await Lucid(providerWithEvaluation, 'Preprod', {
+    slotConfig: devnetSlotConfig,
+  })
+  referenceLucid.selectWallet.fromSeed(SEED, { accountIndex: 1 })
+  const referenceAddress = await referenceLucid.wallet().address()
+  if (referenceAddress === address) {
+    throw new Error('FundTreasury reference-script receiver must be isolated from the spending wallet')
+  }
+
+  const referenceTx = await lucid
+    .newTx()
+    .pay.ToAddressWithData(
+      referenceAddress,
+      undefined,
+      { lovelace: 2_000_000n },
+      scripts.b1PrizePool as Script,
+    )
+    .complete({ localUPLCEval: false })
+  const referenceSigned = await referenceTx.sign.withWallet().complete({ localUPLCEval: false })
+  poolReferenceTransactionRef = await referenceSigned.submit()
+  await lucid.awaitTx(poolReferenceTransactionRef)
+
+  const referenceUtxos = await referenceLucid.utxosAt(referenceAddress)
+  const referenceUtxo = referenceUtxos.find((u) => u.txHash === poolReferenceTransactionRef)
+  if (!referenceUtxo) {
+    throw new Error('FundTreasury Aiken B1 Pool reference script was not materialized on Yaci')
+  }
+  const boundReference = bindPublishedReferenceScript({
+    purpose: 'B1PrizePool',
+    publishedTxCbor: referenceSigned.toCBOR(),
+    expectedScript: scripts.b1PrizePool as Script,
+    referenceAddress,
+    utxo: referenceUtxo,
+  })
+  if (
+    validatorToScriptHash(boundReference.scriptRef as Script) !==
+    validatorToScriptHash(scripts.b1PrizePool as Script)
+  ) {
+    throw new Error('FundTreasury Aiken B1 Pool reference-script hash mismatch')
+  }
+  poolReferenceInputs = [boundReference]
+}
+
 if (poolInput.assets.lovelace !== INITIAL_POOL_LOVELACE) {
   throw new Error('unexpected initial Pool lovelace')
 }
@@ -449,11 +589,20 @@ assertExecutableLiquidityMatchesAuthenticatedPool(
 // The raw evaluation is retained and a 1% engineering margin is applied only
 // to the transaction-building budget; ledger submission remains authoritative.
 console.log('[FT-DIAG] before FundTreasury .complete(localUPLCEval=false)')
-const fund = await lucid
+let fundBuilder: any = lucid
   .newTx()
   .collectFrom([poolInput], Data.to(c(0)))
-  .attach.SpendingValidator(scripts.b1PrizePool as Script)
-  .readFrom([oracleRef])
+if (aikenB1PoolV3Candidate) {
+  if (poolReferenceInputs.length !== 1) {
+    throw new Error('FundTreasury Aiken path requires exactly one verified Pool reference script')
+  }
+  fundBuilder = fundBuilder.readFrom([...poolReferenceInputs, oracleRef])
+} else {
+  fundBuilder = fundBuilder
+    .attach.SpendingValidator(scripts.b1PrizePool as Script)
+    .readFrom([oracleRef])
+}
+const fund = await fundBuilder
   .pay.ToContract(
     scripts.b1PrizePoolAddress as string,
     { kind: 'inline', value: Data.to(postPoolDatum) },
@@ -523,6 +672,18 @@ const txUtxos = await txResponse.json()
 
 const evidence = {
   purpose: 'RT-1.5 real-local-cardano-fund-treasury-oracle-valuation',
+  backend: aikenB1PoolV3Candidate ? 'aiken-v3-prize+aiken-v3-b1-pool' : 'haskell-v2-b1-pool',
+  scripts: {
+    prizeHash: scripts.prizeHash,
+    b1PoolHash: scripts.b1PrizePoolHash,
+    poolScriptType: (scripts.b1PrizePool as Script).type,
+    poolScriptBytes: Buffer.from((scripts.b1PrizePool as Script).script, 'hex').length,
+    aikenCandidate: aikenB1PoolScriptEvidence,
+  },
+  poolReferenceScript: {
+    transactionRef: poolReferenceTransactionRef,
+    referenceInputsUsed: poolReferenceInputs.length,
+  },
   bootstrapHash,
   transactionRef: txHash,
   txCbor,
@@ -588,12 +749,16 @@ const evidence = {
   }),
 }
 
-writeFileSync(
-  'audit/yaci-evidence/fund-treasury-oracle-valuation.json',
-  JSON.stringify(evidence, null, 2),
-)
+const evidencePath = aikenB1PoolV3Candidate
+  ? 'audit/yaci-evidence/fund-treasury-oracle-valuation-aiken-v3-b1-pool.json'
+  : 'audit/yaci-evidence/fund-treasury-oracle-valuation.json'
+writeFileSync(evidencePath, JSON.stringify(evidence, null, 2))
 
 console.log(JSON.stringify({
+  backend: evidence.backend,
+  scripts: evidence.scripts,
+  poolReferenceScript: evidence.poolReferenceScript,
+  evidencePath,
   transactionRef: txHash,
   bootstrapHash,
   poolInput: poolRef,
