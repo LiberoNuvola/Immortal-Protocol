@@ -483,3 +483,40 @@ What exists:
 What is **not** selected by this audit: round-to-anchor mapping, checkpoint cadence/selection, deadline or stale policy, the source of adopted app configuration, a specific governance event-to-UTxO bridge, the exact `mainchainRef` byte encoding, or a fallback to B1/B3. Those require a normative/adopted protocol decision and then ledger-verifiable enforcement. Do not invent a schedule, use SDK hash convention as canon, or treat RPC/indexer/provider responses as authority.
 
 No source, ABI, target rule, governance rule, proof system, Factory implementation, deployment, V3 carrier, Reveal, economics, 500×, or `main` change is included.
+
+
+## 2026-12-20 addendum — G1 governance replay vs Cardano-verifiable authority
+
+### Existing governance machinery confirmed
+
+The current standalone IMMORTAL Governance code has real, useful deterministic machinery:
+- canonical event envelope and semantic payload in `GovernanceEventSchema.hs`;
+- canonical replay and dedicated finalization → adoption → conformance → canonicalization handlers in `GovernanceCanonicalReplay.hs`;
+- SHA-256 commitment over canonical UTF-8 preimage in `GovernanceCommitment.hs`;
+- event actor-class admission and ruleset compatibility predicates in `GovernanceAuthorization.hs`;
+- immutable append-only ruleset model in `RulesetRegistry.hs`.
+
+This confirms the prior gap is not “there is no governance replay/hash code.” The gap is the trust and execution boundary.
+
+### Source-level authority gap
+
+The current event schema has actor class but no Cardano credential/transaction witness; the authorization function maps event type to actor class only. Evidence refs are required and checked for non-empty text, not resolved/authenticated. Ruleset registry and canonicalization are Haskell in-memory state/replay projections, not a Cardano datum/state proof consumed by Factory.
+
+The canonicalization witness describes target artifact/version transition and decision/conformance refs, but does not itself bind an adopted PRE-RICH config byte payload into an authenticated ledger state. The root normative Constitution states infrastructure operators do not acquire discretionary economic authority; canonical truth must derive from defined verification predicates.
+
+The previously audited governance model also lacks proof of:
+- authentic and complete voting-start PRE balance/eligible denominator snapshot;
+- binding governance entity IDs to Cardano credentials;
+- vote/delegation actor credential authenticity;
+- evidence reference authenticity/completeness;
+- the adopted PRE-RICH config as Factory-consumable ledger state.
+
+A valid SHA-256 commitment or deterministic replay establishes consistency of supplied bytes/history, not that the inputs were complete, authorized by authentic credentials, or published to canonical Cardano state.
+
+### G1 disposition
+
+**G1 remains BLOCKED: deterministic governance semantics/replay are present, but no Cardano-verifiable governance-to-ledger authority bridge or authenticated adopted application-config carrier was identified.**
+
+Do not treat canonicalized Haskell replay as on-chain governance truth. Do not invent a credential mapping, PRE snapshot witness, event-to-UTxO bridge, config datum, signer/committee, or governance publication policy. The next normative/engineering gate must specify and authenticate these bindings before Factory can consume them.
+
+No implementation or normative changes authorized by this audit; all V3 carrier, Reveal, economics, 500× and main remain untouched.
