@@ -694,3 +694,12 @@ The companion Issue #49 readiness audit cross-checked the PRE-RICH Constitution,
 - Browser/deployment `src/config.ts` has ordinary env config, not authenticated adopted governance state for target resolution. `src/mint.ts`/ `src/createRound.ts` still permit caller-provided target and synthetic default; `relayer/beaconProvider.js` obtains the B1 observation from a configurable Materios API.
 
 **Disposition:** G2 remains BLOCKED on a normative/adopted target-selection rule plus its authenticated ledger representation/proof. No schedule, checkpoint selector, stale/timeout policy, SDK convention, or provider fallback is invented. Details and source identifiers are in [Issue #49 Factory Readiness](https://github.com/LiberoNuvola/Immortal-Protocol/blob/work/immortal-green-closure/docs/COORDINATION/AGENT-B-ISSUE49-TRUSTLESS-FACTORY-READINESS-2026-11-08.md). No source/ABI, V3 carrier, Reveal, economics, 500×, deployment, or `main` changes.
+
+
+## G1 governance-to-ledger source triangulation — 2026-12-20
+
+Cross-check of canonical GovernanceEventSchema, replay, SHA-256 commitment, authorization, ruleset registry, canonicalization witness and root normative Constitution confirms: governance replay/hash semantics exist; the missing piece is authenticated Cardano authority and state binding.
+
+The current Haskell event actor-class mapping does not authenticate Cardano credentials. Evidence references are structurally nonempty, not authenticated/resolved. Canonical replay/ruleset/canonicalization remain a Haskell state projection, with no Factory-consumable on-chain adopted PRE-RICH configuration carrier identified. Deterministic replay/commitment does not prove source PRE snapshot completeness, credential-to-entity binding, actor authenticity or canonical ledger publication.
+
+**Disposition: G1 BLOCKED** pending normative specification and evidence for the governance-to-ledger authority bridge and adopted config representation. No mapping, datum, key/committee, credential witness or bridge was guessed. Details recorded in Issue #49 Factory Readiness audit [commit](https://github.com/LiberoNuvola/Immortal-Protocol/commit/43c0e16a900710188f5e7fb8358b59ee914db592). This is documentation-only; no V3/Reveal/economics/500×/main changes.
