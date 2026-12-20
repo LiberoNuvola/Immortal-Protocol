@@ -274,6 +274,17 @@ test-suite economic-gate-tests
     default-language: Haskell2010
 
 
+test-suite ticket-serial-encoding-tests
+    type: exitcode-stdio-1.0
+    hs-source-dirs: test
+    main-is: TicketSerialEncodingTest.hs
+    build-depends:
+        base ^>=4.18.2,
+        bytestring,
+        pre-rich-plutus
+    default-language: Haskell2010
+
+
 executable inspect-historical-pre-policy
     hs-source-dirs: export
     main-is: InspectHistoricalPrePolicy.hs
