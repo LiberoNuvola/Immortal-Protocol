@@ -39,6 +39,17 @@ jobs:
         shell: bash
         run: bash audit/cardano-integration/run-m1-a-private-devnet.sh
 
+      - name: Verify final evidence checksums
+        if: always()
+        shell: bash
+        run: |
+          evidence="$RUNNER_TEMP/m1-a-private-devnet/evidence"
+          if [[ -f "$evidence/SHA256SUMS.txt" ]]; then
+            (cd "$evidence" && sha256sum --check SHA256SUMS.txt)
+          else
+            echo "No evidence checksum manifest was produced."
+          fi
+
       - name: Publish non-secret runtime evidence
         if: always()
         uses: actions/upload-artifact@v4

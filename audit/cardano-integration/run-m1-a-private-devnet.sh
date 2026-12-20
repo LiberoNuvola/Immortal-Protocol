@@ -66,6 +66,11 @@ cleanup() {
   stop_group "$OGMIOS_B_PID"
   stop_group "$OGMIOS_A_PID"
   stop_group "$TESTNET_PID"
+  (
+    cd "$EVIDENCE"
+    find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum \
+      > SHA256SUMS.txt
+  )
 }
 trap cleanup EXIT
 
@@ -567,12 +572,6 @@ This is a live integration test on one ephemeral GitHub-hosted runner. The two C
 
 The dual runner starts from the private-chain origin and replays blocks through ChainSync. This run does not qualify the separate whole-UTxO bootstrap path or prove that bootstrap source responses are complete/authentic.
 EOF
-
-(
-  cd "$EVIDENCE"
-  find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum \
-    > SHA256SUMS.txt
-)
 
 if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
   {
