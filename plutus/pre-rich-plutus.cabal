@@ -281,6 +281,8 @@ test-suite ticket-serial-encoding-tests
     build-depends:
         base ^>=4.18.2,
         bytestring,
+        plutus-ledger-api ^>=1.67.0.0,
+        plutus-tx ^>=1.67.0.0,
         pre-rich-plutus
     default-language: Haskell2010
 
