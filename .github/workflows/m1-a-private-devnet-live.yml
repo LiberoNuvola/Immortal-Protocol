@@ -1,0 +1,59 @@
+name: M1-A Private Devnet Live Plumbing
+
+on:
+  push:
+    branches:
+      - work/immortal-green-closure
+    paths:
+      - ".github/workflows/m1-a-private-devnet-live.yml"
+      - "audit/cardano-integration/run-m1-a-private-devnet.sh"
+      - "audit/cardano-integration/preSnapshot*.mjs"
+      - "audit/cardano-integration/preSnapshot*.test.mjs"
+      - "audit/cardano-integration/ogmiosV7ChainSyncClient.mjs"
+      - "audit/cardano-integration/ogmiosV7PreSnapshotAdapter.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: m1-a-private-devnet-live-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  private-devnet-live:
+    name: Two Cardano nodes + two Ogmios + two Kupo
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout exact branch revision
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run M1-A tests and isolated live private-devnet conformance
+        shell: bash
+        run: bash audit/cardano-integration/run-m1-a-private-devnet.sh
+
+      - name: Publish non-secret runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m1-a-private-devnet-live-${{ github.run_number }}
+          path: ${{ runner.temp }}/m1-a-private-devnet/evidence/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Add result summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/m1-a-private-devnet/evidence/ACCEPTANCE.md" ]; then
+            cat "$RUNNER_TEMP/m1-a-private-devnet/evidence/ACCEPTANCE.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "## M1-A private-devnet live plumbing: did not reach PASS" >> "$GITHUB_STEP_SUMMARY"
+            echo "Inspect the uploaded evidence logs for the first failing step." >> "$GITHUB_STEP_SUMMARY"
+          fi
