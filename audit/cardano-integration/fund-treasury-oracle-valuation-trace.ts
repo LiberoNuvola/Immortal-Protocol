@@ -699,7 +699,7 @@ const evidence = {
     source: 'Yaci evaluation result with 100 bps safety margin; not a ledger cost measurement',
     evaluationEndpoint: API + '/utils/txs/evaluate/utxos',
     redeemerTag: 'spend',
-    redeemerIndex: 0,
+    redeemerIndex: fundTreasuryEvaluationEvidence?.poolSpendingRedeemerIndex ?? null,
     yaciMeasuredExUnits: fundTreasuryEvaluationEvidence?.measured ?? null,
     yaciBudgetedExUnits: fundTreasuryEvaluationEvidence?.budgeted ?? null,
     safetyMarginBps: fundTreasuryEvaluationEvidence?.safetyMarginBps ?? null,
