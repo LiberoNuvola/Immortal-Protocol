@@ -1,7 +1,8 @@
 use aiken/collection/list
 use aiken/primitive/bytearray
 use aiken/crypto.{ScriptHash}
-use cardano/address.{Script}
+use cardano/address.{Script, from_script}
+use cardano/assets
 use cardano/transaction
 use immortal/reveal_types.{BeaconPending, BeaconReady, BeaconRegistryDatum, BeaconStatus, BeaconTarget, Pending, PrizeDatum}
 
@@ -213,6 +214,101 @@ fn sync_fixture_registry() -> BeaconRegistryDatum {
     materios_context: #"eeff",
     relayer: #"0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c",
   }
+}
+
+const sync_fixture_registry_hash: ScriptHash = #"aabbcc"
+const sync_fixture_other_hash: ScriptHash = #"ddeeff"
+
+fn sync_fixture_reference(
+  index: Int,
+  hash: ScriptHash,
+  datum: BeaconRegistryDatum,
+) -> transaction.Input {
+  transaction.Input {
+    output_reference: transaction.OutputReference {
+      transaction_id: transaction.placeholder.id,
+      output_index: index,
+    },
+    output: transaction.Output {
+      address: from_script(hash),
+      value: assets.zero,
+      datum: transaction.InlineDatum(datum),
+      reference_script: None,
+    },
+  }
+}
+
+fn sync_fixture_reference_tx(
+  references: List<transaction.Input>,
+) -> transaction.Transaction {
+  transaction.Transaction {
+    inputs: [],
+    reference_inputs: references,
+    outputs: [],
+    fee: 0,
+    mint: assets.zero,
+    certificates: [],
+    withdrawals: [],
+    validity_range: transaction.placeholder.validity_range,
+    extra_signatories: [],
+    redeemers: [],
+    datums: transaction.placeholder.datums,
+    id: transaction.placeholder.id,
+    votes: [],
+    proposal_procedures: [],
+    current_treasury_amount: None,
+    treasury_donation: None,
+  }
+}
+
+test sync_registry_reader_accepts_exactly_one_matching_reference() {
+  let expected = sync_fixture_registry()
+  let tx = sync_fixture_reference_tx([
+    sync_fixture_reference(0, sync_fixture_registry_hash, expected),
+  ])
+  read_registry(tx, sync_fixture_registry_hash) == Some(expected)
+}
+
+test sync_registry_reader_rejects_missing_reference() {
+  let tx = sync_fixture_reference_tx([])
+  read_registry(tx, sync_fixture_registry_hash) == None
+}
+
+test sync_registry_reader_rejects_two_identical_matching_references() {
+  let expected = sync_fixture_registry()
+  let tx = sync_fixture_reference_tx([
+    sync_fixture_reference(0, sync_fixture_registry_hash, expected),
+    sync_fixture_reference(1, sync_fixture_registry_hash, expected),
+  ])
+  read_registry(tx, sync_fixture_registry_hash) == None
+}
+
+test sync_registry_reader_rejects_good_then_conflicting_reference() {
+  let good = sync_fixture_registry()
+  let bad = BeaconRegistryDatum { ..good, target: BeaconTarget { ..good.target, network_id: 1 } }
+  let tx = sync_fixture_reference_tx([
+    sync_fixture_reference(0, sync_fixture_registry_hash, good),
+    sync_fixture_reference(1, sync_fixture_registry_hash, bad),
+  ])
+  read_registry(tx, sync_fixture_registry_hash) == None
+}
+
+test sync_registry_reader_rejects_conflicting_then_good_reference() {
+  let good = sync_fixture_registry()
+  let bad = BeaconRegistryDatum { ..good, target: BeaconTarget { ..good.target, network_id: 1 } }
+  let tx = sync_fixture_reference_tx([
+    sync_fixture_reference(0, sync_fixture_registry_hash, bad),
+    sync_fixture_reference(1, sync_fixture_registry_hash, good),
+  ])
+  read_registry(tx, sync_fixture_registry_hash) == None
+}
+
+test sync_registry_reader_rejects_wrong_script_credential() {
+  let expected = sync_fixture_registry()
+  let tx = sync_fixture_reference_tx([
+    sync_fixture_reference(0, sync_fixture_other_hash, expected),
+  ])
+  read_registry(tx, sync_fixture_registry_hash) == None
 }
 
 test sync_accepts_exact_ready_registry_copy() {
