@@ -636,24 +636,34 @@ The lab uploaded artifact [17370137600](https://github.com/LiberoNuvola/Immortal
 
 **Status:** all five Aiken V3 B1 action branches have local-Yaci transaction evidence, including paired FundTreasury and TicketClaimed. The migration is **not GREEN for production adoption**: Haskell V2 EXPIRE differential references remain blocked by transaction size; comprehensive Haskell/Aiken differential equivalence and production MintPolicy/Oracle/USDM/EEV remain open; the independent SyncBeacon deployment gate remains closed. No merge to `main`, Preprod/mainnet deployment, production rebinding, change to the canonical Haskell validators, change to the existing V3 carrier, or change to Reveal semantics, economic constants or the 500× multiplier is authorized by this evidence.
 
-## SyncBeacon V3 uniqueness hardening follow-up — 2026-12-20
+## SyncBeacon V3 uniqueness hardening follow-up — 2026-12-20 (Yaci retest complete)
 
-Commit [`9789b2a`](https://github.com/LiberoNuvola/Immortal-Protocol/commit/9789b2a9147a4dd89ab7bff3b3f4ea46933064c6) changes the isolated Aiken V3 SyncBeacon reader from first-match selection to exact singleton selection: all reference inputs with the configured Registry script credential are filtered, and only exactly one match is accepted. This removes the order-dependent multiple-Registry-reference behavior in the Aiken candidate.
+Commit [`9789b2a`](https://github.com/LiberoNuvola/Immortal-Protocol/commit/9789b2a9147a4dd89ab7bff3b3f4ea46933064c6) changes the isolated Aiken V3 SyncBeacon reader from first-match selection to exact singleton selection: all reference inputs matching the configured Registry script credential are filtered, and only exactly one match is accepted.
 
-Exact-source Aiken B1 Claim Slice [run #75](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50637141287) succeeded on that commit: **248 checks, 0 errors, 4 warnings**, and `aiken build` succeeded. This does not constitute a native-ledger adversarial pass.
+Commit [`4d4a896`](https://github.com/LiberoNuvola/Immortal-Protocol/commit/4d4a89623894d4742ab48375e00b5066783a245d) adds six direct tests covering one matching reference, missing reference, two identical references, both orders of good/conflicting references, and wrong script credential. Exact-source Aiken B1 Claim Slice [run #76](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50637525107) succeeded: **254 checks, 0 errors, 4 warnings**, and the Plutus V3 blueprint built.
 
-Cardano Integration Lab [run #2957](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50637141280) was in progress at the last observation on exact commit `9789b2a9147a4dd89ab7bff3b3f4ea46933064c6`; Setup canonical Plutus CI was active and step 44 (Aiken SyncBeacon adversarial local-Yaci characterization) was still pending. Do not mark the uniqueness finding ledger-closed until that step emits `multipleRegistryReferencesAccepted=false`.
+### Exact-source local-Yaci adversarial result
 
-The unauthenticated Ready-shaped Registry reference remains a distinct unresolved P0 finding. A reference input does not run the Registry spending validator; a script credential and a syntactically valid seven-field `BeaconRegistryDatum` do not prove authenticated creation. The Registry's current seven-field datum has no unique authenticated state-token/instance commitment. A caller can create an ordinary output at the Registry script credential with a fake Ready datum. Do not add a new NFT, reuse the Oracle publisher key as the Registry role, or change the Registry schema without an approved trust model and source-level review.
+Cardano Integration Lab [run #2958](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50637525096) completed successfully on exact candidate source commit `4d4a89623894d4742ab48375e00b5066783a245d`. Step 44 completed its 14-case SyncBeacon characterization. Evidence ID: `e76d8105c94302e5b17e42a7b609feb23674addd11ac657ad62f568d106272f3`.
 
-The existing governance design note identifies a Factory STT as a candidate for per-round uniqueness/replay prevention, but explicitly leaves it non-normative until PRE governance/application configuration and canonical `BeaconTarget` derivation are authenticated. Also note that the canonical Haskell V2 Prize/MintPolicy readers retain first-matching-reference behavior; the Aiken-only guard creates an intentional differential until a separately reviewed Haskell compatibility/security decision is made.
+| Property | Observed result |
+|---|---|
+| `multipleRegistryReferencesAccepted` | `false` |
+| `invalidRegistryReferenceAccepted` | `false` |
+| `duplicateStructureAccepted` | `false` |
+| `immutableMutationAccepted` | `false` |
+| `valueMutationAccepted` | `false` |
+| `fakeReadyAccepted` | `true` |
+| `deploymentGateClosed` | `true` |
 
-**Status:** B1 five-action paired Aiken V3 local-Yaci coverage remains as recorded above. The Aiken reference-ambiguity source fix is compiled; native-Yaci retest is pending. Fake-Ready Registry provenance remains release-blocking. The existing V3 carrier, canonical Haskell validators, Reveal semantics, economic constants, 500× multiplier, production bindings and `main` remain unchanged.
+The Aiken candidate's multiple-reference ambiguity is now confirmed closed on the ephemeral local Yaci ledger. The fake-Ready finding remains confirmed and independently release-blocking. This is not Preprod/Mainnet qualification and does not authenticate B1 external observations.
 
-### Exact-source Aiken tests for SyncBeacon reference cardinality
+### Cross-implementation and Registry lifecycle status
 
-Commit [`4d4a896`](https://github.com/LiberoNuvola/Immortal-Protocol/commit/4d4a89623894d4742ab48375e00b5066783a245d) adds six direct tests for the Aiken V3 SyncBeacon Registry reader: one matching reference accepted; no reference, two identical references, good-then-conflicting references, conflicting-then-good references, and a wrong Registry script credential rejected. Aiken B1 PrizePool Claim Slice [run #76](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50637525107) completed successfully on the exact commit: **254 checks, 0 errors, 4 warnings**, and the Plutus V3 blueprint built successfully.
+The canonical Haskell V2 `plutus/PrizeValidator.hs::readRegistry` and `plutus/MintPolicy.hs::readRegistry` remain first-match readers; no Haskell/Aiken parity claim is made. The seven-field `BeaconRegistryDatum` has no authenticated Factory/round identity. `src/createRound.ts` continues to accept caller-supplied `BeaconTarget` and `relayerPkh` and creates Pending via ordinary `payToContract`.
 
-Cardano Integration Lab [run #2958](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50637525096) is running on the same exact commit. At the last observation, steps 1–6 had succeeded, step 7 (Setup canonical Plutus CI) was active, and step 44 (Aiken SyncBeacon adversarial local-Yaci characterization) was still pending. Therefore the cardinality patch is **Aiken unit/context tested**, but the native-Yaci adversarial re-test remains pending. Earlier run #2957 on commit `9789b2a` was cancelled by the workflow concurrency policy after the newer commit was pushed; it is not counted as a failure or as a completed Yaci test.
+The current Haskell `BeaconRegistry.hs` also lacks two transition guards documented by existing CEK characterization: it accepts `brRound /= btRound(brTarget)` and a continuing-output Value delta. These are not changed here; any lifecycle correction requires a separately reviewed compatibility/resource plan, especially given the Haskell V2 16,384-byte transaction ceiling.
 
-The unauthenticated Ready-shaped Registry provenance finding remains release-blocking regardless of the cardinality fix.
+The Factory STT remains a non-normative identity/uniqueness candidate, not implemented. Its use cannot bypass the open governance-to-ledger trust root (G1) or the deterministic authenticated complete BeaconTarget rule (G2). Haskell V2 resource feasibility and safe handling of any legacy live tickets also remain open.
+
+**Status:** Aiken V3 cardinality — source, unit/context and local-Yaci PASS; fake-Ready Registry provenance — FAIL / P0; Haskell V2/MintPolicy first-match behavior — unresolved; Factory identity/bootstrap — design only; G1/G2 — BLOCKED. No source validator, datum/redeemer ABI, V3 carrier, Reveal semantics, economic constant, 500× rule, production binding or `main` change is included.
