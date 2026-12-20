@@ -21,8 +21,8 @@ const asset = {
 const addressA = '01aa'
 const addressB = '02bb'
 const origin = PRE_SNAPSHOT_ORIGIN_POINT
-const pointOne = { slot: 1, blockNo: 0, hash: '11'.repeat(32) }
-const pointTwo = { slot: 2, blockNo: 1, hash: '22'.repeat(32) }
+const pointOne = { slot: 1, blockNo: 1, hash: '11'.repeat(32) }
+const pointTwo = { slot: 2, blockNo: 2, hash: '22'.repeat(32) }
 const txIn = { txId: '10'.repeat(32), index: 0 }
 const bootstrap = [{
   ...txIn,
