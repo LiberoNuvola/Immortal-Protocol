@@ -623,3 +623,98 @@ test ticket_expired_rejects_wrong_ticket_count_delta() {
   let after = B1PrizePoolDatum { total_liquidity: 600_000, pending_liabilities: 12_500, unresolved_reserve: 900, unresolved_ticket_count: 2, locked_jackpot: 500, jackpot_threshold: 5_000, suspended_classes: 0, prize_hash: #"001122" }
   !pool_ticket_expired_transition_matches(before, after, 100)
 }
+
+
+/// Pure datum accounting for B1 TicketExpired after a Prize has already been
+/// Revealed. Haskell applies liabilityClaimDelta(payout), which is
+/// -max(0, payout); the unresolved reserve and ticket count stay unchanged.
+pub fn pool_ticket_expired_revealed_transition_matches(
+  before: B1PrizePoolDatum,
+  after: B1PrizePoolDatum,
+  payout: Int,
+) -> Bool {
+  payout >= 0
+    && before.pending_liabilities >= payout
+    && after.total_liquidity == before.total_liquidity
+    && after.pending_liabilities == before.pending_liabilities - payout
+    && after.unresolved_reserve == before.unresolved_reserve
+    && after.unresolved_ticket_count == before.unresolved_ticket_count
+    && after.locked_jackpot == before.locked_jackpot
+    && after.jackpot_threshold == before.jackpot_threshold
+    && after.suspended_classes == before.suspended_classes
+    && after.prize_hash == before.prize_hash
+    && b1_pool_solvency_is_valid(before)
+    && b1_pool_solvency_is_valid(after)
+}
+
+test ticket_expired_revealed_accepts_exact_liability_release() {
+  let before = B1PrizePoolDatum {
+    total_liquidity: 600_000,
+    pending_liabilities: 12_500,
+    unresolved_reserve: 1_000,
+    unresolved_ticket_count: 2,
+    locked_jackpot: 500,
+    jackpot_threshold: 5_000,
+    suspended_classes: 0,
+    prize_hash: #"001122",
+  }
+  let after = B1PrizePoolDatum {
+    total_liquidity: 600_000,
+    pending_liabilities: 12_400,
+    unresolved_reserve: 1_000,
+    unresolved_ticket_count: 2,
+    locked_jackpot: 500,
+    jackpot_threshold: 5_000,
+    suspended_classes: 0,
+    prize_hash: #"001122",
+  }
+  pool_ticket_expired_revealed_transition_matches(before, after, 100)
+}
+
+test ticket_expired_revealed_rejects_wrong_liability_delta() {
+  let before = B1PrizePoolDatum {
+    total_liquidity: 600_000,
+    pending_liabilities: 12_500,
+    unresolved_reserve: 1_000,
+    unresolved_ticket_count: 2,
+    locked_jackpot: 500,
+    jackpot_threshold: 5_000,
+    suspended_classes: 0,
+    prize_hash: #"001122",
+  }
+  let after = B1PrizePoolDatum {
+    total_liquidity: 600_000,
+    pending_liabilities: 12_500,
+    unresolved_reserve: 1_000,
+    unresolved_ticket_count: 2,
+    locked_jackpot: 500,
+    jackpot_threshold: 5_000,
+    suspended_classes: 0,
+    prize_hash: #"001122",
+  }
+  !pool_ticket_expired_revealed_transition_matches(before, after, 100)
+}
+
+test ticket_expired_revealed_rejects_payout_above_pending_liability() {
+  let before = B1PrizePoolDatum {
+    total_liquidity: 600_000,
+    pending_liabilities: 12_500,
+    unresolved_reserve: 1_000,
+    unresolved_ticket_count: 2,
+    locked_jackpot: 500,
+    jackpot_threshold: 5_000,
+    suspended_classes: 0,
+    prize_hash: #"001122",
+  }
+  let after = B1PrizePoolDatum {
+    total_liquidity: 600_000,
+    pending_liabilities: 0,
+    unresolved_reserve: 1_000,
+    unresolved_ticket_count: 2,
+    locked_jackpot: 500,
+    jackpot_threshold: 5_000,
+    suspended_classes: 0,
+    prize_hash: #"001122",
+  }
+  !pool_ticket_expired_revealed_transition_matches(before, after, 12_501)
+}
