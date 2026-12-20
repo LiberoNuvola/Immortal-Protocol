@@ -377,7 +377,7 @@ for _ in $(seq 1 600); do
       --socket-path "$NET/socket/node1/sock" > "$STATE/tip-a.json" 2>/dev/null &&
      "$BIN/cardano-cli" query tip --testnet-magic "$MAGIC" \
       --socket-path "$NET/socket/node2/sock" > "$STATE/tip-b.json" 2>/dev/null; then
-    if jq -e --slurpfile a "$STATE/tip-a.json" --slurpfile b "$STATE/tip-b.json" \
+    if jq -n -e --slurpfile a "$STATE/tip-a.json" --slurpfile b "$STATE/tip-b.json" \
       '$a[0].slot == $b[0].slot and $a[0].block == $b[0].block and $a[0].hash == $b[0].hash' \
       >/dev/null 2>&1; then
       SLOT="$(jq -r '.slot' "$STATE/tip-a.json")"
