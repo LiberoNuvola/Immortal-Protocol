@@ -170,3 +170,27 @@ No B3 GREEN claim is made from the receipt/anchor lineage alone.
 | Publisher-independent B3 closure | **OPEN** |
 
 This reconnaissance does not alter V3, Reveal, EEV semantics, B2 semantics or Beacon 4 status. It only replaces the previous generic “real fixture open” statement with a concrete, reproducible partial witness and a precisely identified infrastructure boundary.
+
+## 2026-12-20 — Aiken V3 SyncBeacon reference uniqueness hardening (Yaci proof pending)
+
+The paired B1 Aiken V3 qualification on Cardano Integration Lab [run #2956](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50633241518) is complete, but it does not close the separate Registry-authenticity finding. That run's 14-case SyncBeacon characterization reported `fakeReadyAccepted=true` and `multipleRegistryReferencesAccepted=true`, with `deploymentGateClosed=true`.
+
+### Narrow source hardening
+
+Commit [`9789b2a`](https://github.com/LiberoNuvola/Immortal-Protocol/commit/9789b2a9147a4dd89ab7bff3b3f4ea46933064c6) changes only the isolated Aiken V3 SyncBeacon candidate in `poc/aiken-reveal-parity/lib/immortal/sync_beacon_transaction.ak`: `read_registry` now filters all reference inputs matching the configured Registry script credential and accepts only exactly one. Zero matches or multiple matches return `None`; reference order can no longer select a valid first entry while hiding another conflicting Registry.
+
+The code comment explicitly preserves the trust boundary: a reference input does not execute the Registry spending validator. Exact credential matching plus uniqueness therefore does **not** prove that the Registry UTxO was created by an authenticated Registry transition.
+
+Exact-source Aiken B1 PrizePool Claim Slice [run #75](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50637141287) on commit `9789b2a9147a4dd89ab7bff3b3f4ea46933064c6` succeeded: **248 checks, 0 errors, 4 warnings**, and the Plutus V3 blueprint build succeeded. This is compile/unit/context evidence only; it is not the native-Yaci adversarial re-test.
+
+Cardano Integration Lab [run #2957](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50637141280) was created for the exact same commit and is still in progress at the last observation: step 7, Setup canonical Plutus CI, was active; step 44, Aiken V3 SyncBeacon adversarial local-Yaci characterization, had not run yet. Therefore the expected property `multipleRegistryReferencesAccepted=false` is **not yet ledger-confirmed** for this patch.
+
+### Remaining security blocker — unauthenticated Registry provenance
+
+The false-Ready case is structurally different and remains open. The trace creates a Ready-shaped datum by ordinary payment to an address with the Registry script credential; no Registry validator is attached or executed. A `reference_input` only supplies data to the spending validator. The seven-field `BeaconRegistryDatum` contains round, target, status, beacon value, `mcHash`, Materios context and relayer PKH, but no authenticated instance identifier or state-token commitment. Merely requiring a non-empty `relayer` or matching `relayer` to an arbitrary signer would not solve this: an attacker can create a synthetic datum naming their own PKH and sign with that key.
+
+The existing governance design note `docs/COORDINATION/AGENT-B-GOVERNANCE-PRE-SNAPSHOT-AND-BEACON-TARGET-TRUSTLESS-GAP-2026-11-08.md` identifies a Factory STT as a candidate for per-round uniqueness/replay prevention, but explicitly says it is not implementation authority and cannot be called trustless until governance/configuration and canonical `BeaconTarget` derivation are authenticated. The older `docs/archive/B1-B3_evidence/beacon-trust-model.md` also warns that an NFT alone is not sufficient: its minting/creation authority and binding to one canonical round must be authenticated.
+
+Do not close fake-Ready by inventing a Registry NFT, reusing the Oracle publisher key as the Registry authority, or silently changing the existing seven-field datum. The governed work unit must specify authenticated Registry creation/initialization, immutable B1 publisher identity, unique per-round state and value continuity, the Issue/MintPolicy reference checks, SyncBeacon reference checks, and the canonical target/configuration boundary. The canonical Haskell V2 path currently has the same first-match / script-credential reference weakness and remains a separate differential/security work item.
+
+**Current classification:** multiple-reference ambiguity has an Aiken source hardening patch and exact-source compile PASS; native-Yaci verification is pending in run #2957. Unauthenticated Ready-shaped Registry provenance remains a confirmed release blocker. B1 remains **BLOCKED / P0 Registry identity**; no production or Preprod deployment is authorized.
