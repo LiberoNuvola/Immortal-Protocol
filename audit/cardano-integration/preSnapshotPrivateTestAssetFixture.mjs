@@ -127,6 +127,23 @@ export function parseFixtureTransactionId(value) {
   return matches[0].toLowerCase()
 }
 
+function fixtureAssetQuantityFromValue(value, assetUnit) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const separator = assetUnit.indexOf('.')
+  const policyId = assetUnit.slice(0, separator)
+  const assetName = assetUnit.slice(separator + 1)
+
+  // cardano-cli --cardano-mode emits multi-assets as
+  // value[policyId][assetName], while older adapters/tests may use value[policyId.assetName].
+  const quantity = value[assetUnit] ?? value[policyId]?.[assetName]
+  if (quantity === undefined) return null
+  if (!(typeof quantity === 'string' && /^(0|[1-9][0-9]*)$/.test(quantity)) &&
+      !(typeof quantity === 'number' && Number.isSafeInteger(quantity) && quantity >= 0)) {
+    fail('M1_FIXTURE_ASSET_QUANTITY_INVALID')
+  }
+  return BigInt(quantity)
+}
+
 export function sumFixtureAssetQuantity(utxoDocument, assetUnit) {
   if (!utxoDocument || typeof utxoDocument !== 'object' || Array.isArray(utxoDocument)) {
     fail('M1_FIXTURE_UTXO_DOCUMENT_INVALID')
@@ -136,13 +153,9 @@ export function sumFixtureAssetQuantity(utxoDocument, assetUnit) {
   }
   let total = 0n
   for (const output of Object.values(utxoDocument)) {
-    const quantity = output?.value?.[assetUnit]
-    if (quantity === undefined) continue
-    if (!(typeof quantity === 'string' && /^(0|[1-9][0-9]*)$/.test(quantity)) &&
-        !(typeof quantity === 'number' && Number.isSafeInteger(quantity) && quantity >= 0)) {
-      fail('M1_FIXTURE_ASSET_QUANTITY_INVALID')
-    }
-    total += BigInt(quantity)
+    const quantity = fixtureAssetQuantityFromValue(output?.value, assetUnit)
+    if (quantity === null) continue
+    total += quantity
   }
   return total.toString()
 }
@@ -453,14 +466,22 @@ async function verify(config) {
   }
 
   const walletAssetOutputs = Object.entries(utxos)
-    .filter(([, output]) => output?.value?.[manifest.assetUnit] !== undefined)
     .map(([reference, output]) => ({
       reference,
-      quantity: String(output.value[manifest.assetUnit])
+      quantity: fixtureAssetQuantityFromValue(output?.value, manifest.assetUnit)
+    }))
+    .filter(output => output.quantity !== null)
+    .map(output => ({
+      reference: output.reference,
+      quantity: output.quantity.toString()
     }))
   const walletAssetKeys = [...new Set(Object.values(utxos)
-    .flatMap(output => Object.keys(output?.value ?? {}))
-    .filter(key => key !== 'lovelace'))].sort()
+    .flatMap(output => Object.entries(output?.value ?? {})
+      .flatMap(([policyOrUnit, value]) => policyOrUnit === 'lovelace'
+        ? []
+        : value && typeof value === 'object' && !Array.isArray(value)
+          ? Object.keys(value).map(name => policyOrUnit + '.' + name)
+          : [policyOrUnit])))].sort()
 
   const submittedTxId = typeof submitted?.txId === 'string' &&
     /^[0-9a-f]{64}$/.test(submitted.txId)
@@ -470,7 +491,7 @@ async function verify(config) {
     ? Object.freeze({
         transactionId: submittedTxId,
         mempool: runDiagnosticCli(config, [
-          'query', 'tx-mempool', 'exists', submittedTxId, '--cardano-mode'
+          'query', 'tx-mempool', 'tx-exists', submittedTxId, '--cardano-mode'
         ], 'diagnostic-query-transaction-mempool'),
         fundingInput: runDiagnosticCli(config, [
           'latest', 'query', 'utxo', '--tx-in', manifest.fundingInput, '--cardano-mode'
