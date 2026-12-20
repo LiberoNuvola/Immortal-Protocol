@@ -120,7 +120,7 @@ export function parseFixtureTransactionId(value) {
   if (matches.length !== 1) {
     fail(
       'M1_FIXTURE_TXID_INVALID',
-      'Expected exactly one 64-character hexadecimal transaction id in CLI output; found ' +
+      'M1_FIXTURE_TXID_INVALID: expected exactly one 64-character hexadecimal transaction id in CLI output; found ' +
         matches.length + '; output=' + JSON.stringify(value)
     )
   }
