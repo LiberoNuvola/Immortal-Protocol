@@ -198,6 +198,11 @@ tar -xzf "$ARCHIVES/$NODE_ARCHIVE" -C "$UNPACK/node"
 unzip -q "$ARCHIVES/$OGMIOS_ARCHIVE" -d "$UNPACK/ogmios"
 unzip -q "$ARCHIVES/$KUPO_ARCHIVE" -d "$UNPACK/kupo"
 
+echo "Ogmios archive file inventory:"
+find "$UNPACK/ogmios" -maxdepth 4 -type f -print -exec file {} \;
+echo "Kupo archive file inventory:"
+find "$UNPACK/kupo" -maxdepth 4 -type f -print -exec file {} \;
+
 NODE_BIN="$(find "$UNPACK/node" -type f -name cardano-node -print -quit)"
 CLI_BIN="$(find "$UNPACK/node" -type f -name cardano-cli -print -quit)"
 TESTNET_BIN="$(find "$UNPACK/node" -type f -name cardano-testnet -print -quit)"
@@ -205,6 +210,11 @@ OGMIOS_BIN="$(find "$UNPACK/ogmios" -type f -name ogmios -print -quit)"
 KUPO_BIN="$(find "$UNPACK/kupo" -type f -name kupo -print -quit)"
 [[ -n "$NODE_BIN" && -n "$CLI_BIN" && -n "$TESTNET_BIN" && -n "$OGMIOS_BIN" && -n "$KUPO_BIN" ]] \
   || die "One or more pinned executables were not found in release archives"
+
+echo "Ogmios candidate preview:"
+head -n 40 "$OGMIOS_BIN" 2>/dev/null || true
+echo "Kupo candidate preview:"
+head -n 40 "$KUPO_BIN" 2>/dev/null || true
 
 cp "$NODE_BIN" "$BIN/cardano-node"
 cp "$CLI_BIN" "$BIN/cardano-cli"
