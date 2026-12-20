@@ -717,3 +717,16 @@ Findings:
 - GOV-30 is a discussion draft, non-normative and no implementation authority; its role separation is vocabulary only.
 
 **Conclusion:** existing mechanics may inform a future design, but no already-qualified composition closes G1/G2. G1 governance-to-ledger and G2 canonical target derivation remain BLOCKED pending normative predicates and authenticated ledger bindings. No authority/key/committee, datum, target mapping or deployment invented.
+
+
+## Governance contract vs Plutus boundary — 2026-12-20
+
+A source-level comparison of `GOVERNANCE_IMPLEMENTATION_CONTRACT_PHASE2.md`, GOV-27/28/21/22/23, the Haskell governance/replay modules and the Plutus tree/tests finds that the frozen governance semantics are implemented as an off-chain Haskell state machine/replay slice, not as an evidenced Cardano governance validator/carrier.
+
+GOV-27's EvidenceRef gate is structural (nonempty reference), explicitly not evidence authenticity/existence or actor identity authentication. Haskell replay commitments and event actor-class authorization do not by themselves authenticate the actor or ledger snapshot. `plutus/test/GovernanceTest.hs` exercises Haskell `Governance`; it is not an on-chain validator test.
+
+No governance-specific Plutus validator or adopted PRE-RICH config carrier was found in the current Plutus source/export tree. Thus Factory has no evidenced on-chain checks for source snapshot completeness, PRE credential mapping, vote actor authentication, finalized/adopted/conformant/canonicalized proposal state, exact adopted config digest/version, or consumption of the canonical config carrier.
+
+**Minimum normative gap:** an explicit relation between canonical governance replay/evidence, a precise adopted application-config digest/version, and a ledger carrier that Factory consumes; with a defined cryptographic checking boundary and fail-closed behavior for absent/stale/conflicting/revoked authority. This is gap identification only, not a proposed key, committee, credential system, datum schema, validator or interface.
+
+G1 remains BLOCKED; G2 separately remains BLOCKED for round-to-checkpoint/target derivation and Materios source/finality authentication. No source, ABI, economic constants, V3, Reveal, 500× or deployment changed.
