@@ -730,3 +730,12 @@ No governance-specific Plutus validator or adopted PRE-RICH config carrier was f
 **Minimum normative gap:** an explicit relation between canonical governance replay/evidence, a precise adopted application-config digest/version, and a ledger carrier that Factory consumes; with a defined cryptographic checking boundary and fail-closed behavior for absent/stale/conflicting/revoked authority. This is gap identification only, not a proposed key, committee, credential system, datum schema, validator or interface.
 
 G1 remains BLOCKED; G2 separately remains BLOCKED for round-to-checkpoint/target derivation and Materios source/finality authentication. No source, ABI, economic constants, V3, Reveal, 500× or deployment changed.
+
+
+## PRE snapshot boundary and voter credential gap — 2026-12-20
+
+Focused review of the Phase 2 governance contract and Haskell snapshot/authorization source confirms that frozen voting arithmetic is not a source-authentic snapshot mechanism. The Haskell `Snapshot` is a timestamp plus caller-supplied EntityId/weight pairs; validation checks positivity and uniqueness only. It carries no exact Cardano slot/block boundary, PRE policy/asset identity, completeness/conservation proof, or EntityId-to-credential mapping. Votes/delegations use EntityIds; actor-class authorization does not verify Cardano credentials/signatures. Evidence refs are structurally nonempty only.
+
+**G1 BLOCKED:** the normative gap is the specification of an exact voting-start ledger boundary, complete/authentic PRE distribution proof, canonical entity/credential mapping, voter/delegate credential witness validation, and a stated cryptographic-vs-observation boundary with fail-closed handling. No snapshot technology, key/committee, custody/transfer regime, datum or validator has been selected. PRE reward/staking rules remain separate from governance.
+
+This narrows G1 without changing frozen linear PRE vote semantics. G2 remains separately blocked on canonical round/checkpoint target derivation and Materios source/finality authentication. Documentation-only; no source, ABI, economics, V3, Reveal, 500×, deployment or `main` changes.
