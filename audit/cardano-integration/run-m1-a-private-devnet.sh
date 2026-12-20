@@ -195,6 +195,7 @@ cp "$OGMIOS_BIN" "$BIN/ogmios"
 cp "$KUPO_BIN" "$BIN/kupo"
 chmod 0755 "$BIN/"*
 export PATH="$BIN:$PATH"
+export CARDANO_CLI="$BIN/cardano-cli"
 
 {
   echo "Node runtime: $(node --version)"
@@ -207,6 +208,8 @@ export PATH="$BIN:$PATH"
 } | tee "$EVIDENCE/versions.txt"
 
 grep -q "11.0.1" "$EVIDENCE/versions.txt" || die "Cardano 11.0.1 pin mismatch"
+grep -q "cardano-cli 11.0.0.0" "$EVIDENCE/versions.txt" || die "Bundled cardano-cli version differs from the pinned 11.0.1 release bundle"
+grep -q "cardano-node 11.0.0" "$EVIDENCE/versions.txt" || die "Bundled cardano-testnet version differs from the pinned 11.0.1 release bundle"
 grep -q "7.0.0" "$EVIDENCE/versions.txt" || die "Ogmios 7.0.0 pin mismatch"
 grep -q "2.12.0" "$EVIDENCE/versions.txt" || die "Kupo 2.12.0 pin mismatch"
 
