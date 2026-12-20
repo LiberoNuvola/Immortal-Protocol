@@ -467,3 +467,74 @@ test pool_context_value_guard_rejects_physical_value_delta() {
   )
   !pool_continuing_value_matches_input(tx, own_ref, context_test_pool_hash)
 }
+
+
+/// Resolves the Pool validator hash from the actual consumed own input and
+/// decodes its unique continuing output datum. The action dispatcher uses this
+/// to derive the Pool identity from the spending context, never from a caller
+/// parameter. Global guards still independently validate the pre-state datum,
+/// authority NFT, Pool cardinality, and pre/post solvency.
+pub fn resolve_pool_spend_output(
+  tx: transaction.Transaction,
+  own_ref: transaction.OutputReference,
+) -> Option<(ScriptHash, B1PrizePoolDatum)> {
+  when transaction.find_input(tx.inputs, own_ref) is {
+    Some(own_input) ->
+      when own_input.output.address.payment_credential is {
+        Script(pool_hash) ->
+          when only_script_output(tx.outputs, pool_hash) is {
+            Some(output) ->
+              when decode_pool_datum(tx, output) is {
+                Some(after) -> Some((pool_hash, after))
+                None -> None
+              }
+            None -> None
+          }
+        _ -> None
+      }
+    None -> None
+  }
+}
+
+test pool_context_resolver_derives_hash_and_continuing_datum() {
+  let datum = context_test_datum()
+  let value = context_test_value()
+  let own_ref = context_test_ref(0)
+  let tx = context_test_tx(
+    [context_test_input(own_ref, context_test_pool_hash, value, transaction.InlineDatum(datum))],
+    [context_test_output(context_test_pool_hash, value, transaction.InlineDatum(datum))],
+  )
+  when resolve_pool_spend_output(tx, own_ref) is {
+    Some((pool_hash, after)) ->
+      pool_hash == context_test_pool_hash && after == datum
+    None -> False
+  }
+}
+
+test pool_context_resolver_rejects_missing_continuing_output() {
+  let datum = context_test_datum()
+  let value = context_test_value()
+  let own_ref = context_test_ref(0)
+  let tx = context_test_tx(
+    [context_test_input(own_ref, context_test_pool_hash, value, transaction.InlineDatum(datum))],
+    [],
+  )
+  resolve_pool_spend_output(tx, own_ref) == None
+}
+
+test pool_context_resolver_rejects_non_script_own_input() {
+  let datum = context_test_datum()
+  let value = context_test_value()
+  let own_ref = context_test_ref(0)
+  let key_output = transaction.Output {
+    address: cardano/address.from_verification_key(#"0102"),
+    value,
+    datum: transaction.InlineDatum(datum),
+    reference_script: None,
+  }
+  let tx = context_test_tx(
+    [transaction.Input { output_reference: own_ref, output: key_output }],
+    [],
+  )
+  resolve_pool_spend_output(tx, own_ref) == None
+}
