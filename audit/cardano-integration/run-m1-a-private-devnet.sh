@@ -392,7 +392,36 @@ for _ in $(seq 1 600); do
   check_process "$TESTNET_PID" "cardano-testnet" "$EVIDENCE/cardano-testnet.log"
   sleep 1
 done
-[[ "$POINT_FOUND" == "1" ]] || die "The two Cardano nodes did not expose a common exact point"
+if [[ "$POINT_FOUND" != "1" ]]; then
+  echo "POINT_CONVERGENCE_TIMEOUT: preserving last observed tips and node diagnostics."
+  for NODE_ID in 1 2; do
+    SOCKET="$NET/socket/node$NODE_ID/sock"
+    "$BIN/cardano-cli" query tip --testnet-magic "$MAGIC" --socket-path "$SOCKET" \
+      > "$EVIDENCE/convergence-timeout-node$NODE_ID-tip.json" 2>&1 || true
+    if [[ -d "$NET/logs/node$NODE_ID" ]]; then
+      for NODE_LOG in "$NET"/logs/node$NODE_ID/*; do
+        [[ -f "$NODE_LOG" ]] || continue
+        cp "$NODE_LOG" "$EVIDENCE/convergence-timeout-node$NODE_ID-$(basename "$NODE_LOG")" 2>/dev/null || true
+        echo "--- convergence timeout: node$NODE_ID $(basename "$NODE_LOG") (tail 160) ---"
+        tail -n 160 "$NODE_LOG" || true
+      done
+    fi
+  done
+  if [[ -f "$STATE/tip-a.json" ]]; then cp "$STATE/tip-a.json" "$EVIDENCE/convergence-timeout-last-tip-a.json"; fi
+  if [[ -f "$STATE/tip-b.json" ]]; then cp "$STATE/tip-b.json" "$EVIDENCE/convergence-timeout-last-tip-b.json"; fi
+  for SERVICE_LOG in "$EVIDENCE/ogmios-a.log" "$EVIDENCE/ogmios-b.log" "$EVIDENCE/cardano-testnet.log"; do
+    [[ -f "$SERVICE_LOG" ]] || continue
+    echo "--- convergence timeout: $(basename "$SERVICE_LOG") (tail 160) ---"
+    tail -n 160 "$SERVICE_LOG" || true
+  done
+  if [[ -s "$EVIDENCE/convergence-timeout-node1-tip.json" && -s "$EVIDENCE/convergence-timeout-node2-tip.json" ]]; then
+    jq -n --slurpfile a "$EVIDENCE/convergence-timeout-node1-tip.json" --slurpfile b "$EVIDENCE/convergence-timeout-node2-tip.json" \
+      '{nodeA:($a[0] // null),nodeB:($b[0] // null),slotEqual:(($a[0].slot // null)==($b[0].slot // null)),blockEqual:(($a[0].block // null)==($b[0].block // null)),hashEqual:(($a[0].hash // null)==($b[0].hash // null))}' \
+      > "$EVIDENCE/convergence-timeout-comparison.json" 2>/dev/null || true
+    cat "$EVIDENCE/convergence-timeout-comparison.json" 2>/dev/null || true
+  fi
+  die "The two Cardano nodes did not expose a common exact point; timeout evidence captured"
+fi
 POINT="$SLOT.$HASH"
 cp "$STATE/tip-a.json" "$EVIDENCE/tip-a.json"
 cp "$STATE/tip-b.json" "$EVIDENCE/tip-b.json"
