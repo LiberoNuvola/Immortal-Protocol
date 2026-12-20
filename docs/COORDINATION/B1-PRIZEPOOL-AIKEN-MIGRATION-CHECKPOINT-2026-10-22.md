@@ -535,4 +535,42 @@ The exact workflow path sets both `IMMORTAL_REVEAL_AIKEN_V3=1` and `IMMORTAL_B1_
 
 The fixture correction on this commit makes the ticket commitment use the same `TICKET_NAME_HEX` value serialized in the Prize datum. This aligns the fixture with the Aiken Reveal validator's recomputation from `input.ticket_name`; it changes no validator rule or production parameter.
 
-**Qualification scope:** this records a successful paired TicketRevealed step on the local Yaci fixture only. It does not establish production Oracle/USDM/EEV, Haskell/Aiken full differential equivalence, all five B1 actions, target-network V3 compatibility, or Preprod deployment/rebinding. The full job is still running; transaction hash, serialized transaction bytes, and per-redeemer ExUnits are intentionally not recorded here until the completed job log/evidence packet is available. The Haskell V2 B1 validator, existing V3 carrier, Reveal semantics, 500× multiplier, economic constants, and production bindings remain unchanged.
+### Completed ledger evidence
+
+The run completed successfully. Step 35 is not merely a build or preflight result: the paired Aiken V3 Prize + Aiken V3 B1 Pool transaction was submitted and accepted by local Yaci.
+
+- Accepted transaction: `a7f177f3b107739adac0f121d930e5f73161c21d12112de5923bd2e2c026b981`.
+- Consumed the fixture Prize and Pool inputs from bootstrap transaction `57f2c37e7d8e7e42add070172cb14ec5c3979b6fc15ede6deb660b1e816049d8`; produced the continuing Prize and Pool outputs.
+- Recorded payout: **200** synthetic USDM subunits. The replay of the accepted transition was rejected.
+- Serialized signed transaction: **1,251 bytes**, below the active 16,384-byte limit.
+- Yaci-measured spending ExUnits: redeemer index 0 **2,286,712 memory / 495,604,237 steps**; redeemer index 1 **1,415,813 memory / 597,484,922 steps**.
+- A wrong-secret negative twin was also submitted and rejected by the ledger; the positive and negative Aiken Reveal ledger gates both completed successfully.
+- The fixture correction binds the commitment to the same `TICKET_NAME_HEX` serialized in the Prize datum. No validator semantics were changed.
+
+The completed run uploaded evidence artifact [17367304641](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50627029828/artifacts/17367304641), SHA-256 `a090f3d33db314f42376fc3de343f8e396c482a39e8ab12b1b6ea130c43b8a63`. The sanitized packet contains 73 files and records 82 redactions.
+
+### Other B1 actions qualified by the same run
+
+- **TicketIssued:** step 39 succeeded with paired Aiken V3 Prize + B1 Pool scripts. The eight positive submissions were accepted; the ninth boundary transaction was rejected at ledger submission, preserving the previous Pool UTxO. See the preceding TicketIssued proof and the run's Aiken V3 evidence.
+- **EXPIRE Pending:** accepted transaction `6f799c1b6d8d745c8601c13de4da5248cb6fdd529e4f97d8dd98a6535815201c`; signed CBOR **812 bytes**; replay rejected.
+- **EXPIRE Revealed Loss:** accepted transaction `e50f4b686dec731d34a3796969b19920b78459dfc9bb0bccd9b9aeec60e5bde3`; signed CBOR **812 bytes**; replay rejected.
+- **EXPIRE Revealed Win:** accepted transaction `94951787fc0b14ac8d5e168f80bdd1d2ee5fdc1ea7a613f4a3db9a6acd6e5591`; signed CBOR **812 bytes**; crystallized payout **100** synthetic USDM subunits; replay rejected.
+
+For each EXPIRE trace, the log explicitly selected `aiken-v3` for both Prize and B1 Pool, used the matching Prize/Pool reference script hashes, measured both spending redeemers through Yaci, and submitted the signed transaction. These are synthetic local-devnet proofs, not production Oracle/USDM/EEV or Preprod qualification.
+
+### Remaining action qualification — important backend distinction
+
+| B1 action | Result from run #2951 | What is still required |
+|---|---|---|
+| FundTreasury | Haskell V2 B1 Pool ledger trace succeeded; tx `71d886350b7801de66cfff7d2253be3ea4e11c8fd6a7d9b55ad842bc873d9a36` | Repeat with Aiken V3 Prize + Aiken V3 B1 Pool entrypoint and Oracle-valued continuing Pool check |
+| TicketClaimed | Hybrid Aiken V3 Prize + Haskell V2 B1 Pool Claim trace succeeded at step 47 | Repeat with Aiken V3 B1 Pool script selected, positive and adversarial ledger twins, and continuing Pool/Prize UTxO verification |
+
+The current Aiken FundTreasury and Claim modules are transaction-context compositions in the isolated harness; their unit/context tests are not native-ledger qualification. The existing run's FundTreasury trace imports the canonical `buildScriptsFromLucid` path and does not select the Aiken B1 script. The Claim workflow comment explicitly identifies its path as hybrid: Aiken V3 Prize + Haskell V2 B1 Pool. Neither step can be counted as an Aiken B1 action PASS.
+
+### Haskell V2 comparison blocker and independent SyncBeacon finding
+
+The three optional Haskell V2 EXPIRE reference traces (steps 44–46) did not reach ledger submission. Their Haskell Prize reference-script publication transaction failed during Lucid construction: **16,540 bytes** against the unchanged **16,384-byte** limit; the parameterized script was reported as **16,443 bytes**. This is a pre-submission size/resource block, not a validator rejection and not evidence of a semantic mismatch. Keep these differential cases **BLOCKED**, not FAIL-semantic, until a size-feasible reference-script construction is available.
+
+Separately, the run's SyncBeacon adversarial characterization completed 14 cases and reported two release-blocking properties: an unauthenticated BeaconReady-shaped Registry reference was accepted, and multiple matching Registry references were accepted. Evidence ID `4e5a1172797d1a424224741d9348029e05abc670dfcb0e4fa255193bea29ff4e`; `deploymentGateClosed=true`. This is a separate SyncBeacon/Registry security blocker, not a B1 Pool action qualification result. It must remain visible and must not be bypassed by the B1 migration work.
+
+The Haskell V2 FundTreasury/Claim and EXPIRE results remain differential references only. The Aiken V3 candidate remains an isolated local-Yaci candidate: no Preprod deployment, production rebinding, or mainnet qualification is implied. The existing V3 carrier, canonical Haskell validators, Reveal semantics, economic constants, and 500× multiplier remain unchanged.
