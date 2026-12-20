@@ -667,3 +667,16 @@ The current Haskell `BeaconRegistry.hs` also lacks two transition guards documen
 The Factory STT remains a non-normative identity/uniqueness candidate, not implemented. Its use cannot bypass the open governance-to-ledger trust root (G1) or the deterministic authenticated complete BeaconTarget rule (G2). Haskell V2 resource feasibility and safe handling of any legacy live tickets also remain open.
 
 **Status:** Aiken V3 cardinality — source, unit/context and local-Yaci PASS; fake-Ready Registry provenance — FAIL / P0; Haskell V2/MintPolicy first-match behavior — unresolved; Factory identity/bootstrap — design only; G1/G2 — BLOCKED. No source validator, datum/redeemer ABI, V3 carrier, Reveal semantics, economic constant, 500× rule, production binding or `main` change is included.
+
+
+## G2 target-origin source triangulation — 2026-12-20
+
+The Issue #49 readiness audit now traces the unresolved target-authentication gap to exact source behavior:
+- `src/mint.ts` accepts caller-provided `networkId`, `roundId`, `mainchainRef`, and `gameVersion`; its default `mainchainRef` is the synthetic UTF-8 string `pre-rich-round-${roundId}`.
+- `src/createRound.ts` accepts a caller-supplied full `BeaconTarget` and creates Pending using ordinary `payToContract`; no authenticated Factory/genesis/governance input is checked there.
+- `src/registryFlow.ts` checks `GameRoundCommitment` off-chain, while its own comments confirm the canonical seven-field Registry datum does not store/authenticate that commitment.
+- `BeaconRegistry.hs` derives the beacon and preserves the supplied target during RegistryPublish. This proves deterministic transition integrity under the designated publisher, not that the target was canonical when Pending was created.
+
+Therefore G2 is specifically **BLOCKED on authenticated target origin/provenance**, not on the encoding/hash primitive. No mainchain schedule, round mapping, selector, time rule, or proof source is selected. B1 publisher authorization remains distinct from target selection; B3/B4 are not silently introduced as fallback.
+
+Full source-level triangulation and exact blob identifiers are recorded in [Issue #49 Factory Readiness audit](https://github.com/LiberoNuvola/Immortal-Protocol/blob/work/immortal-green-closure/docs/COORDINATION/AGENT-B-ISSUE49-TRUSTLESS-FACTORY-READINESS-2026-11-08.md). No source, ABI, V3 carrier, Reveal, economics, 500×, deployment, or `main` changes.
