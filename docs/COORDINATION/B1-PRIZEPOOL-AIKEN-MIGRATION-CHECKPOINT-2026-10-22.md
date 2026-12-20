@@ -584,7 +584,7 @@ The IMMORTAL Cardano Integration Lab [run #2956](https://github.com/LiberoNuvola
 **FundTreasury — paired Aiken V3 Prize + B1 Pool (step 38): PASS.**
 
 - Backend recorded in the evidence: `aiken-v3-prize+aiken-v3-b1-pool`; Plutus V3.
-- Parameterized Prize hash: `3d907a9928c331e31727735df5d4ff0f7b3316655d0f2307437d4870b1c195448`.
+- Parameterized Prize hash: `3d907a9928c331e31727735df5d4ff0f7cfa428028661bbe3ed7f1a0`.
 - Parameterized B1 Pool hash: `eabddcad9dcffe12183a9cd3d0bf6981f92a788a0f0997d64781d819`.
 - Script sizes: Prize **12,584 bytes**; B1 Pool **13,295 bytes**.
 - The Pool reference-script transaction `c277a4ab51b3e669cd78b66b0f651d4e7f7edacbd86879674e226d5ba556c82e` was published and hash-bound; exactly one verified Pool reference input was used by FundTreasury.
