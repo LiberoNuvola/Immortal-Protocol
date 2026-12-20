@@ -7,7 +7,7 @@ use aiken/collection/list
 use aiken/crypto.{ScriptHash, VerificationKeyHash}
 use cardano/assets.{AssetName, PolicyId}
 use aiken/interval
-use cardano/address.{Script, VerificationKey, from_verification_key}
+use cardano/address.{Script, VerificationKey, from_script, from_verification_key}
 use cardano/assets
 use cardano/transaction
 use immortal/reveal_types.{B1PrizePoolDatum, BeaconReady, BeaconTarget, Claimed, PrizeDatum, Revealed}
@@ -273,6 +273,112 @@ fn value_usdm(
     publisher,
     now,
   )
+}
+
+
+/// Subtracts exactly one B1 Pool authority singleton from the Value projection,
+/// matching Economic.poolUsdmValue. If the quantity is greater than one, the
+/// remaining quantity is still economically valued; it is not silently erased.
+fn exclude_pool_singleton_entry(
+  entries: List<(PolicyId, AssetName, Int)>,
+  pool_policy: PolicyId,
+  pool_name: AssetName,
+) -> List<(PolicyId, AssetName, Int)> {
+  when entries is {
+    [] -> []
+    [(policy, name, quantity), ..rest] -> {
+      let remaining = exclude_pool_singleton_entry(rest, pool_policy, pool_name)
+      if policy == pool_policy && name == pool_name {
+        if quantity > 1 {
+          [(policy, name, quantity - 1), ..remaining]
+        } else {
+          remaining
+        }
+      } else {
+        [(policy, name, quantity), ..remaining]
+      }
+    }
+  }
+}
+
+/// Mirrors Economic.poolUsdmValue: remove exactly one Pool authority NFT,
+/// then value every remaining non-zero asset with the authenticated Oracle.
+pub fn pool_usdm_value(
+  value: assets.Value,
+  tx: transaction.Transaction,
+  state_policy: PolicyId,
+  state_name: AssetName,
+  publisher: VerificationKeyHash,
+  pool_policy: PolicyId,
+  pool_name: AssetName,
+  now: Int,
+) -> Option<Int> {
+  value_entries_usdm(
+    exclude_pool_singleton_entry(
+      assets.flatten(value),
+      pool_policy,
+      pool_name,
+    ),
+    tx,
+    state_policy,
+    state_name,
+    publisher,
+    now,
+  )
+}
+
+/// Verifies Haskell B1 TicketClaimed's physical Pool input/output delta.
+/// The effective oracle timestamp is bound to the transaction's finite upper
+/// validity bound; no caller-supplied time can qualify a stale quote.
+pub fn pool_claim_physical_value_delta_is_valid(
+  tx: transaction.Transaction,
+  own_pool_ref: transaction.OutputReference,
+  pool_hash: ScriptHash,
+  pool_policy: PolicyId,
+  pool_name: AssetName,
+  oracle_state_policy: PolicyId,
+  oracle_state_name: AssetName,
+  oracle_publisher: VerificationKeyHash,
+  claimed_amount: Int,
+) -> Bool {
+  when (
+    transaction.find_input(tx.inputs, own_pool_ref),
+    only_script_output(tx.outputs, pool_hash),
+    finite_upper_bound(tx),
+  ) is {
+    (Some(pool_input), Some(pool_output), Some(now)) ->
+      pool_input.output.address.payment_credential == Script(pool_hash)
+        && count_script_inputs(tx.inputs, pool_hash) == 1
+        && count_script_outputs(tx.outputs, pool_hash) == 1
+        && when (
+          pool_usdm_value(
+            pool_input.output.value,
+            tx,
+            oracle_state_policy,
+            oracle_state_name,
+            oracle_publisher,
+            pool_policy,
+            pool_name,
+            now,
+          ),
+          pool_usdm_value(
+            pool_output.value,
+            tx,
+            oracle_state_policy,
+            oracle_state_name,
+            oracle_publisher,
+            pool_policy,
+            pool_name,
+            now,
+          ),
+        ) is {
+          (Some(input_usdm), Some(output_usdm)) ->
+            claimed_amount > 0
+              && input_usdm - output_usdm == claimed_amount
+          _ -> False
+        }
+    _ -> False
+  }
 }
 
 /// PrizeValidator.validateClaim values the aggregate of all outputs to the
@@ -578,4 +684,206 @@ test claim_context_rejects_missing_prize_input() {
 
 test claim_oracle_decoder_returns_none_for_malformed_data() {
   decode_oracle_datum(42) == None
+}
+
+
+const claim_value_test_asset_policy: PolicyId = #"aa"
+const claim_value_test_asset_name: AssetName = #"01"
+const claim_value_test_pool_policy: PolicyId = #"cc"
+const claim_value_test_pool_name: AssetName = #"99"
+const claim_value_test_oracle_state_policy: PolicyId = #"dd"
+const claim_value_test_oracle_state_name: AssetName = #"ee"
+const claim_value_test_oracle_publisher: VerificationKeyHash = #"bb"
+const claim_value_test_pool_hash: ScriptHash = #"ab"
+
+fn claim_value_test_oracle_ref() -> transaction.Input {
+  let ref_output = transaction.Output {
+    address: from_script(#"ac"),
+    value: assets.zero
+      |> assets.add(claim_value_test_oracle_state_policy, claim_value_test_oracle_state_name, 1),
+    datum: transaction.InlineDatum(
+      claim_test_oracle(
+        claim_value_test_asset_policy,
+        claim_value_test_asset_name,
+        2_000_000,
+        10_000,
+        claim_value_test_oracle_publisher,
+      ),
+    ),
+    reference_script: None,
+  }
+  transaction.Input {
+    output_reference: transaction.OutputReference {
+      transaction_id: transaction.placeholder.id,
+      output_index: 7,
+    },
+    output: ref_output,
+  }
+}
+
+fn claim_value_test_tx(
+  inputs: List<transaction.Input>,
+  outputs: List<transaction.Output>,
+  reference_inputs: List<transaction.Input>,
+) -> transaction.Transaction {
+  transaction.Transaction {
+    inputs,
+    reference_inputs,
+    outputs,
+    fee: 0,
+    mint: assets.zero,
+    certificates: [],
+    withdrawals: [],
+    validity_range: interval.before(10_000),
+    extra_signatories: [],
+    redeemers: [],
+    datums: transaction.placeholder.datums,
+    id: transaction.placeholder.id,
+    votes: [],
+    proposal_procedures: [],
+    current_treasury_amount: None,
+    treasury_donation: None,
+  }
+}
+
+fn claim_value_test_pool_datum() -> B1PrizePoolDatum {
+  B1PrizePoolDatum {
+    total_liquidity: 600_000,
+    pending_liabilities: 12_500,
+    unresolved_reserve: 1_000,
+    unresolved_ticket_count: 2,
+    locked_jackpot: 500,
+    jackpot_threshold: 5_000,
+    suspended_classes: 0,
+    prize_hash: #"bb",
+  }
+}
+
+fn claim_value_test_pool_value(asset_quantity: Int) -> assets.Value {
+  assets.zero
+    |> assets.add(claim_value_test_asset_policy, claim_value_test_asset_name, asset_quantity)
+    |> assets.add(claim_value_test_pool_policy, claim_value_test_pool_name, 1)
+}
+
+test pool_usdm_value_excludes_exactly_one_pool_authority_singleton() {
+  let tx = claim_value_test_tx([], [], [claim_value_test_oracle_ref()])
+  pool_usdm_value(
+    claim_value_test_pool_value(100),
+    tx,
+    claim_value_test_oracle_state_policy,
+    claim_value_test_oracle_state_name,
+    claim_value_test_oracle_publisher,
+    claim_value_test_pool_policy,
+    claim_value_test_pool_name,
+    10_000,
+  ) == Some(200)
+}
+
+test pool_usdm_value_does_not_ignore_extra_pool_singleton_quantity() {
+  let value = assets.zero
+    |> assets.add(claim_value_test_asset_policy, claim_value_test_asset_name, 100)
+    |> assets.add(claim_value_test_pool_policy, claim_value_test_pool_name, 2)
+  let tx = claim_value_test_tx([], [], [claim_value_test_oracle_ref()])
+  pool_usdm_value(
+    value,
+    tx,
+    claim_value_test_oracle_state_policy,
+    claim_value_test_oracle_state_name,
+    claim_value_test_oracle_publisher,
+    claim_value_test_pool_policy,
+    claim_value_test_pool_name,
+    10_000,
+  ) == None
+}
+
+test pool_usdm_value_fails_closed_without_matching_oracle_reference() {
+  let tx = claim_value_test_tx([], [], [])
+  pool_usdm_value(
+    claim_value_test_pool_value(100),
+    tx,
+    claim_value_test_oracle_state_policy,
+    claim_value_test_oracle_state_name,
+    claim_value_test_oracle_publisher,
+    claim_value_test_pool_policy,
+    claim_value_test_pool_name,
+    10_000,
+  ) == None
+}
+
+test pool_claim_physical_value_delta_accepts_exact_oracle_valued_delta() {
+  let before = claim_value_test_pool_datum()
+  let input_ref = transaction.OutputReference {
+    transaction_id: transaction.placeholder.id,
+    output_index: 0,
+  }
+  let pool_input = transaction.Input {
+    output_reference: input_ref,
+    output: transaction.Output {
+      address: from_script(claim_value_test_pool_hash),
+      value: claim_value_test_pool_value(100),
+      datum: transaction.InlineDatum(before),
+      reference_script: None,
+    },
+  }
+  let pool_output = transaction.Output {
+    address: from_script(claim_value_test_pool_hash),
+    value: claim_value_test_pool_value(50),
+    datum: transaction.InlineDatum(before),
+    reference_script: None,
+  }
+  let tx = claim_value_test_tx(
+    [pool_input],
+    [pool_output],
+    [claim_value_test_oracle_ref()],
+  )
+  pool_claim_physical_value_delta_is_valid(
+    tx,
+    input_ref,
+    claim_value_test_pool_hash,
+    claim_value_test_pool_policy,
+    claim_value_test_pool_name,
+    claim_value_test_oracle_state_policy,
+    claim_value_test_oracle_state_name,
+    claim_value_test_oracle_publisher,
+    100,
+  )
+}
+
+test pool_claim_physical_value_delta_rejects_wrong_payout() {
+  let before = claim_value_test_pool_datum()
+  let input_ref = transaction.OutputReference {
+    transaction_id: transaction.placeholder.id,
+    output_index: 0,
+  }
+  let pool_input = transaction.Input {
+    output_reference: input_ref,
+    output: transaction.Output {
+      address: from_script(claim_value_test_pool_hash),
+      value: claim_value_test_pool_value(100),
+      datum: transaction.InlineDatum(before),
+      reference_script: None,
+    },
+  }
+  let pool_output = transaction.Output {
+    address: from_script(claim_value_test_pool_hash),
+    value: claim_value_test_pool_value(50),
+    datum: transaction.InlineDatum(before),
+    reference_script: None,
+  }
+  let tx = claim_value_test_tx(
+    [pool_input],
+    [pool_output],
+    [claim_value_test_oracle_ref()],
+  )
+  !pool_claim_physical_value_delta_is_valid(
+    tx,
+    input_ref,
+    claim_value_test_pool_hash,
+    claim_value_test_pool_policy,
+    claim_value_test_pool_name,
+    claim_value_test_oracle_state_policy,
+    claim_value_test_oracle_state_name,
+    claim_value_test_oracle_publisher,
+    99,
+  )
 }
