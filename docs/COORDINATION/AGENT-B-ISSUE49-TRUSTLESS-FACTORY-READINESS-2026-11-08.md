@@ -350,3 +350,46 @@ The existing `BeaconRegistry.hs` CEK characterization also documents two indepen
 - **Haskell V2 resource feasibility and legacy live-ticket migration:** still BLOCKED / must be separately evidenced.
 
 No Factory STT, Registry identity NFT, new authority, new datum/redeemer field, script parameter, validator behavior, deployment, or governance rule is selected or implemented by this addendum. Existing V3 carrier, Reveal semantics, economics, 500×, and `main` are unchanged.
+
+
+## 2026-12-20 design correction — Factory STT purpose/language constraint
+
+A focused ledger-language review exposes a required constraint missing from the original candidate topology in §5.
+
+The proposed acyclic arrangement relies on the Factory identity script having the **same script hash** as both:
+- the Factory script address payment credential; and
+- the Factory STT / per-round token currency symbol.
+
+That is a valid architectural shape only when the language-level script interface supports the same compiled script across Spending and Minting purposes.
+
+The Plutus ledger-language contract distinguishes the argument arities:
+
+- Plutus V2 Spending receives `datum, redeemer, ScriptContext` (three arguments).
+- Plutus V2 Minting receives `redeemer, ScriptContext` (two arguments).
+- The official Plinth guide explicitly says the same V1/V2 script cannot be used for Spending and a different purpose because the spending script has one additional argument.
+- Plutus V3 scripts receive a single `ScriptContext` argument for every purpose; the official guide explicitly identifies this as allowing one script to be used for Spending and other purposes.
+- Aiken validator blocks can define both `mint` and `spend` handlers in one validator; the generated script has one hash shared by those handlers.
+
+References:
+- Plinth, “Plutus Ledger Language Version”: https://plutus.cardano.intersectmbo.org/docs/working-with-scripts/ledger-language-version
+- Aiken, “Validators”: https://aiken-lang.org/language-tour/validators
+
+### Required correction to the candidate
+
+1. The same-hash Factory STT + Factory spending-validator topology must be a **Plutus V3 multi-purpose script**, for example a separately built Aiken V3 Factory with explicit `mint` and `spend` handlers. Do not implement that topology as one Haskell Plutus V2 script.
+2. The existing `poc/aiken-reveal-parity/aiken.toml` does declare `plutus = "v3"`, but its project description explicitly says it is an isolated Reveal parity harness and **not a deployable validator**. It is not an existing Factory implementation and must not be repurposed silently.
+3. The proposed Factory V3 would be a **new independent contract**. This does not authorize changing the current V3 carrier, Aiken Prize/Pool candidate, Reveal logic, or canonical Haskell V2 validators.
+4. Haskell V2 consumers may remain separate consumers that validate the exact Factory currency symbol/token name in reference inputs, but their compiled-size and CEK costs must be reproduced. The existing 16,443-byte Haskell Prize validator measurement makes this a mandatory feasibility gate, not a presumed small patch.
+5. The isolated prototype must prove, from exact compiler artifacts, that the minting and spending handlers have one identical Plutus V3 script hash; that the bootstrap mint is seed-bound and emits exactly one Factory state token at the matching script address; and that every OpenRound mint advances the authenticated Factory state and creates one matching per-round identity token plus exactly one Pending Registry output.
+6. Both handlers must reject every other purpose/action by default. The test suite must distinguish handler/property outcomes from mere harness completion.
+
+### Consequence for G3
+
+G3 remains **DESIGN CANDIDATE / NOT IMPLEMENTED**, with this added language gate:
+
+- **G3a — Hash/purpose topology:** Plutus V3 multi-purpose Factory only; exact same hash for spend credential and mint policy must be demonstrated by build output.
+- **G3b — Bootstrap and progression:** seed uniqueness, fixed initial configuration commitment, one Factory state token, one deterministic next-round identity, no burn/reissue, and permissionless competing-submitter race.
+- **G3c — Consumer binding:** exact Factory policy ID + domain-separated round token name, quantity one, exact Registry address, exactly one reference, and matching datum/target in every consumer.
+- **G3d — Resource/parity:** Haskell V2 consumer bytes/CEK, Aiken V3 consumer behavior, transaction envelope and cross-implementation acceptance/rejection matrix.
+
+No code, project configuration, ABI, script, policy ID, governance model, target rule or deployment binding is changed by this correction. G1 governance-to-ledger state and G2 deterministic authenticated BeaconTarget derivation remain BLOCKED; therefore this clarification does not promote Issue #49 to implementation-ready.
