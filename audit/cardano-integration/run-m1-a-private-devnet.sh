@@ -22,6 +22,22 @@ KUPO_A_PID=""
 KUPO_B_PID=""
 
 mkdir -p "$ARCHIVES" "$UNPACK/node" "$UNPACK/ogmios" "$UNPACK/kupo" "$BIN" "$EVIDENCE"
+SERVICE_LAUNCHER="$STATE/run-service.sh"
+cat > "$SERVICE_LAUNCHER" <<'SERVICE_LAUNCHER_EOF'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+executable="$1"
+shift
+detected="$(file -b "$executable")"
+echo "Launching $(basename "$executable"): $detected"
+if [[ "$detected" == *"script"* || "$detected" == *"text executable"* ]]; then
+  exec /bin/bash "$executable" "$@"
+else
+  exec "$executable" "$@"
+fi
+SERVICE_LAUNCHER_EOF
+chmod 0755 "$SERVICE_LAUNCHER"
+
 exec > >(tee "$EVIDENCE/driver.log") 2>&1
 
 die() {
@@ -72,18 +88,6 @@ download() {
     --output "$destination" "$url"
 }
 
-run_service() {
-  local executable="$1"
-  shift
-  local detected
-  detected="$(file -b "$executable")"
-  echo "Launching $(basename "$executable"): $detected"
-  if [[ "$detected" == *"script"* || "$detected" == *"text executable"* ]]; then
-    /bin/bash "$executable" "$@"
-  else
-    "$executable" "$@"
-  fi
-}
 
 wait_for_tcp() {
   local port="$1"
@@ -249,13 +253,13 @@ cp "$STATE/initial-tip-a.json" "$EVIDENCE/initial-tip-a.json"
 cp "$STATE/initial-tip-b.json" "$EVIDENCE/initial-tip-b.json"
 
 echo "Starting one Ogmios process per Cardano node socket..."
-setsid run_service "$BIN/ogmios" \
+setsid "$SERVICE_LAUNCHER" "$BIN/ogmios" \
   --node-socket "$NET/socket/node1/sock" \
   --node-config "$NET/configuration.yaml" \
   --host 127.0.0.1 --port 1337 \
   > "$EVIDENCE/ogmios-a.log" 2>&1 &
 OGMIOS_A_PID="$!"
-setsid run_service "$BIN/ogmios" \
+setsid "$SERVICE_LAUNCHER" "$BIN/ogmios" \
   --node-socket "$NET/socket/node2/sock" \
   --node-config "$NET/configuration.yaml" \
   --host 127.0.0.1 --port 1338 \
@@ -341,7 +345,7 @@ echo "Fixed common chain point: slot=$SLOT block=$BLOCK hash=$HASH"
 
 echo "Starting two Kupo instances with separate databases and no UTxO pruning..."
 mkdir -p "$STATE/kupo-node-a" "$STATE/kupo-node-b"
-setsid run_service "$BIN/kupo" \
+setsid "$SERVICE_LAUNCHER" "$BIN/kupo" \
   --node-socket "$NET/socket/node1/sock" \
   --node-config "$NET/configuration.yaml" \
   --workdir "$STATE/kupo-node-a" \
@@ -350,7 +354,7 @@ setsid run_service "$BIN/kupo" \
   --match "$POLICY_ID.$ASSET_NAME_HEX" \
   > "$EVIDENCE/kupo-a.log" 2>&1 &
 KUPO_A_PID="$!"
-setsid run_service "$BIN/kupo" \
+setsid "$SERVICE_LAUNCHER" "$BIN/kupo" \
   --node-socket "$NET/socket/node2/sock" \
   --node-config "$NET/configuration.yaml" \
   --workdir "$STATE/kupo-node-b" \
