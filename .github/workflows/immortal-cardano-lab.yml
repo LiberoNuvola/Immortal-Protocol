@@ -430,8 +430,13 @@ jobs:
       - name: Execute real FundTreasury canonical Oracle valuation trace
         run: node --import tsx/esm audit/cardano-integration/fund-treasury-oracle-valuation-trace.ts
 
-      - name: Execute real TicketIssued 500x solvency boundary trace
+      - name: Execute real TicketIssued 500x solvency boundary trace (Haskell V2 reference)
         run: node --import tsx/esm audit/cardano-integration/ticket-issued-solvency-boundary-trace.ts
+
+      - name: Execute paired Aiken V3 Prize + B1 Pool TicketIssued boundary on local Yaci
+        id: aiken_ticket_issued_ledger
+        if: always() && steps.aiken-reveal-build.outcome == 'success'
+        run: node --import tsx/esm audit/cardano-integration/aiken-ticket-issued-ledger-trace.ts
 
       - name: Execute Aiken V3 Prize + B1 Pool Pending EXPIRE on local Yaci
         id: aiken_expire_pending
