@@ -1197,7 +1197,7 @@ const evidence = {
     postStateFingerprint,
     transactionRef: txHash,
   }),
-  fixtureId: `C3-YACI-EXPIRE-${EXPIRE_BACKEND.toUpperCase()}-${EXPIRE_CASE.toUpperCase()}`,
+  fixtureId: `C3-YACI-EXPIRE-${EXPIRE_BACKEND.toUpperCase()}-POOL-${EXPIRE_POOL_BACKEND.toUpperCase()}-${EXPIRE_CASE.toUpperCase()}`,
   actionClass: 'EXPIRE',
   protocolVersion: 'IMMORTAL-V3',
   profileVersion: 'PRE-RICH',
