@@ -167,8 +167,10 @@ async function assertPrivateRuntime(config) {
     await stat(file).catch(error => fail('M1_FIXTURE_GENERATED_WALLET_FILE_MISSING:' + file, error.message))
   }
   const version = cli(config, ['version'], 'version')
-  if (!/11\.0\.1/.test(version)) {
-    fail('M1_FIXTURE_CARDANO_CLI_VERSION_MISMATCH', 'Expected cardano-cli 11.0.1; got: ' + version)
+  // The official cardano-node 11.0.1 Linux bundle reports its bundled CLI as 11.0.0.0.
+  // Pin that observed tool version rather than assuming every bundled component shares the node tag.
+  if (!/cardano-cli 11\.0\.0\.0\b/.test(version)) {
+    fail('M1_FIXTURE_CARDANO_CLI_VERSION_MISMATCH', 'Expected bundled cardano-cli 11.0.0.0 from cardano-node 11.0.1; got: ' + version)
   }
   return version
 }
