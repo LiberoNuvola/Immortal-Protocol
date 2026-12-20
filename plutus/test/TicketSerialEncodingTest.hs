@@ -8,6 +8,8 @@ import Prelude
   , Integer
   , String
   , error
+  , fromInteger
+  , negate
   , not
   , putStrLn
   , (++)
