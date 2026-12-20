@@ -6,6 +6,7 @@
 /// upper validity bound is used as the oracle quote time, as in Haskell.
 ///
 /// This remains a harness composition, not a deployable B1 validator entrypoint.
+use aiken/collection/list
 use aiken/crypto.{ScriptHash, VerificationKeyHash}
 use aiken/interval
 use cardano/address.{from_script}
@@ -39,35 +40,40 @@ pub fn fund_treasury_transition_context_is_valid(
 ) -> Bool {
   when (
     transaction.find_input(tx.inputs, own_pool_ref),
-    transaction.find_output(tx.outputs, pool_hash),
     tx.validity_range.upper_bound.bound_type,
   ) is {
-    (Some(pool_input), Some(pool_output), interval.Finite(now)) ->
-      pool_input.output.address.payment_credential == Script(pool_hash)
-        && pool_global_context_is_valid(
-          tx,
-          own_pool_ref,
-          pool_hash,
-          authority_policy,
-          authority_name,
-          before,
-        )
-        && pool_continuing_datum_matches(tx, pool_hash, after)
-        && pool_fund_treasury_transition_matches(before, after)
-        && when pool_usdm_value(
-          pool_output.value,
-          tx,
-          oracle_state_policy,
-          oracle_state_name,
-          oracle_publisher,
-          authority_policy,
-          authority_name,
-          now,
-        ) is {
-          Some(recomputed_liquidity) ->
-            after.total_liquidity == recomputed_liquidity
-          None -> False
-        }
+    (Some(pool_input), interval.Finite(now)) ->
+      when list.filter(tx.outputs, fn(output) {
+        output.address.payment_credential == Script(pool_hash)
+      }) is {
+        [pool_output] ->
+          pool_input.output.address.payment_credential == Script(pool_hash)
+            && pool_global_context_is_valid(
+              tx,
+              own_pool_ref,
+              pool_hash,
+              authority_policy,
+              authority_name,
+              before,
+            )
+            && pool_continuing_datum_matches(tx, pool_hash, after)
+            && pool_fund_treasury_transition_matches(before, after)
+            && when pool_usdm_value(
+              pool_output.value,
+              tx,
+              oracle_state_policy,
+              oracle_state_name,
+              oracle_publisher,
+              authority_policy,
+              authority_name,
+              now,
+            ) is {
+              Some(recomputed_liquidity) ->
+                after.total_liquidity == recomputed_liquidity
+              None -> False
+            }
+        _ -> False
+      }
     _ -> False
   }
 }
