@@ -25,17 +25,24 @@ fn registry_reference_matches(input: transaction.Input, registry_hash: ScriptHas
   input.output.address.payment_credential == Script(registry_hash)
 }
 
-// Haskell readRegistry returns the first reference input with the configured
-// Registry script credential. Decode only that matching input; do not accept a
-// lookalike address or fall through to a later Registry if its datum is invalid.
+// A SyncBeacon transaction must carry exactly one Registry reference for the
+// configured script hash. Choosing the first match makes the decision depend on
+// reference-input ordering and permits a second conflicting Registry to hide
+// behind a valid first match. This uniqueness guard removes that ambiguity.
+//
+// Important boundary: a reference input does not execute its spending validator.
+// Requiring one matching script credential does NOT authenticate the Registry
+// UTxO's provenance. That separate identity/initialization gap remains a
+// release blocker until an authenticated state token or equivalent governed
+// provenance anchor is introduced.
 fn read_registry(
   tx: transaction.Transaction,
   registry_hash: ScriptHash,
 ) -> Option<BeaconRegistryDatum> {
-  when list.find(tx.reference_inputs, fn(input) {
+  when list.filter(tx.reference_inputs, fn(input) {
     registry_reference_matches(input, registry_hash)
   }) is {
-    Some(input) ->
+    [input] ->
       when datum_data(tx, input.output) is {
         Some(raw) -> {
           expect registry: BeaconRegistryDatum = raw
@@ -43,7 +50,7 @@ fn read_registry(
         }
         None -> None
       }
-    None -> None
+    _ -> None
   }
 }
 
