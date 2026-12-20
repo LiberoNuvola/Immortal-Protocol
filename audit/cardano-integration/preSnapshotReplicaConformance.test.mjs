@@ -12,9 +12,9 @@ const asset = {
   assetNameHex: Buffer.from('PRE').toString('hex')
 }
 const origin = { slot: 0, blockNo: 0, hash: '00'.repeat(32) }
-const pointOne = { slot: 1, blockNo: 1, hash: '11'.repeat(32) }
-const pointOneFork = { slot: 1, blockNo: 1, hash: '22'.repeat(32) }
-const pointTwo = { slot: 2, blockNo: 2, hash: '33'.repeat(32) }
+const pointOne = { slot: 1, blockNo: 0, hash: '11'.repeat(32) }
+const pointOneFork = { slot: 1, blockNo: 0, hash: '22'.repeat(32) }
+const pointTwo = { slot: 2, blockNo: 1, hash: '33'.repeat(32) }
 
 const utxo = (txId, addressHex, quantity) => ({
   txId,

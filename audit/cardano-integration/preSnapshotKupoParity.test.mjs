@@ -13,8 +13,8 @@ const asset = { policyIdHex, assetNameHex }
 const address = 'addr_test1wzh4pxgnxgd6zf4xkzufdevnd0562sswpv5khd954eahlks0v4609'
 const addressHex = '70af509913321ba126a6b0b896e5936be9a5420e0b296bb4b4ae7b7fda'
 const origin = { slot: 0, blockNo: 0, hash: '00'.repeat(32) }
-const pointOne = { slot: 1, blockNo: 1, hash: '11'.repeat(32) }
-const pointTwo = { slot: 2, blockNo: 2, hash: '22'.repeat(32) }
+const pointOne = { slot: 1, blockNo: 0, hash: '11'.repeat(32) }
+const pointTwo = { slot: 2, blockNo: 1, hash: '22'.repeat(32) }
 const transactionId = '33'.repeat(32)
 const networkId = 'cardano-private-testnet-m1'
 

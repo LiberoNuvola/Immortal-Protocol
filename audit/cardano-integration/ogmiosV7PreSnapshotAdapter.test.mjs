@@ -174,7 +174,7 @@ test('rollback point maps slot/id to retained block number and current point ded
     era: 'conway',
     id: '70'.repeat(32),
     ancestor: 'genesis',
-    height: 1,
+    height: 0,
     slot: 1,
     transactions: []
   }, state.currentPoint)
@@ -202,7 +202,7 @@ test('intersection candidates always reserve the origin fallback when genesis an
     era: 'conway',
     id: '71'.repeat(32),
     ancestor: 'genesis',
-    height: 1,
+    height: 0,
     slot: 1,
     transactions: []
   }, state.currentPoint))
@@ -242,7 +242,7 @@ test('chain-sync response decoder handles forward and backward result envelopes'
       era: 'conway',
       id: '80'.repeat(32),
       ancestor: 'genesis',
-      height: 1,
+      height: 0,
       slot: 1,
       transactions: []
     }
@@ -300,13 +300,13 @@ test('ChainSync client serializes requests and waits for index commit before req
             method: 'nextBlock',
             result: {
               direction: 'forward',
-              tip: { id: '90'.repeat(32), slot: 1, height: 1 },
+              tip: { id: '90'.repeat(32), slot: 1, height: 0 },
               block: {
                 type: 'praos',
                 era: 'conway',
                 id: '90'.repeat(32),
                 ancestor: 'genesis',
-                height: 1,
+                height: 0,
                 slot: 1,
                 transactions: []
               }
@@ -386,7 +386,7 @@ test('Ogmios-decoded real-shape blocks apply ordinary mint and collateral-return
     era: 'conway',
     id: '93'.repeat(32),
     ancestor: 'genesis',
-    height: 1,
+    height: 0,
     slot: 1,
     transactions: [
       {

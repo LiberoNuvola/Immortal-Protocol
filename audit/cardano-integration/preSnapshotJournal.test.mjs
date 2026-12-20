@@ -21,8 +21,8 @@ const asset = {
 const addressA = '01aa'
 const addressB = '02bb'
 const origin = PRE_SNAPSHOT_ORIGIN_POINT
-const pointOne = { slot: 1, blockNo: 1, hash: '11'.repeat(32) }
-const pointTwo = { slot: 2, blockNo: 2, hash: '22'.repeat(32) }
+const pointOne = { slot: 1, blockNo: 0, hash: '11'.repeat(32) }
+const pointTwo = { slot: 2, blockNo: 1, hash: '22'.repeat(32) }
 const txIn = { txId: '10'.repeat(32), index: 0 }
 const bootstrap = [{
   ...txIn,
@@ -116,7 +116,7 @@ test('rollback is a journal event and alternate branch survives a restart', asyn
     assert.equal(status.currentPoint.hash, pointOne.hash)
     const branchB = {
       parentPoint: pointOne,
-      point: { slot: 3, blockNo: 2, hash: '33'.repeat(32) },
+      point: { slot: 3, blockNo: 1, hash: '33'.repeat(32) },
       transactions: [{
         id: '40'.repeat(32),
         spends: 'inputs',
