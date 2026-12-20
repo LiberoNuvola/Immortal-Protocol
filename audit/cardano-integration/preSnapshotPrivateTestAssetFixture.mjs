@@ -419,6 +419,21 @@ async function submit(config) {
   return Object.freeze(submitted)
 }
 
+function runDiagnosticCli(config, args, label) {
+  try {
+    return Object.freeze({
+      status: 'OK',
+      stdout: cli(config, args, label)
+    })
+  } catch (error) {
+    return Object.freeze({
+      status: 'ERROR',
+      code: error.code ?? 'M1_FIXTURE_DIAGNOSTIC_CLI_ERROR',
+      message: String(error.message ?? error).slice(0, 2000)
+    })
+  }
+}
+
 async function verify(config) {
   await assertPrivateRuntime(config)
   const manifest = await loadPrepared(config)
@@ -427,13 +442,57 @@ async function verify(config) {
   const found = sumFixtureAssetQuantity(utxos, manifest.assetUnit)
   const expected = BigInt(manifest.tokenAmount)
   const observed = BigInt(found)
+
+  let submitted = null
+  try {
+    submitted = JSON.parse(await readFile(join(config.workDirectory, 'submitted.json'), 'utf8'))
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      submitted = { status: 'MARKER_READ_ERROR', message: String(error.message ?? error) }
+    }
+  }
+
+  const walletAssetOutputs = Object.entries(utxos)
+    .filter(([, output]) => output?.value?.[manifest.assetUnit] !== undefined)
+    .map(([reference, output]) => ({
+      reference,
+      quantity: String(output.value[manifest.assetUnit])
+    }))
+  const walletAssetKeys = [...new Set(Object.values(utxos)
+    .flatMap(output => Object.keys(output?.value ?? {}))
+    .filter(key => key !== 'lovelace'))].sort()
+
+  const submittedTxId = typeof submitted?.txId === 'string' &&
+    /^[0-9a-f]{64}$/.test(submitted.txId)
+    ? submitted.txId
+    : null
+  const diagnostics = submittedTxId
+    ? Object.freeze({
+        transactionId: submittedTxId,
+        mempool: runDiagnosticCli(config, [
+          'query', 'tx-mempool', 'exists', submittedTxId, '--cardano-mode'
+        ], 'diagnostic-query-transaction-mempool'),
+        fundingInput: runDiagnosticCli(config, [
+          'latest', 'query', 'utxo', '--tx-in', manifest.fundingInput, '--cardano-mode'
+        ], 'diagnostic-query-funding-input'),
+        firstTransactionOutput: runDiagnosticCli(config, [
+          'latest', 'query', 'utxo', '--tx-in', submittedTxId + '#0', '--cardano-mode'
+        ], 'diagnostic-query-minted-output')
+      })
+    : Object.freeze({ transactionId: null, reason: 'NO_VALID_SUBMITTED_TXID_MARKER' })
+
   return Object.freeze({
     status: observed >= expected ? 'PASS_NON_ZERO_LOCAL_TEST_ASSET' : 'WAITING_FOR_LOCAL_TEST_ASSET',
     networkMagic: REQUIRED_PRIVATE_MAGIC,
     assetUnit: manifest.assetUnit,
     expectedQuantity: expected.toString(),
     observedQuantity: observed.toString(),
-    address
+    address,
+    walletUtxoCount: Object.keys(utxos).length,
+    walletAssetKeys,
+    walletAssetOutputs,
+    submittedMarkerStatus: submitted?.status ?? null,
+    transactionDiagnostics: diagnostics
   })
 }
 
