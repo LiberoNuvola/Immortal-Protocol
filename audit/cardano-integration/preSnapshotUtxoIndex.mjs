@@ -239,7 +239,14 @@ export function applyPreSnapshotBlock(state, blockValue) {
   if (!samePoint(parentPoint, state.currentPoint)) fail('BLOCK_PARENT_MISMATCH')
   const expectedBlockNo = state.currentPoint.blockNo + 1
   if (point.blockNo !== expectedBlockNo || point.slot <= state.currentPoint.slot) {
-    fail('BLOCK_SEQUENCE_MISMATCH')
+    fail(
+      'BLOCK_SEQUENCE_MISMATCH' +
+      ':expectedBlockNo=' + expectedBlockNo +
+      ':actualBlockNo=' + point.blockNo +
+      ':currentBlockNo=' + state.currentPoint.blockNo +
+      ':currentSlot=' + state.currentPoint.slot +
+      ':actualSlot=' + point.slot
+    )
   }
 
   const transactions = requiredArray(blockValue.transactions, 'block.transactions')

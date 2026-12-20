@@ -233,7 +233,10 @@ test('unknown validity, wrong parent, unknown rollback point and malformed asset
   ])), /UNKNOWN_TRANSACTION_SPENDS/)
   assert.throws(() => applyPreSnapshotBlock(initial, block(point(0, 0, '93'), next, [])), /BLOCK_PARENT_MISMATCH/)
   assert.throws(() => rollbackPreSnapshotIndex(initial, point(9, 9, '94')), /ROLLBACK_POINT_NOT_RETAINED/)
-  assert.throws(() => applyPreSnapshotBlock(initial, block(origin, point(1, 0, '96'), [])), /BLOCK_SEQUENCE_MISMATCH/)
+  assert.throws(
+    () => applyPreSnapshotBlock(initial, block(origin, point(1, 0, '96'), [])),
+    /BLOCK_SEQUENCE_MISMATCH:expectedBlockNo=1:actualBlockNo=0:currentBlockNo=0:currentSlot=0:actualSlot=1/
+  )
   assert.throws(() => bootstrap([{
     txId: '95'.repeat(32),
     index: 0,
