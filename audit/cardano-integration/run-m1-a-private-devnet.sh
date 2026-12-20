@@ -196,6 +196,7 @@ cp "$KUPO_BIN" "$BIN/kupo"
 chmod 0755 "$BIN/"*
 export PATH="$BIN:$PATH"
 export CARDANO_CLI="$BIN/cardano-cli"
+export CARDANO_NODE="$BIN/cardano-node"
 
 {
   echo "Node runtime: $(node --version)"
