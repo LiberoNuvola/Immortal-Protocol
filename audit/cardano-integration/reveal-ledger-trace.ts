@@ -54,7 +54,9 @@ const SEED =
 
 const PRICE_USDM = 100n
 const TOTAL_LIQUIDITY_USDM = 100_000n
-const TICKET_NAME_HEX = '52462d5245414c2d52455645414c'
+const TICKET_NAME_HEX = process.env.IMMORTAL_B1_AIKEN_V3 === '1'
+  ? '52462d5245414c2d52455645414c2d5633' // RF-REAL-REVEAL-V3; isolated from the preceding V2 Pool trace
+  : '52462d5245414c2d52455645414c'
 const ORACLE_STATE_TOKEN_NAME_HEX = '4f5241434c45' // ORACLE
 const MAINCHAIN_REF = new Uint8Array(32)
 const MATERIOS_CONTEXT = new Uint8Array(32)
@@ -410,12 +412,17 @@ const scripts = buildScriptsFromLucid(
 
 /**
  * Explicitly isolated acceptance experiment. When enabled by the lab only,
- * route this fixture through the Aiken Plutus V3 candidate and re-parameterize
- * the existing B1PrizePool Plutus V2 script to bind its prize hash to the
- * candidate's actual script hash. Default behavior remains the canonical
- * Haskell Plutus V2 trace; no production source or V3 carrier is replaced.
+ * route this fixture through the Aiken Prize Plutus V3 candidate. By default
+ * the Pool remains the canonical parameterized Haskell Plutus V2 validator;
+ * IMMORTAL_B1_AIKEN_V3=1 additionally selects the paired Aiken V3 B1 Pool
+ * candidate for the real TicketRevealed transaction. Neither mode changes
+ * production bindings, the existing V3 carrier, or canonical semantics.
  */
 const aikenRevealV3Candidate = process.env.IMMORTAL_REVEAL_AIKEN_V3 === '1'
+const aikenB1PoolV3Candidate = process.env.IMMORTAL_B1_AIKEN_V3 === '1'
+if (aikenB1PoolV3Candidate && !aikenRevealV3Candidate) {
+  throw new Error('Aiken B1 Pool Reveal requires the paired Aiken V3 Prize candidate')
+}
 if (aikenRevealV3Candidate) {
   const blueprint = JSON.parse(readFileSync('poc/aiken-reveal-parity/plutus.json', 'utf8')) as {
     preamble?: { plutusVersion?: string }
@@ -477,6 +484,68 @@ if (aikenRevealV3Candidate) {
     boundPoolScriptBytes: Buffer.from(aikenBoundPoolScript.script, 'hex').length,
     transactionSizeLimitBytes: protocolParameters.maxTxSize,
     warning: 'Experimental local Yaci path only; not production semantic equivalence or deployment qualification.',
+  }, null, 2))
+}
+
+// Optional paired Aiken V3 B1 Pool selection for the real TicketRevealed
+// trace. Keep the existing Haskell V2 Pool path as the default/reference.
+// The script is parameterized against the actual Aiken Prize hash selected
+// above and the same isolated authority/Oracle identities as this fixture.
+if (aikenB1PoolV3Candidate) {
+  const blueprint = JSON.parse(readFileSync('poc/aiken-reveal-parity/plutus.json', 'utf8')) as {
+    preamble?: { plutusVersion?: string }
+    validators?: Array<{ title?: string; compiledCode?: string; hash?: string }>
+  }
+  if (blueprint.preamble?.plutusVersion !== 'v3') {
+    throw new Error('Aiken B1 Pool Reveal requires a Plutus V3 blueprint')
+  }
+  const matches = (blueprint.validators ?? []).filter(
+    (validator) => validator.title?.endsWith('.pre_rich_b1_pool.spend'),
+  )
+  if (matches.length !== 1 || !matches[0].compiledCode || !matches[0].hash) {
+    throw new Error('Expected exactly one compiled Aiken pre_rich_b1_pool spend validator')
+  }
+  const unparameterized = {
+    type: 'PlutusV3',
+    script: matches[0].compiledCode,
+  } as Script
+  if (validatorToScriptHash(unparameterized).toLowerCase() !== matches[0].hash.toLowerCase()) {
+    throw new Error('Aiken B1 Pool Reveal blueprint and Lucid unparameterized hashes do not match')
+  }
+  const aikenB1PoolScript = {
+    type: 'PlutusV3',
+    script: evolutionApplyParamsToScript(
+      matches[0].compiledCode,
+      [
+        scripts.prizeHash,
+        testPolicyId,
+        poolTokenNameHex,
+        fixtureOracleStatePolicyId,
+        ORACLE_STATE_TOKEN_NAME_HEX,
+        keyHash,
+      ],
+    ),
+  } as Script
+  const aikenB1PoolHash = validatorToScriptHash(aikenB1PoolScript).toLowerCase()
+  Object.assign(scripts, {
+    b1PrizePool: aikenB1PoolScript,
+    b1PrizePoolHash: aikenB1PoolHash,
+    b1PrizePoolAddress: validatorToAddress('Preprod', aikenB1PoolScript),
+  })
+  console.log(JSON.stringify({
+    aikenB1PoolRevealDiag: 'paired-v3-selected',
+    validatorTitle: matches[0].title,
+    plutusVersion: 'v3',
+    prizeHashBinding: scripts.prizeHash,
+    authorityPolicyId: testPolicyId,
+    authorityTokenNameHex: poolTokenNameHex,
+    oracleStatePolicyId: fixtureOracleStatePolicyId,
+    oracleStateTokenNameHex: ORACLE_STATE_TOKEN_NAME_HEX,
+    oraclePublisherPkh: keyHash,
+    aikenB1PoolHash,
+    aikenB1PoolScriptBytes: Buffer.from(aikenB1PoolScript.script, 'hex').length,
+    transactionSizeLimitBytes: protocolParameters.maxTxSize,
+    localOnly: true,
   }, null, 2))
 }
 
