@@ -472,3 +472,16 @@ Next safe coding gate: introduce action-specific Prize-context resolvers and pos
 6. Only after the local-ledger and differential gates pass should a separate, explicitly approved Preprod plan be considered. Nothing in these commits authorizes or performs a Preprod/mainnet deployment.
 
 **Status:** an isolated five-action B1 Aiken V3 validator candidate now exists and compiles. It is not yet a production/deployable validator, not yet Yaci/native-ledger qualified, not yet Haskell-differential qualified, and not authorized for Preprod. The canonical Haskell B1PrizePool, existing V3 carrier, Reveal rules, 500× multiplier, economic constants, and production bindings were not changed.
+
+
+## Local Yaci/native-ledger EXPIRE proof for Aiken Prize + Aiken B1 Pool — 2026-12-20
+
+The Cardano Integration Lab [run #2945](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50594930672), exact commit [`461061d`](https://github.com/LiberoNuvola/Immortal-Protocol/commit/461061df399f0f0fe4d121996fba13493f23a8cc), completed successfully. Its actual execution log confirms the selected Prize and B1 Pool backends were both `aiken-v3` for each lifecycle case, with both scripts typed `PlutusV3`:
+
+- **Pending EXPIRE:** submitted/accepted local ledger transaction `f28ed5bf55dda91d6d872294c8f70ee66c4a5c6acf7cf8512a0b98e96d2c7d40`; consumed Pool + Prize inputs, produced continuing Pool UTxO; replay rejected. Script hashes Prize `3d907a9928c331e31727735df5d4ff0f7cfa428028661bbe3ed7f1a0`, B1 Pool `eabddcad9dcffe12183a9cd3d0bf6981f92a788a0f0997d64781d819`.
+- **Revealed Loss EXPIRE:** accepted tx `4fdeed6ea8823315b77f602981a3db53f57aaec86d2d6959d45b11b9a49c5300`; replay rejected. The same Aiken V3 Prize/B1 hashes were used.
+- **Revealed Win EXPIRE:** accepted tx `acfed28071ffe2a5bf62d62ca6214105dc1f15e6371670e048f835bb0f721efb`, fixture crystallized payout 100 USDM units; replay rejected. Same paired V3 hashes.
+
+Each signed transaction serialized to 812 bytes, comfortably below Cardano's 16,384-byte transaction limit. The run also completed the three separate Haskell V2 EXPIRE reference traces successfully.
+
+**Qualification scope:** this is genuine local Yaci/native-ledger execution of the Aiken V3 Prize + Aiken V3 B1 Pool EXPIRE lifecycle branches, including replay rejection. Fixtures are synthetic and local-devnet only. It does not qualify all five B1 actions, exhaustive Haskell/Aiken decision-and-state-effect differential parity, production Oracle/USDM/EEV, target-network V3 compatibility, or Preprod deployment/rebinding. The local Yaci pass is evidence to expand the B1 action matrix, not a production deployment approval.
