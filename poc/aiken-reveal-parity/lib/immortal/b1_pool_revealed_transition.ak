@@ -21,7 +21,7 @@ use immortal/b1_pool_prize_context.{
   ticket_revealed_prize_context_is_valid,
 }
 use immortal/b1_pool_types.{pool_ticket_revealed_transition_matches}
-use immortal.reveal_types.{B1PrizePoolDatum}
+use immortal/reveal_types.{B1PrizePoolDatum}
 
 /// Canonical pre-Reveal effective-pool definition from B1PrizePool.hs:
 /// total liquidity - pending liabilities - unresolved reserve - locked jackpot.
