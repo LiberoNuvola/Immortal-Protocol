@@ -567,3 +567,35 @@ The Constitution's anti-discretion rule means these mechanics cannot be composed
 No existing candidate can be reused as a plug-in to close G1/G2 today. The Genesis one-shot carrier is the closest state-identity pattern, but its own audited global authority binding remains OPEN; the protocol declaration is explicitly non-authoritative; the adapter is evidence/transport; and the round commitment is only integrity binding.
 
 G1/G2 remain BLOCKED. No new key, quorum, datum, governance-to-UTxO bridge, round schedule, target function, source identity pin, validator/ABI, or deployment was invented or implemented.
+
+
+## 2026-12-20 addendum — minimum governance contract vs Plutus/Factory boundary
+
+Compared the normative-facing Phase 2 implementation contract, GOV-27/28/21/22/23 records, live Haskell governance modules/tests, and the Plutus tree/test boundary at the audited branch head.
+
+### Contract and implemented Haskell boundary
+
+- `docs/00-normative/GOVERNANCE_IMPLEMENTATION_CONTRACT_PHASE2.md` freezes linear PRE weight `V(P)=P`, direct non-recursive conserving delegation, quorum `Q/E >= 1/4` with abstentions in Q, ordinary approval `Y/(Y+N)>1/2`, kernel `>=2/3`, voting-start snapshot, 7d community review, 5d vote, 3d challenge/finality, and emergency active duration capped at 72h absent renewal. It requires canonical replay, event validity, and separation of approval/conformance/canonicalization.
+- GOV-27 explicitly defines evidence refs as a structural non-empty gate, not proof that the evidence exists, is authentic, or substantively satisfies the gate; actor identity authentication is also a non-claim.
+- GOV-28 records event schema, authorization actor matrix, ruleset version/commitment, predecessor and replay integration. Its own certification boundary distinguishes current-head compiled evidence from external evidence authenticity and production deployment.
+- GOV-21/22/23 record finite challenge/finality and canonical-event-only replay/reference evidence, but those do not turn the Haskell governance projection into ledger authority.
+- Current Haskell test suites exercise the governance state machine and canonical replay. These are executable off-chain semantic checks; they do not evidence a Plutus validator enforcing the same governance lifecycle on Cardano.
+
+### Plutus boundary observed
+
+Tree inspection at this branch head shows governance-specific Haskell modules and tests under `IMMORTAL/governance` and `plutus/test/GovernanceTest.hs` / `GovernanceCanonicalReplayTest.hs`, but no governance validator module or governance configuration carrier among the Plutus source/export modules. The Plutus test named GovernanceTest imports the Haskell `Governance` module, so its assertions test that state machine, not on-chain enforcement.
+
+The current Factory/Registry path therefore has no evidenced Plutus predicate to:
+1. authenticate snapshot origin/completeness and PRE credential-to-entity mapping;
+2. validate vote actor credentials against that snapshot;
+3. check quorum/approval/finality/challenge and adoption/conformance/canonicalization lifecycle on ledger;
+4. bind the exact adopted PRE-RICH configuration payload/version to a canonical on-chain carrier;
+5. make Factory consume that carrier and derive its round target from it.
+
+### Minimum normative gap (not a proposed implementation)
+
+To progress G1, a normative decision must first state the authoritative relation between (a) canonical governance replay and its evidence, (b) a specific adopted application-config digest/version, and (c) the ledger carrier consumed by Factory. It must also state what evidence is cryptographically checked on-chain versus what is accepted as a typed observation, and define fail-closed behavior for absent, stale, conflicting, or revoked records.
+
+This is an identification of missing predicates, not authorization to select a key/committee, voting credential scheme, datum schema, serialization migration, Plutus validator, or Factory interface. Existing GOV-27 evidence refs and SHA commitment are not adequate by themselves to bridge that gap.
+
+**Disposition:** G1 remains BLOCKED. G2 remains BLOCKED separately: target origin/round-to-checkpoint derivation and Materios source identity/finality policy are not authenticated by the governance contract. No source, ABI, economics, V3, Reveal, 500× or deployment changes made.
