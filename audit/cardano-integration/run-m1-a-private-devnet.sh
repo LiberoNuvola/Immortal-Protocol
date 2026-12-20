@@ -325,7 +325,7 @@ done
       "$BIN/cardano-cli" query tip > "$EVIDENCE/node$NODE_ID-tip-after-submit.json" 2>&1 || true
     if [[ -n "$TX_ID" ]]; then
       CARDANO_NODE_SOCKET_PATH="$SOCKET" CARDANO_NODE_NETWORK_ID="$MAGIC" \
-        "$BIN/cardano-cli" query tx-mempool exists "$TX_ID" --cardano-mode --testnet-magic "$MAGIC" \
+        "$BIN/cardano-cli" query tx-mempool tx-exists "$TX_ID" --cardano-mode --testnet-magic "$MAGIC" \
         > "$EVIDENCE/node$NODE_ID-mempool-tx-status.txt" 2>&1 || true
       CARDANO_NODE_SOCKET_PATH="$SOCKET" CARDANO_NODE_NETWORK_ID="$MAGIC" \
         "$BIN/cardano-cli" query utxo --tx-in "$TX_ID#0" --cardano-mode --testnet-magic "$MAGIC" \
