@@ -16,7 +16,7 @@ import Prelude
 
 import qualified Data.ByteString.Char8 as BSC
 import PlutusLedgerApi.V2 (BuiltinByteString, TokenName (..))
-import PlutusTx (toBuiltin)
+import PlutusTx.Builtins (toBuiltin)
 import MintPolicy
   ( ticketSerialInRange
   , tokenNameFromInteger
