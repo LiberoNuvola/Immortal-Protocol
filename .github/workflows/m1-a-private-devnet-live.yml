@@ -1,3 +1,4 @@
+# Isolated runner-only chain (magic 4242); never targets Preprod or Mainnet.
 name: M1-A Private Devnet Live Plumbing
 
 on:
