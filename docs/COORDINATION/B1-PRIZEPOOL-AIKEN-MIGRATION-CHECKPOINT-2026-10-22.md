@@ -703,3 +703,17 @@ Cross-check of canonical GovernanceEventSchema, replay, SHA-256 commitment, auth
 The current Haskell event actor-class mapping does not authenticate Cardano credentials. Evidence references are structurally nonempty, not authenticated/resolved. Canonical replay/ruleset/canonicalization remain a Haskell state projection, with no Factory-consumable on-chain adopted PRE-RICH configuration carrier identified. Deterministic replay/commitment does not prove source PRE snapshot completeness, credential-to-entity binding, actor authenticity or canonical ledger publication.
 
 **Disposition: G1 BLOCKED** pending normative specification and evidence for the governance-to-ledger authority bridge and adopted config representation. No mapping, datum, key/committee, credential witness or bridge was guessed. Details recorded in Issue #49 Factory Readiness audit [commit](https://github.com/LiberoNuvola/Immortal-Protocol/commit/43c0e16a900710188f5e7fb8358b59ee914db592). This is documentation-only; no V3/Reveal/economics/500×/main changes.
+
+
+## Reusable authority-mechanism audit — 2026-12-20
+
+Reviewed Genesis regime carrier / one-shot mint pattern, protocol declaration layer, Cardano Adapter boundary, GameRoundCommitment, Registry datum and GOV-30 authority-role draft as possible existing mechanisms for Issue #49.
+
+Findings:
+- Genesis one-shot token is an identity pattern, but its own source correction says it is only one-shot-per-caller-supplied seed, not globally canonical; carrier identity and source fields are datum-supplied and first-Issue consumer does not bind it. Global authority remains OPEN.
+- Protocol Declaration Layer is explicitly non-normative observability and cannot create/approve transitions.
+- Adapter is responsible for evidence transport/realization/observation, not economic authority.
+- GameRoundCommitment gives domain-separated integrity binding for gameId/roundId/configHash/version; does not authenticate Materios target origin and is not stored/authenticated by the canonical seven-field Registry datum.
+- GOV-30 is a discussion draft, non-normative and no implementation authority; its role separation is vocabulary only.
+
+**Conclusion:** existing mechanics may inform a future design, but no already-qualified composition closes G1/G2. G1 governance-to-ledger and G2 canonical target derivation remain BLOCKED pending normative predicates and authenticated ledger bindings. No authority/key/committee, datum, target mapping or deployment invented.
