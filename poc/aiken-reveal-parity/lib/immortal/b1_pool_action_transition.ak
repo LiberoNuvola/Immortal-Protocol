@@ -110,3 +110,64 @@ pub fn b1_pool_action_transition_is_valid(
       )
   }
 }
+
+
+// Direct dispatcher fail-closed checks. Detailed positive and adversarial
+// transaction contexts for each action live beside the composed action module.
+fn dispatcher_test_pool_datum() -> B1PrizePoolDatum {
+  B1PrizePoolDatum {
+    total_liquidity: 600_000,
+    pending_liabilities: 12_500,
+    unresolved_reserve: 1_000,
+    unresolved_ticket_count: 2,
+    locked_jackpot: 500,
+    jackpot_threshold: 5_000,
+    suspended_classes: 0,
+    prize_hash: #"",
+  }
+}
+
+fn dispatcher_test_own_ref() -> transaction.OutputReference {
+  transaction.OutputReference {
+    transaction_id: transaction.placeholder.id,
+    output_index: 0,
+  }
+}
+
+fn dispatcher_test_call(action: B1PrizePoolAction) -> Bool {
+  let datum = dispatcher_test_pool_datum()
+  b1_pool_action_transition_is_valid(
+    transaction.placeholder,
+    dispatcher_test_own_ref(),
+    #"",
+    #"",
+    #"",
+    #"",
+    #"",
+    #"",
+    #"",
+    datum,
+    datum,
+    action,
+  )
+}
+
+test dispatcher_fund_treasury_fails_closed_without_pool_input() {
+  !dispatcher_test_call(FundTreasury)
+}
+
+test dispatcher_ticket_issued_fails_closed_without_pool_input() {
+  !dispatcher_test_call(TicketIssued(100))
+}
+
+test dispatcher_ticket_revealed_fails_closed_without_pool_input() {
+  !dispatcher_test_call(TicketRevealed(100))
+}
+
+test dispatcher_ticket_claimed_fails_closed_without_pool_input() {
+  !dispatcher_test_call(TicketClaimed(100))
+}
+
+test dispatcher_ticket_expired_fails_closed_without_pool_input() {
+  !dispatcher_test_call(TicketExpired)
+}
