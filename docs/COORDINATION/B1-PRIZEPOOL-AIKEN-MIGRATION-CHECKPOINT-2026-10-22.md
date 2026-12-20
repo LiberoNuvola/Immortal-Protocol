@@ -525,3 +525,14 @@ Evidence digest: `7c9a9d50b2ae2414635e12c219e88ccf41755ada549e480ef8b8e3a262ca20
 This closes a real local-Yaci/native-ledger positive sequence and solvency-boundary rejection for the **Aiken V3 B1 TicketIssued branch** with the Aiken V3 Prize script bound in the same fixture. It is not production MintPolicy admission, production Oracle/USDM/EEV, a complete Haskell/Aiken differential decision-and-state-effect matrix, target-network V3/cost-model qualification, or Preprod deployment approval. The MintPolicy in this trace is a native test-only fixture policy; the test does not qualify atomic-sale admission. No production script binding was changed.
 
 The separate Haskell V2 trace is a parallel reference run, not a byte-for-byte identical transaction replay. Do not mark the five-action migration gate GREEN on this single action proof.
+
+
+## Local Yaci TicketRevealed proof — paired Aiken V3 Prize + B1 Pool — 2026-12-20
+
+The IMMORTAL Cardano Integration Lab [run #2951](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50627029828), on exact workflow commit [`f66c0cb`](https://github.com/LiberoNuvola/Immortal-Protocol/commit/f66c0cb72966bb8a6955f0df1066562d3bd17454), reports step 35, **Execute paired Aiken V3 Prize + B1 Pool TicketRevealed on local Yaci**, completed with `success`.
+
+The exact workflow path sets both `IMMORTAL_REVEAL_AIKEN_V3=1` and `IMMORTAL_B1_AIKEN_V3=1`. Its prerequisite steps also completed successfully on this run: isolated Aiken V3 build (25), Prize reference-script publication (26), isolated Prize V3 positive/negative ledger twins (27), native-ledger Reveal preflight (33), and the paired Prize V3 + Haskell V2 Pool reference trace (34).
+
+The fixture correction on this commit makes the ticket commitment use the same `TICKET_NAME_HEX` value serialized in the Prize datum. This aligns the fixture with the Aiken Reveal validator's recomputation from `input.ticket_name`; it changes no validator rule or production parameter.
+
+**Qualification scope:** this records a successful paired TicketRevealed step on the local Yaci fixture only. It does not establish production Oracle/USDM/EEV, Haskell/Aiken full differential equivalence, all five B1 actions, target-network V3 compatibility, or Preprod deployment/rebinding. The full job is still running; transaction hash, serialized transaction bytes, and per-redeemer ExUnits are intentionally not recorded here until the completed job log/evidence packet is available. The Haskell V2 B1 validator, existing V3 carrier, Reveal semantics, 500× multiplier, economic constants, and production bindings remain unchanged.
