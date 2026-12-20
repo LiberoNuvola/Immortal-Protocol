@@ -420,6 +420,11 @@ const scripts = buildScriptsFromLucid(
  */
 const aikenRevealV3Candidate = process.env.IMMORTAL_REVEAL_AIKEN_V3 === '1'
 const aikenB1PoolV3Candidate = process.env.IMMORTAL_B1_AIKEN_V3 === '1'
+const revealArtifactSuffix = aikenB1PoolV3Candidate ? '-aiken-v3-b1-pool' : ''
+const revealPrebuiltArtifactPath = 'audit/yaci-evidence/reveal-tx-prebuilt' + revealArtifactSuffix + '.cbor'
+const revealTransactionArtifactPath = 'audit/yaci-evidence/reveal-tx' + revealArtifactSuffix + '.cbor'
+const revealProtocolParametersArtifactPath = 'audit/yaci-evidence/reveal-protocol-parameters' + revealArtifactSuffix + '.json'
+const revealTransitionArtifactPath = 'audit/yaci-evidence/reveal-transition' + revealArtifactSuffix + '.json'
 if (aikenB1PoolV3Candidate && !aikenRevealV3Candidate) {
   throw new Error('Aiken B1 Pool Reveal requires the paired Aiken V3 Prize candidate')
 }
@@ -2167,7 +2172,7 @@ const reveal: any = await revealBuilder.complete({ localUPLCEval: false })
   }, null, 2))
   // Preserve the unsigned prebuilt transaction for evidence even when the
   // strict, real-ledger size gate below rejects it.
-  writeFileSync('audit/yaci-evidence/reveal-tx-prebuilt.cbor', Buffer.from(builtCbor, 'hex'))
+  writeFileSync(revealPrebuiltArtifactPath, Buffer.from(builtCbor, 'hex'))
   if (typeof protocolParameters.maxTxSize !== 'number') {
     throw new Error('Reveal reference-script preflight cannot verify active maxTxSize')
   }
@@ -2204,7 +2209,7 @@ const reveal: any = await revealBuilder.complete({ localUPLCEval: false })
     revealDiag: 'reference-script-preflight',
     ...preflightEvidence,
   }))
-  writeFileSync('audit/yaci-evidence/reveal-tx-prebuilt.cbor', Buffer.from(builtCbor, 'hex'))
+  writeFileSync(revealPrebuiltArtifactPath, Buffer.from(builtCbor, 'hex'))
   const reEvaluated = await evaluateYaciTx(builtCbor, []).catch((e: unknown) => ({ evaluationError: String(e).slice(0, 600) }))
   const finalDescription = describeTx(builtCbor)
   const finalMeasured = Array.isArray(reEvaluated) ? reEvaluated : []
@@ -2375,11 +2380,11 @@ if (typeof protocolParameters.maxTxSize === 'number' && txBytes > protocolParame
   throw new Error(`Reveal transaction remains over maxTxSize: ${txBytes} > ${protocolParameters.maxTxSize}`)
 }
 writeFileSync(
-  'audit/yaci-evidence/reveal-tx.cbor',
+  revealTransactionArtifactPath,
   Buffer.from(txCbor, 'hex'),
 )
 writeFileSync(
-  'audit/yaci-evidence/reveal-protocol-parameters.json',
+  revealProtocolParametersArtifactPath,
   JSON.stringify(protocolParameters, jsonReplacer, 2),
 )
 await lucid.awaitTx(txHash)
@@ -2478,7 +2483,7 @@ if (JSON.stringify([...serializedReferenceInputs].sort()) !== JSON.stringify(exp
 }
 
 writeFileSync(
-  'audit/yaci-evidence/reveal-transition.json',
+  revealTransitionArtifactPath,
   JSON.stringify({
     purpose: 'real-local-cardano-economic-reveal',
     bootstrapHash,
@@ -2536,4 +2541,11 @@ console.log(JSON.stringify({
   producedUtxos: [ref(postPrize), ref(postPool)],
   payout: payout.toString(),
   replayRejected,
+  backend: aikenB1PoolV3Candidate ? 'aiken-v3-prize+aiken-v3-b1-pool' : aikenRevealV3Candidate ? 'aiken-v3-prize+haskell-v2-b1-pool' : 'haskell-v2-prize+haskell-v2-b1-pool',
+  evidenceFiles: {
+    prebuilt: revealPrebuiltArtifactPath,
+    signedTransaction: revealTransactionArtifactPath,
+    protocolParameters: revealProtocolParametersArtifactPath,
+    transition: revealTransitionArtifactPath,
+  },
 }, null, 2))
