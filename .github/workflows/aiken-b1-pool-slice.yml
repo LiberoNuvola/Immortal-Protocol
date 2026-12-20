@@ -40,7 +40,7 @@ jobs:
 
       - name: Run isolated harness tests and type checking
         working-directory: poc/aiken-reveal-parity
-        run: aiken check
+        run: script -qec 'RUST_BACKTRACE=full aiken check' /dev/null
 
       - name: Build isolated V3 prototype
         working-directory: poc/aiken-reveal-parity
