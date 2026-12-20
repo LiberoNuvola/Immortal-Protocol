@@ -310,3 +310,43 @@ Until both are closed, the Factory can be specified as a uniqueness state machin
 - Issue #43 remains release-blocking.
 - Issue #37 first-ticket admission/EEV/R1/Kc gates remain independent and unresolved by this work.
 - B1 remains an authorized-publisher external-data profile, not a fully publisher-independent trust model.
+
+
+## 2026-12-20 addendum — SyncBeacon Yaci result and Registry source re-audit
+
+**Reviewed branch HEAD:** `da9dbb94b63919dcf4f6192142e1a2281e49ab2d`  
+**Exact Aiken candidate source tested:** `4d4a89623894d4742ab48375e00b5066783a245d`  
+**Native local-ledger run:** [Cardano Integration Lab #2958](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50637525096)  
+**Aiken unit/context run:** [Aiken B1 PrizePool Claim Slice #76](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50637525107)
+
+The exact-source Aiken build/test completed with **254 checks, 0 errors, 4 warnings**. The subsequent 14-case SyncBeacon characterization on the local Yaci ledger completed successfully as a harness. Its evidence ID is `e76d8105c94302e5b17e42a7b609feb23674addd11ac657ad62f568d106272f3`.
+
+| Property | Result | Interpretation |
+|---|---:|---|
+| `multipleRegistryReferencesAccepted` | `false` | Exact-singleton source guard is now confirmed on local Yaci |
+| `invalidRegistryReferenceAccepted` | `false` | Invalid reference rejected |
+| `duplicateStructureAccepted` | `false` | Duplicate structure rejected |
+| `immutableMutationAccepted` | `false` | Immutable Prize identity mutation rejected |
+| `valueMutationAccepted` | `false` | Continuing Prize value mutation rejected |
+| `fakeReadyAccepted` | `true` | **Unauthenticated Ready-shaped Registry reference remains accepted** |
+
+The run correctly emitted `UNAUTHENTICATED_READY_REFERENCE_ACCEPTED_BY_AIKEN_SYNCBEACON` and `deploymentGateClosed=true`. This is local ephemeral Yaci evidence only; it does not qualify Preprod/Mainnet or authenticate the B1 external observation.
+
+### Canonical Haskell V2 path remains independently open
+
+A re-read of the active branch source confirms that `plutus/PrizeValidator.hs::readRegistry` and `plutus/MintPolicy.hs::readRegistry` still return the first reference input matching the Registry payment ScriptHash. Neither reader checks an authenticated Factory round identity asset or enforces exact singleton cardinality. The Aiken V3 exact-singleton hardening therefore remains a source-level differential; do not describe it as Haskell/Aiken parity.
+
+The same source review confirms that `plutus/Types.hs` still defines the seven-field `BeaconRegistryDatum`, without a Factory/round identity commitment. `src/createRound.ts` still accepts caller-supplied `BeaconTarget` and `relayerPkh` and creates Pending via ordinary `payToContract`. The Factory STT remains a design candidate; no Factory implementation appears in the active source tree.
+
+The existing `BeaconRegistry.hs` CEK characterization also documents two independent transition gaps: `RegistryPublish` accepts `brRound /= btRound(brTarget)` and accepts a continuing-output Value delta. The current validator does check the nominated relayer signature, non-empty context/hash, and one Registry input/continuing output, but those checks do not authenticate how the Pending datum, target, or relayer were selected. These gaps must be handled within a separately approved Registry lifecycle change; this addendum does not modify the canonical V2 validator or ABI.
+
+### Updated disposition
+
+- **Aiken V3 reference cardinality:** source and local-Yaci property PASS.
+- **Aiken V3 fake-Ready provenance:** confirmed FAIL / P0; deployment gate closed.
+- **Haskell V2 and MintPolicy Registry lookup:** first-match behavior remains open.
+- **Registry initialization / publisher binding / Factory identity:** design only, not implemented.
+- **G1 governance-to-ledger state and G2 deterministic complete BeaconTarget derivation:** still BLOCKED.
+- **Haskell V2 resource feasibility and legacy live-ticket migration:** still BLOCKED / must be separately evidenced.
+
+No Factory STT, Registry identity NFT, new authority, new datum/redeemer field, script parameter, validator behavior, deployment, or governance rule is selected or implemented by this addendum. Existing V3 carrier, Reveal semantics, economics, 500×, and `main` are unchanged.
