@@ -5,6 +5,7 @@ module Main where
 import Prelude
   ( Bool (False, True)
   , IO
+  , Integer
   , String
   , error
   , not
@@ -14,14 +15,15 @@ import Prelude
   )
 
 import qualified Data.ByteString.Char8 as BSC
-import PlutusLedgerApi.V2 (TokenName (..))
+import PlutusLedgerApi.V2 (BuiltinByteString, TokenName (..))
 import PlutusTx (toBuiltin)
 import MintPolicy
   ( ticketSerialInRange
   , tokenNameFromInteger
   )
 
-bytes = toBuiltin . BSC.pack
+bytes :: String -> BuiltinByteString
+bytes value = toBuiltin (BSC.pack value)
 
 assert :: Bool -> String -> IO ()
 assert condition label =
