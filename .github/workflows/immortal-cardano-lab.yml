@@ -36,7 +36,7 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Run TypeScript ticket serial encoding vectors
-        run: npx tsx --test src/__tests__/ticket-serial-encoding.test.ts
+        run: npx vitest run src/__tests__/ticket-serial-encoding.test.ts
 
       - name: Install isolated lab dependencies
         run: npm install --prefix audit/cardano-integration
