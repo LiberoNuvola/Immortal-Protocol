@@ -24,11 +24,12 @@ use immortal/b1_pool_prize_context.{
 }
 use immortal/b1_pool_types.{pool_claim_transition_with_solvency_is_valid}
 use immortal/claim_transaction.{
+  OracleDatum,
   claim_transaction_is_valid,
   pool_claim_physical_value_delta_is_valid,
 }
 use immortal/reveal_types.{
-  BeaconReady, BeaconTarget, B1PrizePoolDatum, Claimed, PrizeDatum, Revealed,
+  BeaconReady, BeaconTarget, B1PrizePoolDatum, Claimed, PrizeDatum, PrizeStatus, Revealed,
 }
 
 /// Composes the normative B1 TicketClaimed branch for one transaction.
@@ -148,7 +149,7 @@ fn claim_fixture_pool_after() -> B1PrizePoolDatum {
   }
 }
 
-fn claim_fixture_prize(status: immortal/reveal_types.PrizeStatus) -> PrizeDatum {
+fn claim_fixture_prize(status: PrizeStatus) -> PrizeDatum {
   PrizeDatum {
     ticket_policy: claim_fixture_ticket_policy,
     ticket_name: claim_fixture_ticket_name,
@@ -207,7 +208,7 @@ fn claim_fixture_oracle_input() -> transaction.Input {
       value: assets.zero
         |> assets.add(claim_fixture_oracle_state_policy, claim_fixture_oracle_state_name, 1),
       datum: transaction.InlineDatum(
-        immortal/claim_transaction.OracleDatum {
+        OracleDatum {
           asset_policy: claim_fixture_usdm_policy,
           asset_name: claim_fixture_usdm_name,
           price: 1_000_000,
