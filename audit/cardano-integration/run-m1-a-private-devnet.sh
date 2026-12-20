@@ -149,6 +149,11 @@ npm install --prefix "$DEPS_DIR" --no-save --no-audit --no-fund \
   ws@8.18.3 @cardanosolutions/json-bigint@1.0.1
 ln -s "$DEPS_DIR/node_modules" "$ROOT/audit/cardano-integration/node_modules"
 
+(
+  cd "$ROOT/audit/cardano-integration"
+  npm run test:pre-snapshot-index
+)
+
 echo "Downloading pinned Cardano / Ogmios / Kupo releases..."
 download \
   "https://github.com/IntersectMBO/cardano-node/releases/download/11.0.1/$NODE_ARCHIVE" \
