@@ -27,6 +27,7 @@ on:
       - "audit/cardano-integration/preSnapshotWholeUtxoBootstrap.mjs"
       - "audit/cardano-integration/preSnapshotWholeUtxoBootstrap.test.mjs"
       - "audit/cardano-integration/package.json"
+  # GitHub exposes the manual Run workflow control only when this file is on the default branch.
   workflow_dispatch:
 
 permissions:
