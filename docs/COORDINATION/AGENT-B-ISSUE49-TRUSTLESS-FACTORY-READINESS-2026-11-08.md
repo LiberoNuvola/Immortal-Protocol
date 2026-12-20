@@ -393,3 +393,36 @@ G3 remains **DESIGN CANDIDATE / NOT IMPLEMENTED**, with this added language gate
 - **G3d — Resource/parity:** Haskell V2 consumer bytes/CEK, Aiken V3 consumer behavior, transaction envelope and cross-implementation acceptance/rejection matrix.
 
 No code, project configuration, ABI, script, policy ID, governance model, target rule or deployment binding is changed by this correction. G1 governance-to-ledger state and G2 deterministic authenticated BeaconTarget derivation remain BLOCKED; therefore this clarification does not promote Issue #49 to implementation-ready.
+
+
+## 2026-12-20 addendum — G2 source triangulation: target is currently caller-controlled
+
+**Reviewed branch:** `work/immortal-green-closure`  
+**Branch HEAD before this addendum:** `bfdeb9b81d96916d6545e507132281e7c1441f91`
+
+The G2 gap is now concretely traced through the source path; it is not merely an unspecified architecture question.
+
+### Source evidence
+
+| Source | Blob SHA | Observation |
+|---|---|---|
+| `src/beacon.ts` | `4ad58dedb68bb3db1b52900b113126105dcd8766` | `BeaconTarget` is exactly `(networkId, round, mainchainRef, version)`; encoding only commits to supplied fields and does not establish their provenance |
+| `src/mint.ts` | `1cde621e072db3b9db5b699377915b80b7db5c3e` | Mint options accept caller values for `networkId`, `roundId`, `mainchainRef`, `gameVersion`; defaults are network 0, round 0, version `V1`, and `utf8("pre-rich-round-${roundId}")` for `mainchainRef` |
+| `src/createRound.ts` | `4112d87b7b6d88d77da0bbaee5ed2e172527609e` | `CreatePendingRoundParams.target` is caller supplied; function validates nonnegative round and relayer-PKH length, then uses ordinary `payToContract` to create Pending |
+| `src/registryFlow.ts` | `c402d52ed1e60bb63d0f47d80de6cf0d48c71691` | Off-chain `GameRoundCommitment` checks gameId, roundId, configHash, protocolVersion; comments expressly state the current seven-field datum does not store/authenticate it |
+| `plutus/BeaconRegistry.hs` | reviewed on same branch | RegistryPublish derives the Beacon deterministically from the datum's existing target and the supplied Materios hash/context, then preserves target in continuation; this authenticates transition integrity under the relayer, not canonical target origin |
+| `PRE-RICH/docs/B3-BEACON-CONFORMANCE-INVESTIGATION.md` | `f1ef092d58eeee6916349944adbc527748800416` | Explicitly classifies external-source authenticity and publisher independence as OPEN for B1 |
+
+### Triangulated disposition
+
+- **Integrity of the supplied target:** present in deterministic encoding/Beacon derivation and target-preservation checks.
+- **Authentication of target selection before Pending creation:** absent in the current source path.
+- **Canonical derivation of `mainchainRef` from Materios or other authenticated chain state:** no source rule or on-chain proof contract identified in this review.
+- **Round-to-mainchain mapping, schedule, selector or time threshold:** not defined; must not be invented by implementation.
+- **Off-chain GameRoundCommitment:** useful consistency/hash binding, but presently not stored in the canonical Registry datum and not ledger-authenticated.
+- **B1 publisher role:** authenticates the publication action as the designated signer; it must not be repurposed as authority to choose the target.
+- **B3/B4:** remain separate stronger proof/trust domains; no silent fallback is authorized.
+
+Thus G2 is **BLOCKED by target-origin/provenance**, not by a missing SHA-256 encoding. The current client defaults are synthetic test/application conventions and cannot serve as Factory authorization. The trustless OpenRound must fail closed until an adopted configuration plus authenticated target input/proof contract deterministically yields the complete tuple.
+
+No source implementation, ABI, validator, target rule, schedule, external proof system, governance rule, or deployment was changed by this audit addendum.
