@@ -26,10 +26,7 @@ use immortal/reveal_types.{B1PrizePoolDatum}
 /// Canonical pre-Reveal effective-pool definition from B1PrizePool.hs:
 /// total liquidity - pending liabilities - unresolved reserve - locked jackpot.
 fn effective_pool_before_reveal(before: B1PrizePoolDatum) -> Int {
-  before.total_liquidity
-    - before.pending_liabilities
-    - before.unresolved_reserve
-    - before.locked_jackpot
+  (before.total_liquidity - before.pending_liabilities - before.unresolved_reserve - before.locked_jackpot)
 }
 
 /// Composes the B1 TicketRevealed checks over one transaction context.
