@@ -151,6 +151,17 @@ test('parses exactly one Cardano transaction id from CLI output', () => {
   assert.throws(() => parseFixtureTransactionId(txId + ' ' + 'cd'.repeat(32)), /M1_FIXTURE_TXID_INVALID/)
 })
 
+test('sums the nested policyId/assetName shape emitted by cardano-cli --cardano-mode', () => {
+  const policyId = 'ab'.repeat(28)
+  const assetName = '4d3154455354'
+  const assetUnit = policyId + '.' + assetName
+  const total = sumFixtureAssetQuantity({
+    a: { value: { lovelace: 3000000, [policyId]: { [assetName]: 100 } } },
+    b: { value: { lovelace: 4000000, [policyId]: { [assetName]: '250' } } }
+  }, assetUnit)
+  assert.equal(total, '350')
+})
+
 test('sums only the exact fixture policy and asset name using BigInt', () => {
   const asset = 'ab'.repeat(28) + '.4d3154455354'
   const other = 'cd'.repeat(28) + '.4d3154455354'
