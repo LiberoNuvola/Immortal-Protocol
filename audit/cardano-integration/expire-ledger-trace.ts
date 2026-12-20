@@ -51,6 +51,10 @@ if (!['pending', 'revealed-loss', 'revealed-win'].includes(EXPIRE_CASE)) {
 const EXPIRE_BACKEND = process.env.IMMORTAL_EXPIRE_AIKEN_V3 === '1'
   ? 'aiken-v3'
   : 'haskell-v2'
+const EXPIRE_POOL_BACKEND = process.env.IMMORTAL_B1_AIKEN_V3 === '1'
+  ? 'aiken-v3'
+  : 'haskell-v2'
+const EXPIRE_TRACE_ID = `${EXPIRE_BACKEND}-pool-${EXPIRE_POOL_BACKEND}-${EXPIRE_CASE}`
 const TICKET_NAME_HEX = Array.from(
   new TextEncoder().encode(`RF-${EXPIRE_BACKEND}-${EXPIRE_CASE}`),
 ).map((byte) => byte.toString(16).padStart(2, '0')).join('')
@@ -668,6 +672,7 @@ const sizeProvenance = {
   execution: {
     environment: 'local-yaci-devnet',
     selectedExpireBackend: EXPIRE_BACKEND,
+    selectedPoolBackend: EXPIRE_POOL_BACKEND,
     expireCase: EXPIRE_CASE,
     capturedValidator: 'canonical-haskell-v2-before-any-aiken-override',
     transactionSizeLimitBytes: 16_384,
@@ -779,13 +784,82 @@ if (aikenExpireV3) {
   }, null, 2))
 }
 
+
+const aikenPoolV3 = process.env.IMMORTAL_B1_AIKEN_V3 === '1'
+if (aikenPoolV3) {
+  if (!aikenExpireV3) {
+    throw new Error('Aiken B1 Pool V3 Expire requires the Aiken V3 Prize backend in this paired trace')
+  }
+  const blueprint = JSON.parse(readFileSync('poc/aiken-reveal-parity/plutus.json', 'utf8')) as {
+    preamble?: { plutusVersion?: string }
+    validators?: Array<{ title?: string; compiledCode?: string; hash?: string }>
+  }
+  if (blueprint.preamble?.plutusVersion !== 'v3') {
+    throw new Error('Aiken B1 Pool requires a Plutus V3 blueprint')
+  }
+  const matches = (blueprint.validators ?? []).filter(
+    (v) => v.title?.endsWith('.pre_rich_b1_pool.spend'),
+  )
+  if (matches.length !== 1 || !matches[0].compiledCode || !matches[0].hash) {
+    const titles = (blueprint.validators ?? []).map((v) => v.title)
+    throw new Error(
+      'Expected exactly one compiled pre_rich_b1_pool spend validator; matches=' +
+      matches.length + '; available=' + JSON.stringify(titles),
+    )
+  }
+  const b1UnparameterizedScript = {
+    type: 'PlutusV3',
+    script: matches[0].compiledCode,
+  } as Script
+  const b1BlueprintHash = validatorToScriptHash(b1UnparameterizedScript).toLowerCase()
+  if (b1BlueprintHash !== matches[0].hash.toLowerCase()) {
+    throw new Error('Aiken B1 Pool blueprint and Lucid unparameterized hashes do not match')
+  }
+  const aikenB1PoolScript = {
+    type: 'PlutusV3',
+    script: evolutionApplyParamsToScript(
+      matches[0].compiledCode,
+      [
+        scripts.prizeHash,
+        testPolicyId,
+        poolTokenNameHex,
+        testPolicyId,
+        ORACLE_STATE_TOKEN_NAME_HEX,
+        keyHash,
+      ],
+    ),
+  } as Script
+  const aikenB1PoolHash = validatorToScriptHash(aikenB1PoolScript).toLowerCase()
+  Object.assign(scripts, {
+    b1PrizePool: aikenB1PoolScript,
+    b1PrizePoolHash: aikenB1PoolHash,
+    b1PrizePoolAddress: validatorToAddress('Preprod', aikenB1PoolScript),
+  })
+  console.log(JSON.stringify({
+    aikenB1PoolExpireDiag: 'aiken-v3-selected',
+    validatorTitle: matches[0].title,
+    plutusVersion: 'v3',
+    prizeHashBinding: scripts.prizeHash,
+    authorityPolicyId: testPolicyId,
+    authorityTokenNameHex: poolTokenNameHex,
+    oracleStatePolicyId: testPolicyId,
+    oracleStateTokenNameHex: ORACLE_STATE_TOKEN_NAME_HEX,
+    oraclePublisherPkh: keyHash,
+    aikenB1PoolHash,
+    aikenB1PoolScriptBytes: Buffer.from(aikenB1PoolScript.script, 'hex').length,
+    transactionSizeLimitBytes: 16384,
+    localOnly: true,
+  }, null, 2))
+}
+
 if (!scripts.prizeAddress || !scripts.b1PrizePoolAddress) {
   throw new Error('failed to derive Prize/B1PrizePool addresses')
 }
 
 console.log(JSON.stringify({
   expireScriptDiagnostics: {
-    backend: EXPIRE_BACKEND,
+    prizeBackend: EXPIRE_BACKEND,
+    poolBackend: EXPIRE_POOL_BACKEND,
     expireCase: EXPIRE_CASE,
     prizeValidator: expireScriptDiagnostic('parameterized-prize-validator', scripts.prizeValidator),
     b1PrizePool: expireScriptDiagnostic('parameterized-b1-prize-pool', scripts.b1PrizePool),
@@ -976,6 +1050,7 @@ console.log(JSON.stringify({
   expireBuild: 'begin',
   expireCase: EXPIRE_CASE,
   expireBackend: EXPIRE_BACKEND,
+  poolBackend: EXPIRE_POOL_BACKEND,
   crystallizedPayoutUsdm: EXPIRE_PAYOUT_USDM.toString(),
   prizeInput: ref(prizeUtxo),
   poolInput: ref(poolUtxo),
@@ -989,7 +1064,7 @@ const expireTx = await completeWithReferenceScriptWitnesses(
     validatorToScriptHash(scripts.b1PrizePool as Script),
   ],
   () => traceExpireBuilder(
-    `expire-spend-${EXPIRE_BACKEND}-${EXPIRE_CASE}`,
+    `expire-spend-${EXPIRE_TRACE_ID}`,
     'complete',
     () => lucid
       .newTx()
@@ -1015,13 +1090,13 @@ const expireTx = await completeWithReferenceScriptWitnesses(
 // This fixture qualifies the on-chain EXPIRE transition only. It does not
 // claim an authoritative production Issue-admission witness or bypass that gate.
 const signedExpire = await traceExpireBuilder(
-  `expire-spend-${EXPIRE_BACKEND}-${EXPIRE_CASE}`,
+  `expire-spend-${EXPIRE_TRACE_ID}`,
   'sign',
   () => expireTx.sign.withWallet().complete(),
 )
 const txHash = await signedExpire.submit()
 const txCbor = recordExpireCborSerialization(
-  `expire-spend-${EXPIRE_BACKEND}-${EXPIRE_CASE}`,
+  `expire-spend-${EXPIRE_TRACE_ID}`,
   signedExpire.toCBOR(),
 )
 await lucid.awaitTx(txHash)
@@ -1116,7 +1191,7 @@ const actionFingerprint = hashJson({
 
 const evidence = {
   evidenceId: hashJson({
-    fixtureId: `C3-YACI-EXPIRE-${EXPIRE_BACKEND.toUpperCase()}-${EXPIRE_CASE.toUpperCase()}`,
+    fixtureId: `C3-YACI-EXPIRE-${EXPIRE_BACKEND.toUpperCase()}-POOL-${EXPIRE_POOL_BACKEND.toUpperCase()}-${EXPIRE_CASE.toUpperCase()}`,
     actionFingerprint,
     preStateFingerprint,
     postStateFingerprint,
@@ -1156,11 +1231,12 @@ if (!replayRejected) {
 }
 
 writeFileSync(
-  `audit/yaci-evidence/expire-transition-${EXPIRE_BACKEND}-${EXPIRE_CASE}.json`,
+  `audit/yaci-evidence/expire-transition-${EXPIRE_TRACE_ID}.json`,
   JSON.stringify({
     purpose: 'real-local-cardano-economic-expire',
     expireCase: EXPIRE_CASE,
     expireBackend: EXPIRE_BACKEND,
+    poolBackend: EXPIRE_POOL_BACKEND,
     bootstrapHash,
     transactionRef: txHash,
     txCbor,
