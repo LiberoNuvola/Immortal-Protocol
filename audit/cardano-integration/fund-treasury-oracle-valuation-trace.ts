@@ -229,13 +229,19 @@ providerWithEvaluation.evaluateTx = async (tx, additionalUTxOs = []) => {
     },
   }))
 
+  // Cardano redeemer indices follow the canonical sorted transaction-input
+  // order. Wallet fee/change selection can add a key input before the Pool
+  // input, so the sole script-spend pointer is not guaranteed to be index 0.
+  // The trace has exactly one script input (the B1 Pool); require one spending
+  // redeemer and preserve its actual pointer rather than guessing its index.
   if (
     budgeted.length !== 1 ||
     budgeted[0].redeemer_tag !== 'spend' ||
-    budgeted[0].redeemer_index !== 0
+    !Number.isSafeInteger(budgeted[0].redeemer_index) ||
+    budgeted[0].redeemer_index < 0
   ) {
     throw new Error(
-      'FundTreasury expected exactly one spending redeemer at index 0; got ' +
+      'FundTreasury expected exactly one valid spending redeemer pointer; got ' +
       JSON.stringify(budgeted),
     )
   }
@@ -243,6 +249,7 @@ providerWithEvaluation.evaluateTx = async (tx, additionalUTxOs = []) => {
   fundTreasuryEvaluationEvidence = {
     measured,
     budgeted,
+    poolSpendingRedeemerIndex: budgeted[0].redeemer_index,
     safetyMarginBps: EX_UNITS_SAFETY_MARGIN_BPS,
   }
   console.log(JSON.stringify({
