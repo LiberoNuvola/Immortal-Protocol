@@ -629,3 +629,22 @@ Before G1 can claim trustless PRE governance, a future normative specification m
 The frozen linear voting semantics do not themselves select a snapshot technology, credential scheme, key/committee, custody model or transfer regime. No such choice is authorized by this audit. The PRE staking/reward specification is separate and cannot be used to infer governance eligibility or cadence.
 
 **Disposition:** G1 remains BLOCKED. This addendum narrows the missing requirement to source authenticity/completeness and entity-to-credential authorization, not to the already-frozen vote arithmetic. G2 remains independently BLOCKED. Documentation-only; no validator, datum, ABI, source, economics, V3, Reveal, 500×, deployment or `main` changes.
+
+
+## 2026-12-20 addendum — existing M1 PRE index prototype versus authority qualification
+
+A fresh recursive-tree/source review found that the branch already contains a substantial **test-only PRE index/reducer prototype**; this corrects the earlier summary that no PRE snapshot indexer code was present. Relevant files include `audit/cardano-integration/preSnapshotUtxoIndex.mjs`, `ogmiosV7PreSnapshotAdapter.mjs`, `ogmiosV7ChainSyncClient.mjs`, `preSnapshotDualReplicaRunner.mjs`, `preSnapshotReplicaConformance.mjs`, `preSnapshotWholeUtxoBootstrap.mjs`, and `preSnapshotKupoParity.mjs`, with corresponding Node tests.
+
+### What the current code supports (source inspection)
+
+- Reducer/index representation uses exact policy ID + asset name, TxIn references, exact integer quantities and chain points; block application and rollback are modeled.
+- Ogmios v7 adapter normalizes block/transaction data and address bytes; the dual-replica runner requires two distinct loopback endpoint and node-instance identifiers and compares canonical snapshot bytes/digests at an externally fixed point.
+- Whole-UTxO bootstrap pins a ledger session to a point and verifies that point remains stable during the query. Its own test asserts manifest labels `CANDIDATE_ONLY_NO_SOURCE_COMPLETENESS_PROOF` and `NOT_ESTABLISHED`; the implementation comments explicitly say it does not authenticate node/network/genesis or response completeness, and rejects Byron-bearing PRE outputs as unqualified.
+- Kupo parity compares a reducer state to a separately indexed result at a matching checkpoint. It is useful differential evidence, but the checkpoint and completeness/authenticity of the Kupo result remain external assumptions; it is not a consensus proof.
+- Replica byte-identical output demonstrates implementation agreement at a selected point, not independent SPO signer authority, canonical chain selection, or completeness against the ledger. Distinct loopback endpoints/instance labels alone do not establish operator/stake independence.
+
+### Qualification status — do not conflate layers
+
+The prototype provides a meaningful M1 engineering harness and can test deterministic extraction/replay/rollback and cross-index parity. Source inspection does **not** establish that its tests were executed in this audit, that two independently operated Mithril signers ran it, that a custom PRE certification module was deployed, or that a Mithril certificate for this message exists. No Plutus verifier/on-chain certification carrier was identified in the audited governance/Factory boundary. Production governance entity-to-credential mapping is still absent; current M1 raw-address identity remains explicitly test-only.
+
+**Disposition:** M1 reducer/index experiment is implemented in the branch as test code, but G1 trustless governance remains BLOCKED. The next evidence milestone is execution against controlled real Cardano node replicas at one fixed point, with independently derived whole-UTxO/reference parity and rollback/fork cases, followed separately by signer independence/custom Mithril module and on-chain verifier feasibility. Do not promote test results to governance authority, and do not change GOV rules, select credentials, or implement/deploy the Factory bridge here.
