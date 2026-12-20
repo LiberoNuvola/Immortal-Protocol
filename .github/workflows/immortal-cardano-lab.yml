@@ -433,28 +433,31 @@ jobs:
       - name: Execute real TicketIssued 500x solvency boundary trace
         run: node --import tsx/esm audit/cardano-integration/ticket-issued-solvency-boundary-trace.ts
 
-      - name: Execute Aiken V3 Pending EXPIRE ledger trace
+      - name: Execute Aiken V3 Prize + B1 Pool Pending EXPIRE on local Yaci
         id: aiken_expire_pending
         if: always() && steps.aiken-reveal-build.outcome == 'success'
         env:
           IMMORTAL_EXPIRE_CASE: "pending"
           IMMORTAL_EXPIRE_AIKEN_V3: "1"
+          IMMORTAL_B1_AIKEN_V3: "1"
         run: node --import tsx/esm audit/cardano-integration/expire-ledger-trace.ts
 
-      - name: Execute Aiken V3 Revealed Loss EXPIRE ledger trace
+      - name: Execute Aiken V3 Prize + B1 Pool Revealed Loss EXPIRE on local Yaci
         id: aiken_expire_revealed_loss
         if: always() && steps.aiken-reveal-build.outcome == 'success'
         env:
           IMMORTAL_EXPIRE_CASE: "revealed-loss"
           IMMORTAL_EXPIRE_AIKEN_V3: "1"
+          IMMORTAL_B1_AIKEN_V3: "1"
         run: node --import tsx/esm audit/cardano-integration/expire-ledger-trace.ts
 
-      - name: Execute Aiken V3 Revealed Win EXPIRE ledger trace
+      - name: Execute Aiken V3 Prize + B1 Pool Revealed Win EXPIRE on local Yaci
         id: aiken_expire_revealed_win
         if: always() && steps.aiken-reveal-build.outcome == 'success'
         env:
           IMMORTAL_EXPIRE_CASE: "revealed-win"
           IMMORTAL_EXPIRE_AIKEN_V3: "1"
+          IMMORTAL_B1_AIKEN_V3: "1"
         run: node --import tsx/esm audit/cardano-integration/expire-ledger-trace.ts
 
       # Aiken SyncBeacon transaction-context characterization runs independently
@@ -610,6 +613,9 @@ jobs:
           COUNTER_LOOKALIKE_CEK_OUTCOME: ${{ steps.counter_lookalike_cek.outcome || 'unknown' }}
           COUNTER_LOOKALIKE_YACI_OUTCOME: ${{ steps.counter_lookalike_yaci.outcome || 'unknown' }}
           REVEAL_OUTCOME: ${{ steps.jev_reveal.outcome || 'unknown' }}
+          AIKEN_B1_POOL_PENDING_EXPIRE_OUTCOME: ${{ steps.aiken_expire_pending.outcome || 'unknown' }}
+          AIKEN_B1_POOL_REVEALED_LOSS_EXPIRE_OUTCOME: ${{ steps.aiken_expire_revealed_loss.outcome || 'unknown' }}
+          AIKEN_B1_POOL_REVEALED_WIN_EXPIRE_OUTCOME: ${{ steps.aiken_expire_revealed_win.outcome || 'unknown' }}
           HASKELL_PENDING_EXPIRE_OUTCOME: ${{ steps.haskell_pending_expire.outcome || 'unknown' }}
           HASKELL_REVEALED_LOSS_EXPIRE_OUTCOME: ${{ steps.haskell_revealed_loss_expire.outcome || 'unknown' }}
           HASKELL_REVEALED_WIN_EXPIRE_OUTCOME: ${{ steps.haskell_revealed_win_expire.outcome || 'unknown' }}
@@ -714,6 +720,39 @@ jobs:
                 'The active Reveal path is the isolated Aiken Plutus V3 validator paired with the parameterized B1PrizePool Plutus V2 validator.',
                 'This local Yaci result is not Preprod/mainnet qualification and does not by itself establish full Haskell/Aiken semantic parity.',
                 'The existing V3 carrier and economic rules are unchanged; the Haskell Reveal trace is not the blocking integration path.',
+              ],
+            },
+            {
+              checkId: 'AIKEN.B1_POOL_V3.PENDING_EXPIRE.YACI',
+              requirementRef: 'Agent B / Execute Aiken V3 Prize + Aiken V3 B1PrizePool Pending EXPIRE through local Yaci',
+              stepOutcome: outcome(process.env.AIKEN_B1_POOL_PENDING_EXPIRE_OUTCOME),
+              evidenceRefs,
+              limitations: [
+                'This uses synthetic fixture UTxOs on the ephemeral local Yaci devnet; it is not Preprod/mainnet qualification.',
+                'A pass proves only the exercised Pending EXPIRE transaction path, not the complete five-action B1 validator or full Haskell/Aiken equivalence.',
+                'The fixture Oracle and liquidity assets are synthetic; this is not production USDM/EEV qualification.',
+              ],
+            },
+            {
+              checkId: 'AIKEN.B1_POOL_V3.REVEALED_LOSS_EXPIRE.YACI',
+              requirementRef: 'Agent B / Execute Aiken V3 Prize + Aiken V3 B1PrizePool Revealed Loss EXPIRE through local Yaci',
+              stepOutcome: outcome(process.env.AIKEN_B1_POOL_REVEALED_LOSS_EXPIRE_OUTCOME),
+              evidenceRefs,
+              limitations: [
+                'This uses a synthetic Revealed Loss state on the ephemeral local Yaci devnet; it is not Preprod/mainnet qualification.',
+                'A pass proves only the exercised Revealed Loss EXPIRE path, not the complete five-action B1 validator or exhaustive Haskell/Aiken state-effect parity.',
+                'The fixture liquidity asset is synthetic and does not qualify the production economic source.',
+              ],
+            },
+            {
+              checkId: 'AIKEN.B1_POOL_V3.REVEALED_WIN_EXPIRE.YACI',
+              requirementRef: 'Agent B / Execute Aiken V3 Prize + Aiken V3 B1PrizePool Revealed Win EXPIRE through local Yaci',
+              stepOutcome: outcome(process.env.AIKEN_B1_POOL_REVEALED_WIN_EXPIRE_OUTCOME),
+              evidenceRefs,
+              limitations: [
+                'This uses a synthetic nonzero-payout Revealed state on the ephemeral local Yaci devnet; it is not Preprod/mainnet qualification.',
+                'A pass proves only the exercised Revealed Win EXPIRE path, not the complete five-action B1 validator or exhaustive Haskell/Aiken state-effect parity.',
+                'The fixture liquidity asset is synthetic and does not qualify the production economic source.',
               ],
             },
             {
