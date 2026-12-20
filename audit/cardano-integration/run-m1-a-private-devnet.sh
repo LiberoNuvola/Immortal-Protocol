@@ -206,15 +206,15 @@ find "$UNPACK/kupo" -maxdepth 4 -type f -print -exec file {} \;
 NODE_BIN="$(find "$UNPACK/node" -type f -name cardano-node -print -quit)"
 CLI_BIN="$(find "$UNPACK/node" -type f -name cardano-cli -print -quit)"
 TESTNET_BIN="$(find "$UNPACK/node" -type f -name cardano-testnet -print -quit)"
-OGMIOS_BIN="$(find "$UNPACK/ogmios" -type f -name ogmios -print -quit)"
-KUPO_BIN="$(find "$UNPACK/kupo" -type f -name kupo -print -quit)"
+OGMIOS_BIN="$UNPACK/ogmios/bin/ogmios"
+KUPO_BIN="$UNPACK/kupo/bin/kupo"
 [[ -n "$NODE_BIN" && -n "$CLI_BIN" && -n "$TESTNET_BIN" && -n "$OGMIOS_BIN" && -n "$KUPO_BIN" ]] \
   || die "One or more pinned executables were not found in release archives"
 
-echo "Ogmios candidate preview:"
-head -n 40 "$OGMIOS_BIN" 2>/dev/null || true
-echo "Kupo candidate preview:"
-head -n 40 "$KUPO_BIN" 2>/dev/null || true
+echo "Ogmios executable: $(file -b "$OGMIOS_BIN")"
+echo "Kupo executable: $(file -b "$KUPO_BIN")"
+[[ "$(file -b "$OGMIOS_BIN")" == *"ELF 64-bit"* ]] || die "Ogmios release binary is not ELF"
+[[ "$(file -b "$KUPO_BIN")" == *"ELF 64-bit"* ]] || die "Kupo release binary is not ELF"
 
 cp "$NODE_BIN" "$BIN/cardano-node"
 cp "$CLI_BIN" "$BIN/cardano-cli"
