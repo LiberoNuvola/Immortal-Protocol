@@ -9,7 +9,7 @@
 use aiken/collection/list
 use aiken/crypto.{ScriptHash, VerificationKeyHash}
 use aiken/interval
-use cardano/address.{from_script}
+use cardano/address.{Script, from_script}
 use cardano/assets.{AssetName, PolicyId}
 use cardano/assets
 use cardano/transaction
