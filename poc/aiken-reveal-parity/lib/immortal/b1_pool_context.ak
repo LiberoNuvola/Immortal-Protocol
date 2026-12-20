@@ -6,7 +6,7 @@
 /// validator and does not replace the canonical Haskell reference.
 use aiken/collection/list
 use aiken/crypto.{ScriptHash}
-use cardano/address.{Script, from_script}
+use cardano/address.{Script, from_script, from_verification_key}
 use cardano/assets.{AssetName, PolicyId}
 use cardano/assets
 use cardano/transaction
@@ -527,7 +527,7 @@ test pool_context_resolver_rejects_non_script_own_input() {
   let value = context_test_value()
   let own_ref = context_test_ref(0)
   let key_output = transaction.Output {
-    address: cardano/address.from_verification_key(#"0102"),
+    address: from_verification_key(#"0102"),
     value,
     datum: transaction.InlineDatum(datum),
     reference_script: None,
