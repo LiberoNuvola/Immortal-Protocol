@@ -546,6 +546,45 @@ jq -e '.status == "PASS" and .code == "KUPO_SNAPSHOT_EXACT_MATCH" and .canonical
   "$EVIDENCE/kupo-audit-report-b.json" >/dev/null \
   || die "Kupo B parity did not PASS"
 
+
+WHOLE_UTXO_CONFIG="$STATE/whole-utxo-bootstrap-live.json"
+cat > "$WHOLE_UTXO_CONFIG" <<EOF
+{
+  "networkId": "cardano-private-testnet-magic-4242",
+  "asset": {
+    "policyIdHex": "$POLICY_ID",
+    "assetNameHex": "$ASSET_NAME_HEX"
+  },
+  "chainSyncPoint": {
+    "slot": $SLOT,
+    "blockNo": $BLOCK,
+    "hash": "$HASH",
+    "source": "ogmios-v7-block-header"
+  },
+  "replicas": [
+    {
+      "id": "node-a",
+      "url": "ws://127.0.0.1:1337",
+      "kupoBaseUrl": "http://127.0.0.1:1442"
+    },
+    {
+      "id": "node-b",
+      "url": "ws://127.0.0.1:1338",
+      "kupoBaseUrl": "http://127.0.0.1:1443"
+    }
+  ]
+}
+EOF
+cp "$WHOLE_UTXO_CONFIG" "$EVIDENCE/whole-utxo-bootstrap-config.json"
+
+echo "Running the separate dual-node Whole-UTxO bootstrap qualification..."
+node "$ROOT/audit/cardano-integration/preSnapshotWholeUtxoLive.mjs" \
+  "$WHOLE_UTXO_CONFIG" > "$EVIDENCE/whole-utxo-bootstrap-report.json"
+cat "$EVIDENCE/whole-utxo-bootstrap-report.json"
+jq -e '.status == "PASS" and .code == "WHOLE_UTXO_DUAL_NODE_AND_KUPO_EXACT_MATCH" and .comparisons.wholeUtxoCountEqual == true and .comparisons.wholeUtxoResponseDigestEqual == true and .comparisons.matchingRowsEqual == true and .comparisons.kupoA.status == "PASS" and .comparisons.kupoB.status == "PASS" and .trustBoundary.authority == "NOT_ESTABLISHED"' \
+  "$EVIDENCE/whole-utxo-bootstrap-report.json" >/dev/null \
+  || die "Whole-UTxO bootstrap dual-node/Kupo qualification did not PASS"
+
 DUAL_DIGEST_A="$(jq -r '.replicaA.digestHex' "$EVIDENCE/dual-runner-report.json")"
 DUAL_DIGEST_B="$(jq -r '.replicaB.digestHex' "$EVIDENCE/dual-runner-report.json")"
 
@@ -570,7 +609,16 @@ Status: PASS
 
 This is a live integration test on one ephemeral GitHub-hosted runner. The two Cardano node processes share one host, genesis environment and operator. It does not prove host/operator independence, adversarial fork handling, Mithril certification, Plutus proof verification, production PRE asset distribution, governance credential mapping, or production bootstrap completeness. The only minted asset is M1TEST on the isolated private network magic 4242. No Preprod/Mainnet endpoint, wallet, signing key or production transaction is used.
 
-The dual runner starts from the private-chain origin and replays blocks through ChainSync. This run does not qualify the separate whole-UTxO bootstrap path or prove that bootstrap source responses are complete/authentic.
+The dual runner starts from the private-chain origin and replays blocks through ChainSync.
+
+## Whole-UTxO bootstrap candidate
+
+- Two separate Ogmios sessions acquired the exact ChainSync-qualified point.
+- Each queried the unfiltered queryLedgerState/utxo result while the ledger state was acquired.
+- The canonical complete-response-set digests and whole-UTxO row counts matched between node A and node B.
+- The target-asset index bootstrapped from each WholeUtxo response matched its corresponding exact-point Kupo index.
+- The run proves private-devnet dual-node and dual-Kupo parity for this target asset. It does not cryptographically authenticate the Ogmios endpoints or establish production source completeness; authority remains NOT_ESTABLISHED.
+- WholeUtxo response digests cover canonical decoded JSON, not original raw WebSocket bytes.
 EOF
 
 if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
@@ -579,7 +627,8 @@ if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
     echo
     echo "- Two Cardano node processes, two Ogmios sessions, two WALs and two Kupo databases."
     echo "- Non-zero M1TEST private fixture at slot $SLOT / block $BLOCK."
-    echo "- Dual replica and both Kupo parity checks passed at the exact same point."
+    echo "- Dual replica and both WAL/Kupo parity checks passed at the exact same point."
+    echo "- Whole-UTxO bootstrap matched across both Ogmios nodes and both Kupo indexes; source authority remains NOT_ESTABLISHED."
     echo "- Scope is one ephemeral runner and private testnet magic 4242; this is not production PRE qualification."
     echo
     echo "Evidence artifact: \`m1-a-private-devnet-live\`"

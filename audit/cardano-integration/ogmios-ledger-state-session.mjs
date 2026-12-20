@@ -31,13 +31,19 @@ export function createOgmiosLedgerStateSession({
   let released = false
   let acquiredPoint = null
 
-  async function acquire() {
+  async function acquire(pointValue) {
     if (acquired || released) throw new Error('OGMIOS_LEDGER_STATE_SESSION_ALREADY_USED')
+
+    // A caller may pin a previously ChainSync-verified point. Without an
+    // argument, preserve the existing convenience behavior and acquire tip.
+    const fixedRequestedPoint = pointValue === undefined
+      ? null
+      : normalizeLedgerPoint(pointValue, 'OGMIOS_REQUESTED_POINT')
 
     let lastError = 'unknown acquire error'
     for (let attempt = 1; attempt <= maxAcquireAttempts; attempt += 1) {
-      const tipResponse = await rpc('queryNetwork/tip')
-      const requestedPoint = normalizeLedgerPoint(tipResponse, 'OGMIOS_NETWORK_TIP')
+      const requestedPoint = fixedRequestedPoint ??
+        normalizeLedgerPoint(await rpc('queryNetwork/tip'), 'OGMIOS_NETWORK_TIP')
 
       try {
         const acknowledgement = await rpc('acquireLedgerState', {

@@ -215,6 +215,18 @@ export async function bootstrapPreSnapshotFromWholeUtxo({
     const utxos = decoded.filter(entry => entry !== null)
       .sort((left, right) => left.txId.localeCompare(right.txId) || left.index - right.index)
     const totalQuantity = utxos.reduce((sum, entry) => sum + BigInt(entry.assets[0].quantity), 0n)
+    // WholeUtxo is a set. Canonicalize its rows by TxIn so independently
+    // queried replicas can compare the complete decoded response regardless
+    // of the map iteration order used by their ledger backends.
+    const canonicalWholeUtxos = rawUtxos.slice().sort((left, right) => {
+      const leftTxId = left.transaction.id.toLowerCase()
+      const rightTxId = right.transaction.id.toLowerCase()
+      const txOrder = leftTxId.localeCompare(rightTxId)
+      if (txOrder !== 0) return txOrder
+      const leftIndex = safeNumber(left.index, 'wholeUtxo.index', 65535)
+      const rightIndex = safeNumber(right.index, 'wholeUtxo.index', 65535)
+      return leftIndex - rightIndex
+    })
     const anchorPoint = Object.freeze({
       slot: chainSyncPoint.slot,
       blockNo: chainSyncPoint.blockNo,
@@ -244,8 +256,8 @@ export async function bootstrapPreSnapshotFromWholeUtxo({
         totalQuantity: totalQuantity.toString(),
         responseDigest: Object.freeze({
           algorithm: 'SHA-256',
-          encoding: 'canonical-decoded-json-v1',
-          hex: digestCanonical(rawUtxos),
+          encoding: 'canonical-whole-utxo-set-v1',
+          hex: digestCanonical(canonicalWholeUtxos),
           rawWireBytesAvailable: false
         }),
         matchingRowsDigest: Object.freeze({

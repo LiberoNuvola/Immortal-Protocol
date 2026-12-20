@@ -40,6 +40,38 @@ test('acquires the exact requested point and releases exactly once', async () =>
   ])
 })
 
+test('acquires a caller-selected ChainSync point without substituting the current network tip', async () => {
+  const selectedPoint = { slot: point.slot - 1, hash: 'b'.repeat(64) }
+  const calls = []
+  const session = createOgmiosLedgerStateSession({
+    rpc: async (method, params) => {
+      calls.push({ method, params })
+      if (method === 'queryNetwork/tip') {
+        assert.fail('a pinned point must not be replaced with a fresh tip')
+      }
+      if (method === 'acquireLedgerState') {
+        return {
+          acquired: 'ledgerState',
+          point: { slot: selectedPoint.slot, id: selectedPoint.hash }
+        }
+      }
+      if (method === 'releaseLedgerState') return {}
+      throw new Error('unexpected method: ' + method)
+    }
+  })
+
+  assert.deepEqual(await session.acquire(selectedPoint), {
+    slot: selectedPoint.slot,
+    id: selectedPoint.hash
+  })
+  assert.deepEqual(calls, [{
+    method: 'acquireLedgerState',
+    params: { point: { slot: selectedPoint.slot, id: selectedPoint.hash } }
+  }])
+  await session.release()
+  assert.equal(calls.at(-1).method, 'releaseLedgerState')
+})
+
 test('does not retry an acknowledged point mismatch and still releases it', async () => {
   const calls = []
   const session = createOgmiosLedgerStateSession({

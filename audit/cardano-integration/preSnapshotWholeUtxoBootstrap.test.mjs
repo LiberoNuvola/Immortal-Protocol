@@ -103,6 +103,34 @@ test('preserves exact BigInt quantities above the JavaScript safe-integer range'
   assert.equal(value.index.utxos[0].quantity, huge.toString())
 })
 
+test('whole-UTxO response digest is independent of backend row iteration order', async () => {
+  const rows = [
+    output('15'.repeat(32), 2, 25n),
+    output('14'.repeat(32), 1, 75n),
+    output('16'.repeat(32), 0, undefined, {
+      ['cd'.repeat(28)]: { [assetNameHex]: 900000n }
+    })
+  ]
+  const first = await run(rows)
+  const second = await run([...rows].reverse())
+
+  assert.equal(first.value.manifest.wholeUtxoCount, 3)
+  assert.equal(second.value.manifest.wholeUtxoCount, 3)
+  assert.equal(
+    first.value.manifest.responseDigest.encoding,
+    'canonical-whole-utxo-set-v1'
+  )
+  assert.equal(
+    first.value.manifest.responseDigest.hex,
+    second.value.manifest.responseDigest.hex
+  )
+  assert.equal(
+    first.value.manifest.matchingRowsDigest.hex,
+    second.value.manifest.matchingRowsDigest.hex
+  )
+  assert.equal(first.value.manifest.responseDigest.rawWireBytesAvailable, false)
+})
+
 test('an empty WholeUtxo array yields an explicit empty index', async () => {
   const { value } = await run([])
   assert.equal(value.manifest.wholeUtxoCount, 0)
