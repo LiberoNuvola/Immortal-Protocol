@@ -24,7 +24,7 @@ use immortal/b1_pool_prize_context.{
 }
 use immortal/b1_pool_types.{pool_ticket_revealed_transition_matches}
 use immortal/reveal_types.{
-  BeaconPending, BeaconReady, BeaconTarget, B1PrizePoolDatum, Pending, PrizeDatum, Revealed,
+  BeaconPending, BeaconReady, BeaconTarget, B1PrizePoolDatum, Pending, PrizeDatum, PrizeStatus, Revealed,
 }
 
 /// Canonical pre-Reveal effective-pool definition from B1PrizePool.hs:
@@ -145,7 +145,7 @@ fn revealed_fixture_pool_after() -> B1PrizePoolDatum {
   }
 }
 
-fn revealed_fixture_prize(status: immortal/reveal_types.PrizeStatus, payout: Int, pool_hash: ScriptHash) -> PrizeDatum {
+fn revealed_fixture_prize(status: PrizeStatus, payout: Int, pool_hash: ScriptHash) -> PrizeDatum {
   PrizeDatum {
     ticket_policy: #"0a",
     ticket_name: #"01",
