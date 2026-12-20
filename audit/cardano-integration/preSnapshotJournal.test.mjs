@@ -116,7 +116,7 @@ test('rollback is a journal event and alternate branch survives a restart', asyn
     assert.equal(status.currentPoint.hash, pointOne.hash)
     const branchB = {
       parentPoint: pointOne,
-      point: { slot: 3, blockNo: 1, hash: '33'.repeat(32) },
+      point: { slot: 3, blockNo: 2, hash: '33'.repeat(32) },
       transactions: [{
         id: '40'.repeat(32),
         spends: 'inputs',
