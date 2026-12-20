@@ -98,6 +98,8 @@ cp "$(find "$M1/unpack/ogmios" -type f -name ogmios | head -n 1)" "$BIN/"
 cp "$(find "$M1/unpack/kupo" -type f -name kupo | head -n 1)" "$BIN/"
 chmod 0755 "$BIN"/*
 export PATH="$BIN:$PATH"
+# The standalone cardano-testnet executable must call the CLI from this same release bundle.
+export CARDANO_CLI="$BIN/cardano-cli"
 
 cardano-node --version
 cardano-cli version
@@ -106,7 +108,7 @@ ogmios --version
 kupo --version
 ~~~
 
-Verificare che node, CLI e cardano-testnet riportino tutti la release 11.0.1 e annotare gli output completi insieme agli SHA256 degli archivi.
+Verificare che tutti gli eseguibili provengano dallo stesso archivio Cardano 11.0.1 e annotare gli output completi insieme agli SHA256. Nel bundle Linux amd64 verificato, `cardano-node` riporta `11.0.1`, mentre `cardano-cli` riporta `11.0.0.0` e `cardano-testnet` riporta `cardano-node 11.0.0` (build contro `cardano-api/cardano-cli 11.0.0.0`): questi identificativi interni non vanno confusi con il tag del bundle. Il tool standalone `cardano-testnet` deve ricevere `CARDANO_CLI="$BIN/cardano-cli"`; senza questa variabile cerca `dist-newstyle/cache/plan.json` e `create-env` fallisce.
 
 ## 5. Creare il private testnet con due pool node
 
@@ -124,7 +126,7 @@ cardano-testnet create-env \
 
 Non usare l'opzione di ambiente temporaneo: il percorso deve restare stabile per poter essere referenziato da Ogmios e Kupo.
 
-Percorsi generati da cardano-testnet 11.0.1:
+Percorsi generati da `cardano-testnet` incluso nel bundle Cardano 11.0.1:
 - Config comune: $NET/configuration.yaml
 - Socket node 1: $NET/socket/node1/sock
 - Socket node 2: $NET/socket/node2/sock
