@@ -44,6 +44,7 @@ import {
 } from 'lucid-cardano'
 
 import wallet from './wallet'
+import { encodeTicketSerial } from './ticketIdentity'
 import { createCardanoExecutionAdapter } from '../Adapter/CARDANO/runtime/CardanoExecutionAdapter'
 import type { EconomicAdmissionWitness } from '../Adapter/CARDANO/runtime/EconomicAdmission'
 import { obtainAuthoritativeIssueAdmission, type AuthoritativeIssueAdmissionProvider } from './preRichIssueAdmissionBridge'
@@ -105,18 +106,6 @@ function constr(
   fields: Data[] = [],
 ): Constr<Data> {
   return new Constr(index, fields)
-}
-
-function strToHex(value: string): string {
-  return Array.from(
-    new TextEncoder().encode(value),
-  )
-    .map((byte) =>
-      byte
-        .toString(16)
-        .padStart(2, '0'),
-    )
-    .join('')
 }
 
 function beaconTargetToConstr(
@@ -837,13 +826,10 @@ export async function mintSerialNFT(
   // Ticket identity
   // ----------------------------------------------------------
 
-  const tokenNameAscii =
-    String(n)
-
-  const tokenNameHex =
-    strToHex(
-      tokenNameAscii,
-    )
+  const {
+    tokenNameAscii,
+    tokenNameHex,
+  } = encodeTicketSerial(n)
 
   const ticketNonce =
     opts.ticketNonce ?? n

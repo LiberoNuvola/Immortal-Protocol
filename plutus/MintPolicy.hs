@@ -8,6 +8,8 @@
 module MintPolicy
   ( mkPolicy
   , compiledPolicyFactory
+  , tokenNameFromInteger
+  , ticketSerialInRange
   ) where
 
 import PlutusLedgerApi.V2
@@ -19,6 +21,7 @@ import qualified PlutusTx.AssocMap as AssocMap
 
 import Beacon
   ( encodeBeaconTarget
+  , integerToBytes
   , sameTarget
   , ticketCommitment
   )
@@ -42,15 +45,20 @@ import OracleTypes
 -- Generic helpers
 -- ============================================================
 
-{-# INLINABLE integerToBuiltinByteString #-}
-integerToBuiltinByteString :: Integer -> BuiltinByteString
-integerToBuiltinByteString n =
-  consByteString n emptyByteString
-
 {-# INLINABLE tokenNameFromInteger #-}
 tokenNameFromInteger :: Integer -> TokenName
 tokenNameFromInteger n =
-  TokenName (integerToBuiltinByteString n)
+  TokenName (integerToBytes n)
+
+-- The TypeScript Counter parser uses Number.isSafeInteger. Since each Issue
+-- advances the Counter from n to n+1, the largest issuable serial is
+-- Number.MAX_SAFE_INTEGER - 1. This also keeps every name below Cardano's
+-- 32-byte asset-name limit.
+{-# INLINABLE ticketSerialInRange #-}
+ticketSerialInRange :: Integer -> Bool
+ticketSerialInRange n =
+     n >= 0
+  && n < 9007199254740991
 
 {-# INLINABLE listLength #-}
 listLength :: [a] -> Integer
@@ -594,6 +602,9 @@ mkPolicy
                 expectedName =
                   tokenNameFromInteger n
 
+                serialRangeValid =
+                  ticketSerialInRange n
+
                 mintOk =
                   mintedExactlyOneSerial
                     ownCs
@@ -641,6 +652,10 @@ mkPolicy
 
               in
                    traceIfFalse
+                     "MintPolicy: counter serial out of supported range"
+                     serialRangeValid
+
+                && traceIfFalse
                      "expected exactly one serial NFT with correct name"
                      mintOk
 
