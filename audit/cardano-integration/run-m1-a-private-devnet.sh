@@ -316,6 +316,51 @@ for _ in $(seq 1 180); do
 done
 [[ "$FIXTURE_VERIFIED" == "1" ]] || {
   cat "$EVIDENCE/fixture-verify.json" 2>/dev/null || true
+  echo "Collecting per-node transaction, mempool, tip and node-log diagnostics..."
+  TX_ID="$(jq -r '.txId // empty' "$EVIDENCE/fixture-submit.json")"
+  FUNDING_INPUT="$(jq -r '.fundingInput // empty' "$EVIDENCE/fixture-prepare.json")"
+  for NODE_ID in 1 2; do
+    SOCKET="$NET/socket/node$NODE_ID/sock"
+    CARDANO_NODE_SOCKET_PATH="$SOCKET" CARDANO_NODE_NETWORK_ID="$MAGIC" \
+      "$BIN/cardano-cli" query tip > "$EVIDENCE/node$NODE_ID-tip-after-submit.json" 2>&1 || true
+    if [[ -n "$TX_ID" ]]; then
+      CARDANO_NODE_SOCKET_PATH="$SOCKET" CARDANO_NODE_NETWORK_ID="$MAGIC" \
+        "$BIN/cardano-cli" query tx-mempool exists "$TX_ID" --cardano-mode --testnet-magic "$MAGIC" \
+        > "$EVIDENCE/node$NODE_ID-mempool-tx-status.txt" 2>&1 || true
+      CARDANO_NODE_SOCKET_PATH="$SOCKET" CARDANO_NODE_NETWORK_ID="$MAGIC" \
+        "$BIN/cardano-cli" query utxo --tx-in "$TX_ID#0" --cardano-mode --testnet-magic "$MAGIC" \
+        > "$EVIDENCE/node$NODE_ID-minted-output-utxo.json" 2>&1 || true
+    fi
+    if [[ -n "$FUNDING_INPUT" ]]; then
+      CARDANO_NODE_SOCKET_PATH="$SOCKET" CARDANO_NODE_NETWORK_ID="$MAGIC" \
+        "$BIN/cardano-cli" query utxo --tx-in "$FUNDING_INPUT" --cardano-mode --testnet-magic "$MAGIC" \
+        > "$EVIDENCE/node$NODE_ID-funding-input-utxo.json" 2>&1 || true
+    fi
+  done
+
+  if [[ -d "$NET/logs" ]]; then
+    find "$NET/logs" -type f -print | sort > "$EVIDENCE/node-log-inventory.txt"
+    while IFS= read -r NODE_LOG; do
+      [[ -f "$NODE_LOG" ]] || continue
+      BASE="$(echo "$NODE_LOG" | sed "s#^$NET/logs/##" | tr '/' '_')"
+      cp "$NODE_LOG" "$EVIDENCE/node-log-$BASE" 2>/dev/null || true
+    done < "$EVIDENCE/node-log-inventory.txt"
+    for NODE_LOG in "$NET"/logs/node*/stderr.log "$NET"/logs/node*/stdout.log; do
+      [[ -f "$NODE_LOG" ]] || continue
+      echo "--- $NODE_LOG (last 100 lines) ---"
+      tail -n 100 "$NODE_LOG" || true
+    done
+  else
+    echo "No $NET/logs directory was created by cardano-testnet."
+  fi
+  for DIAGNOSTIC in "$EVIDENCE"/node*-tip-after-submit.json \
+      "$EVIDENCE"/node*-mempool-tx-status.txt \
+      "$EVIDENCE"/node*-minted-output-utxo.json \
+      "$EVIDENCE"/node*-funding-input-utxo.json; do
+    [[ -f "$DIAGNOSTIC" ]] || continue
+    echo "--- $DIAGNOSTIC ---"
+    cat "$DIAGNOSTIC"
+  done
   die "The non-zero M1TEST fixture was not observed on node A"
 }
 
