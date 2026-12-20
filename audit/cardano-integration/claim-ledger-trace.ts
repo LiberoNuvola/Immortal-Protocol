@@ -668,6 +668,10 @@ const canonicalHaskellPrizeScript = scripts.prizeValidator as Script
  * Prize hash, preserving cross-datum/address consistency.
  */
 const aikenClaimV3Candidate = process.env.IMMORTAL_CLAIM_AIKEN_V3 === '1'
+const aikenB1PoolV3Candidate = process.env.IMMORTAL_B1_AIKEN_V3 === '1'
+if (aikenB1PoolV3Candidate && !aikenClaimV3Candidate) {
+  throw new Error('Aiken B1 Pool Claim requires the paired Aiken V3 Prize candidate')
+}
 if (aikenClaimV3Candidate) {
   const blueprint = JSON.parse(readFileSync('poc/aiken-reveal-parity/plutus.json', 'utf8')) as {
     preamble?: { plutusVersion?: string }
@@ -692,15 +696,58 @@ if (aikenClaimV3Candidate) {
     ),
   } as Script
   const aikenPrizeHash = validatorToScriptHash(aikenPrizeScript).toLowerCase()
-  const aikenBoundPoolScript = buildB1PrizePool(
-    aikenPrizeHash,
-    keyHash,
-    fixtureOracleStatePolicyId,
-    ORACLE_STATE_TOKEN_NAME_HEX,
-    testPolicyId,
-    poolTokenNameHex,
-  ) as unknown as Script
-  const aikenBoundPoolHash = validatorToScriptHash(aikenBoundPoolScript).toLowerCase()
+
+  let aikenBoundPoolScript: Script
+  let aikenBoundPoolHash: string
+  let poolBackend: 'aiken-v3' | 'haskell-v2'
+  if (aikenB1PoolV3Candidate) {
+    const poolMatches = (blueprint.validators ?? []).filter(
+      (validator) => validator.title?.endsWith('.pre_rich_b1_pool.spend'),
+    )
+    if (poolMatches.length !== 1 || !poolMatches[0].compiledCode || !poolMatches[0].hash) {
+      throw new Error('Aiken Claim expected exactly one compiled B1 Pool V3 validator')
+    }
+    const unparameterizedPool = {
+      type: 'PlutusV3',
+      script: poolMatches[0].compiledCode,
+    } as Script
+    if (validatorToScriptHash(unparameterizedPool).toLowerCase() !== poolMatches[0].hash.toLowerCase()) {
+      throw new Error('Aiken Claim B1 Pool blueprint hash mismatch')
+    }
+    aikenBoundPoolScript = {
+      type: 'PlutusV3',
+      script: evolutionApplyParamsToScript(
+        poolMatches[0].compiledCode,
+        [
+          aikenPrizeHash,
+          testPolicyId,
+          poolTokenNameHex,
+          fixtureOracleStatePolicyId,
+          ORACLE_STATE_TOKEN_NAME_HEX,
+          keyHash,
+        ],
+      ),
+    } as Script
+    poolBackend = 'aiken-v3'
+  } else {
+    aikenBoundPoolScript = buildB1PrizePool(
+      aikenPrizeHash,
+      keyHash,
+      fixtureOracleStatePolicyId,
+      ORACLE_STATE_TOKEN_NAME_HEX,
+      testPolicyId,
+      poolTokenNameHex,
+    ) as unknown as Script
+    poolBackend = 'haskell-v2'
+  }
+  aikenBoundPoolHash = validatorToScriptHash(aikenBoundPoolScript).toLowerCase()
+  if (
+    aikenB1PoolV3Candidate &&
+    Buffer.from(aikenBoundPoolScript.script, 'hex').length >= 16_384
+  ) {
+    throw new Error('Aiken Claim B1 Pool script reaches/exceeds Cardano transaction-size ceiling')
+  }
+
   Object.assign(scripts, {
     prizeValidator: aikenPrizeScript,
     prizeHash: aikenPrizeHash,
@@ -715,9 +762,13 @@ if (aikenClaimV3Candidate) {
     existingV3CarrierModified: false,
     productionOracleQualified: false,
     plutusVersion: 'v3',
+    prizeBackend: 'aiken-v3',
+    poolBackend,
     aikenPrizeHash,
     aikenPrizeBytes: Buffer.from(aikenPrizeScript.script, 'hex').length,
     aikenBoundPoolHash,
+    aikenBoundPoolScriptType: aikenBoundPoolScript.type,
+    aikenBoundPoolScriptBytes: Buffer.from(aikenBoundPoolScript.script, 'hex').length,
     transactionSizeLimitBytes: Number(protocolParameters.maxTxSize),
     localYaciOnly: true,
     deploymentGateClosed: true,
@@ -1573,8 +1624,24 @@ assertCardanoObservedTransitionBinding(observedEvidence, {
   transactionRef: txHash,
 })
 
+const claimBackend = aikenB1PoolV3Candidate
+  ? 'aiken-v3-prize+aiken-v3-b1-pool'
+  : aikenClaimV3Candidate
+    ? 'aiken-v3-prize+haskell-v2-b1-pool'
+    : 'haskell-v2-prize+haskell-v2-b1-pool'
+const claimArtifactSuffix = aikenB1PoolV3Candidate ? '-aiken-v3-b1-pool' : ''
+
 const evidence = {
   purpose: 'C3 real-local-yaci-cardano-claim-conformance',
+  backend: claimBackend,
+  scripts: {
+    prizeHash: scripts.prizeHash,
+    b1PoolHash: scripts.b1PrizePoolHash,
+    prizeScriptType: (scripts.prizeValidator as Script).type,
+    poolScriptType: (scripts.b1PrizePool as Script).type,
+    prizeScriptBytes: Buffer.from((scripts.prizeValidator as Script).script, 'hex').length,
+    poolScriptBytes: Buffer.from((scripts.b1PrizePool as Script).script, 'hex').length,
+  },
   claimFixture: 'synthetic-revealed-state-not-production-issue-or-reveal-evidence',
   environment: 'local-yaci-devnet',
   bootstrapHash,
@@ -1642,11 +1709,11 @@ const evidence = {
 }
 
 writeFileSync(
-  'audit/yaci-evidence/claim-transition.json',
+  'audit/yaci-evidence/claim-transition' + claimArtifactSuffix + '.json',
   JSON.stringify(evidence, null, 2),
 )
 writeFileSync(
-  'audit/yaci-evidence/claim-tx.cbor',
+  'audit/yaci-evidence/claim-tx' + claimArtifactSuffix + '.cbor',
   Buffer.from(txCbor, 'hex'),
 )
 
@@ -1656,12 +1723,14 @@ if (!txUtxosResponse.ok) {
 }
 const txUtxos = await txUtxosResponse.json()
 writeFileSync(
-  'audit/yaci-evidence/claim-ledger-utxos.json',
+  'audit/yaci-evidence/claim-ledger-utxos' + claimArtifactSuffix + '.json',
   JSON.stringify(txUtxos, null, 2),
 )
 
 console.log(JSON.stringify({
   claimResult: 'PASS',
+  backend: claimBackend,
+  scriptHashes: { prize: scripts.prizeHash, b1Pool: scripts.b1PrizePoolHash },
   transactionRef: txHash,
   bootstrapHash,
   consumedUtxos: [
