@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { join, resolve } from 'node:path'
 
 import {
+  parseFixtureTransactionId,
   selectLargestFundedUtxo,
   serializeFixtureSubmissionMarker,
   sumFixtureAssetQuantity,
@@ -140,6 +141,14 @@ test('fails closed when no funded test UTxO exists', () => {
     }),
     /M1_FIXTURE_NO_FUNDED_TEST_UTXO/
   )
+})
+
+test('parses exactly one Cardano transaction id from CLI output', () => {
+  const txId = 'ab'.repeat(32)
+  assert.equal(parseFixtureTransactionId(txId + '\\n'), txId)
+  assert.equal(parseFixtureTransactionId('Transaction ID: ' + txId), txId)
+  assert.throws(() => parseFixtureTransactionId('no transaction id'), /M1_FIXTURE_TXID_INVALID/)
+  assert.throws(() => parseFixtureTransactionId(txId + ' ' + 'cd'.repeat(32)), /M1_FIXTURE_TXID_INVALID/)
 })
 
 test('sums only the exact fixture policy and asset name using BigInt', () => {
