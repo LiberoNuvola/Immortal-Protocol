@@ -680,3 +680,17 @@ The Issue #49 readiness audit now traces the unresolved target-authentication ga
 Therefore G2 is specifically **BLOCKED on authenticated target origin/provenance**, not on the encoding/hash primitive. No mainchain schedule, round mapping, selector, time rule, or proof source is selected. B1 publisher authorization remains distinct from target selection; B3/B4 are not silently introduced as fallback.
 
 Full source-level triangulation and exact blob identifiers are recorded in [Issue #49 Factory Readiness audit](https://github.com/LiberoNuvola/Immortal-Protocol/blob/work/immortal-green-closure/docs/COORDINATION/AGENT-B-ISSUE49-TRUSTLESS-FACTORY-READINESS-2026-11-08.md). No source, ABI, V3 carrier, Reveal, economics, 500×, deployment, or `main` changes.
+
+
+## G2 triangulation — authoritative source check completed (2026-12-20)
+
+The companion Issue #49 readiness audit cross-checked the PRE-RICH Constitution, the B3 canonicality specification, application/deployment config, current mint/create-round source, and Materios storage/proof research.
+
+**Result:** no existing production-authoritative mapping was identified for `roundId -> checkpointRef/mainchainRef`.
+
+- Constitution Articles 1–4 prohibit backend, relayer, API/provider or human from becoming economic canonicality authority; economic conditions must be validator-verifiable and/or bound to authenticated on-chain state. B1 is not B3.
+- B3 canonicality specification already requires immutable `checkpointRef=f(roundId)` before ticket commitments, but expressly leaves the exact deterministic function and its Materios genesis, checkpoint/finality, timeout and stale rules to be specified.
+- Materios `orinq-receipts::Anchors` storage schema and raw storage key are known; `submit_anchor` accepts caller-provided `anchor_id`. The SDK's `SHA256(rootHash || manifestHash)` is only an observed producer convention, not adopted PRE-RICH canonical binding. Storage inclusion at a chosen key does not authenticate its semantic relation to the round.
+- Browser/deployment `src/config.ts` has ordinary env config, not authenticated adopted governance state for target resolution. `src/mint.ts`/ `src/createRound.ts` still permit caller-provided target and synthetic default; `relayer/beaconProvider.js` obtains the B1 observation from a configurable Materios API.
+
+**Disposition:** G2 remains BLOCKED on a normative/adopted target-selection rule plus its authenticated ledger representation/proof. No schedule, checkpoint selector, stale/timeout policy, SDK convention, or provider fallback is invented. Details and source identifiers are in [Issue #49 Factory Readiness](https://github.com/LiberoNuvola/Immortal-Protocol/blob/work/immortal-green-closure/docs/COORDINATION/AGENT-B-ISSUE49-TRUSTLESS-FACTORY-READINESS-2026-11-08.md). No source/ABI, V3 carrier, Reveal, economics, 500×, deployment, or `main` changes.
