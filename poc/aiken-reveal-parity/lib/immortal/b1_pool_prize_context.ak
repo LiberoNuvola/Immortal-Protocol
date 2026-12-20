@@ -617,25 +617,39 @@ test ticket_claimed_context_rejects_wrong_claim_amount() {
 }
 
 
-/// Pool-side TicketExpired Prize-context slice. The transaction's own finite
-/// lower validity bound must reach expires_at; expiry is never accepted from a
-/// caller-supplied timestamp. Pool reserve/count accounting remains a separate
-/// predicate, and this helper is not a complete validator branch.
+/// Pool-side TicketExpired Prize-context contract extracted from B1PrizePool.hs.
+/// The transaction's own finite lower validity bound must reach expires_at.
+/// Both supported lifecycle branches are preserved: Pending with a pending or
+/// ready beacon and zero payout; Revealed with a ready beacon and non-negative
+/// payout. Pool accounting and exact physical Value conservation remain
+/// separate predicates; this helper is not a complete validator branch.
 pub fn ticket_expired_prize_context_is_valid(
   tx: transaction.Transaction,
   prize_hash: ScriptHash,
   expected_pool_hash: ScriptHash,
 ) -> Bool {
   when only_prize_input(tx, prize_hash) is {
-    Some(before) ->
-      before.datum.prize_pool_hash == expected_pool_hash
-        && before.datum.status == Pending
-        && before.datum.prize_amount == 0
-        && before.datum.price_usdm > 0
+    Some(before) -> {
+      let prize = before.datum
+      prize.prize_pool_hash == expected_pool_hash
+        && prize.price_usdm > 0
         && when tx.validity_range.lower_bound.bound_type is {
-          interval.Finite(lower) -> lower >= before.datum.expires_at
+          interval.Finite(lower) -> lower >= prize.expires_at
           _ -> False
         }
+        && (
+          (
+            prize.status == Pending
+              && (prize.beacon_status == BeaconPending || prize.beacon_status == BeaconReady)
+              && prize.prize_amount == 0
+          )
+            || (
+              prize.status == Revealed
+                && prize.beacon_status == BeaconReady
+                && prize.prize_amount >= 0
+            )
+        )
+    }
     None -> False
   }
 }
@@ -859,4 +873,27 @@ test ticket_issued_context_rejects_empty_ticket_name() {
     assets.zero,
   )
   !ticket_issued_prize_context_is_valid(tx, test_prize_hash, 100)
+}
+
+
+test ticket_expired_context_accepts_revealed_ready_with_positive_payout() {
+  let datum = test_revealed_datum(250)
+  let ref = test_prize_ref(0)
+  let tx = test_prize_tx_with_lower_bound(
+    [test_prize_input(ref, test_prize_hash, transaction.InlineDatum(datum))],
+    [],
+    1_000,
+  )
+  ticket_expired_prize_context_is_valid(tx, test_prize_hash, test_other_hash)
+}
+
+test ticket_expired_context_accepts_revealed_ready_with_zero_payout() {
+  let datum = test_revealed_datum(0)
+  let ref = test_prize_ref(0)
+  let tx = test_prize_tx_with_lower_bound(
+    [test_prize_input(ref, test_prize_hash, transaction.InlineDatum(datum))],
+    [],
+    1_000,
+  )
+  ticket_expired_prize_context_is_valid(tx, test_prize_hash, test_other_hash)
 }
