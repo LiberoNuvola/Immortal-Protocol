@@ -413,10 +413,18 @@ jobs:
           IMMORTAL_REVEAL_AIKEN_V3: "1"
         run: node --import tsx/esm audit/cardano-integration/reveal-ledger-trace.ts
 
-      - name: Execute active Aiken V3 economic Reveal transition trace
+      - name: Execute active Aiken V3 economic Reveal transition trace (Haskell V2 Pool reference)
         id: jev_reveal
         env:
           IMMORTAL_REVEAL_AIKEN_V3: "1"
+        run: node --import tsx/esm audit/cardano-integration/reveal-ledger-trace.ts
+
+      - name: Execute paired Aiken V3 Prize + B1 Pool TicketRevealed on local Yaci
+        id: aiken_b1_revealed_ledger
+        if: always() && steps.aiken-reveal-build.outcome == 'success'
+        env:
+          IMMORTAL_REVEAL_AIKEN_V3: "1"
+          IMMORTAL_B1_AIKEN_V3: "1"
         run: node --import tsx/esm audit/cardano-integration/reveal-ledger-trace.ts
 
       - name: Execute opt-in sequential Aiken V3 Reveal headroom queue characterization
