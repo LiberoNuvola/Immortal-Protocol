@@ -520,3 +520,50 @@ A valid SHA-256 commitment or deterministic replay establishes consistency of su
 Do not treat canonicalized Haskell replay as on-chain governance truth. Do not invent a credential mapping, PRE snapshot witness, event-to-UTxO bridge, config datum, signer/committee, or governance publication policy. The next normative/engineering gate must specify and authenticate these bindings before Factory can consume them.
 
 No implementation or normative changes authorized by this audit; all V3 carrier, Reveal, economics, 500× and main remain untouched.
+
+
+## 2026-12-20 addendum — reusable IMMORTAL/Cardano binding mechanisms reviewed
+
+This pass searched the repository for an already implemented authority carrier, protocol declaration, adapter binding, or configuration UTxO that Issue #49 could reuse without inventing semantics.
+
+### Candidate mechanisms and their exact limits
+
+**A. Genesis regime carrier + one-shot mint policy** (`docs/COORDINATION/GENESIS-CARRIER-SINGLETON-AUTHORITY-v0.1.md`, `PRE-RICH/profile/GenesisCarrierMintPolicy.hs`, `PRE-RICH/onchain/GenesisRegimeCarrier.hs`):
+- Reusable pattern: one-shot token identity anchored to a seed `TxOutRef`, with carrier validator conserving the token.
+- Existing correction explicitly says one-shot-per-seed is not a global singleton: the seed is caller-supplied; validator datum supplies carrier policy/name and source identities; independent seeds may create parallel carriers; first-Issue consumer does not bind to the carrier.
+- Hence it is a useful engineering pattern for a uniquely identified state object, but it does not solve adopted-governance provenance or Factory authorization as currently implemented.
+
+**B. Protocol Declaration Layer** (`docs/04-guides/13_PROTOCOL_DECLARATION_LAYER_v0.1.md`):
+- Correctly projects authoritative observations to public state/activity/operational/beacon declarations.
+- Explicitly non-normative, presentation/observability only; cannot approve, create, or infer economic transitions.
+- Not an authority bridge or candidate configuration carrier.
+
+**C. Cardano Adapter boundary** (`docs/IMMORTAL-ADAPTER-PRE-RICH-COMPLETE-SYSTEM-MAP.md`, adapter docs):
+- Adapter transports, realizes, observes and normalizes ledger evidence; it must not acquire economic authority.
+- This is a good place for a typed proof/witness interface only after the normative authority predicate and ledger representation exist. The adapter cannot manufacture the missing authority.
+
+**D. Existing PRE-RICH Registry datum and GameRoundCommitment** (`src/registryFlow.ts`, `plutus/Types.hs`, `plutus/Beacon.hs`):
+- GameRoundCommitment binds gameId, roundId, configHash and protocolVersion with a domain-separated SHA-256 digest.
+- Comments/source explicitly characterize it as integrity/binding only; it does not contain Materios data or derive/authenticate target origin.
+- The canonical seven-field Registry datum does not store/authenticate that off-chain commitment. BeaconTarget remains caller-supplied. No safe reuse as an adopted config state without changing normative/ledger binding (not authorized here).
+
+**E. Governance authority model** (`GOV-30` discussion draft):
+- Explicitly non-normative/no implementation authorization. It distinguishes issuer, signer, verifier/appraiser, relying authority, admission gate and adapter executor.
+- Useful vocabulary for cross-boundary review, not an already selected governance key/committee/envelope or trusted issuer mechanism. No adoption implied.
+
+### Design boundary identified
+
+The repository contains reusable *mechanics* (one-shot UTxO identity, deterministic commitment, ledger state-machine carrier, adapter witness transport), but no already-qualified *authority composition* that proves all of:
+1. adopted proposal and exact application-config bytes/version;
+2. authentic and complete PRE voting-start snapshot and voter credential binding;
+3. finalization/challenge/adoption/conformance/canonicalization state;
+4. canonical ledger publication of that adopted config;
+5. Factory consuming exactly that canonical config and deriving the target under its approved rule.
+
+The Constitution's anti-discretion rule means these mechanics cannot be composed by simply trusting a seed chooser, publisher signature, relayer, datum field, API or deterministic replay. Such a composition needs a normative decision defining authorized derivation and ledger-verifiable predicates.
+
+### Result
+
+No existing candidate can be reused as a plug-in to close G1/G2 today. The Genesis one-shot carrier is the closest state-identity pattern, but its own audited global authority binding remains OPEN; the protocol declaration is explicitly non-authoritative; the adapter is evidence/transport; and the round commitment is only integrity binding.
+
+G1/G2 remain BLOCKED. No new key, quorum, datum, governance-to-UTxO bridge, round schedule, target function, source identity pin, validator/ABI, or deployment was invented or implemented.
