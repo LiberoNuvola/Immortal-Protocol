@@ -599,3 +599,33 @@ To progress G1, a normative decision must first state the authoritative relation
 This is an identification of missing predicates, not authorization to select a key/committee, voting credential scheme, datum schema, serialization migration, Plutus validator, or Factory interface. Existing GOV-27 evidence refs and SHA commitment are not adequate by themselves to bridge that gap.
 
 **Disposition:** G1 remains BLOCKED. G2 remains BLOCKED separately: target origin/round-to-checkpoint derivation and Materios source identity/finality policy are not authenticated by the governance contract. No source, ABI, economics, V3, Reveal, 500× or deployment changes made.
+
+
+## 2026-12-20 addendum — PRE snapshot boundary and voter credential binding
+
+Focused source inspection of the frozen Phase 2 contract and `IMMORTAL/governance/Governance.hs` / `GovernanceAuthorization.hs` establishes the following precise distinction.
+
+### Normative-facing snapshot semantics
+
+The Phase 2 contract requires eligibility and weight to be frozen at the voting-start snapshot, with linear PRE weight `V(P)=P`, direct non-recursive conserving delegation, and deterministic quorum/approval predicates. It names the snapshot timing point (“voting start”), but does not specify a cryptographic PRE distribution artifact or a Cardano ledger boundary proof.
+
+### Data representation and validation in the inspected Haskell model
+
+- `EntityId` is an `Integer`; `Snapshot` contains `snapshotId`, `snapshotAt`, and caller-supplied `[(EntityId, Weight)]`.
+- `snapshotValid` checks nonnegative timestamp, positive weights, and distinct entity IDs. It does not check a Cardano network/slot/block hash, PRE policy ID/asset name, total supply conservation, complete UTxO-derived aggregation, or a credential-to-entity binding.
+- `Vote` records proposal ID, voter EntityId, choice and timestamp; it has no credential/signature/transaction-context field. `Delegation` similarly records entity IDs only.
+- `GovernanceAuthorization.authorizationValid` maps event types to actor classes (e.g. `Voter`, `Delegate`); it does not authenticate the actor's Cardano credential. `evidenceValid` accepts nonempty evidence-reference strings, not authenticated evidence.
+
+### Minimum missing predicates (identification only)
+
+Before G1 can claim trustless PRE governance, a future normative specification must define and independently review at least:
+
+1. **Snapshot boundary identity:** exact network, PRE asset identity (policy ID + asset name), voting-start ledger point (slot plus block/hash identity), and ruleset/proposal binding.
+2. **Distribution completeness/authenticity:** proof that eligible entity leaves and linear PRE quantities are complete and aggregate to the PRE quantity at that exact boundary, including explicit treatment of excluded/controlled addresses and multi-address aggregation.
+3. **Canonical entity identity:** deterministic mapping from each governance EntityId to the Cardano credential(s) controlling the counted PRE; split/duplicate identities cannot inflate weight.
+4. **Vote/delegation authorization:** a verifiable credential witness and binding to the snapshot leaf for every actor action, plus duplicate-vote and delegated/direct exclusivity enforcement at the authoritative boundary.
+5. **Verification boundary:** explicit distinction between cryptographically verified on-chain predicates and typed external observations; fail closed for missing, stale, wrong-network, wrong-asset, replayed, conflicting or revoked proof/authority.
+
+The frozen linear voting semantics do not themselves select a snapshot technology, credential scheme, key/committee, custody model or transfer regime. No such choice is authorized by this audit. The PRE staking/reward specification is separate and cannot be used to infer governance eligibility or cadence.
+
+**Disposition:** G1 remains BLOCKED. This addendum narrows the missing requirement to source authenticity/completeness and entity-to-credential authorization, not to the already-frozen vote arithmetic. G2 remains independently BLOCKED. Documentation-only; no validator, datum, ABI, source, economics, V3, Reveal, 500×, deployment or `main` changes.
