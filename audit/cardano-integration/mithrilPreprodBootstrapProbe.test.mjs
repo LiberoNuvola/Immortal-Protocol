@@ -32,6 +32,7 @@ function detail(record = snapshot(), overrides = {}) {
     certificate_hash: record.certificate_hash,
     network: 'preprod',
     immutables: { average_size_uncompressed: 65_000_000 },
+    ancillary: { size_uncompressed: 1_100_000_000 },
     ...overrides
   }
 }
@@ -73,6 +74,7 @@ test('requires snapshot detail to agree with list metadata and release-preprod n
   const result = validatePreprodSnapshotDetail(detail(), selected)
   assert.equal(result.network, 'preprod')
   assert.equal(result.probeImmutableFileNumber, 2399)
+  assert.equal(result.ancillarySizeUncompressed, 1_100_000_000)
   assert.throws(() => validatePreprodSnapshotDetail(
     detail(snapshot(), { network: 'preview' }), selected
   ), /MITHRIL_PREPROD_SNAPSHOT_NETWORK_MISMATCH/)
@@ -102,6 +104,8 @@ test('builds a certificate-and-partial-membership report without promoting sourc
   assert.equal(report.code, 'MITHRIL_CERTIFICATE_CHAIN_AND_PARTIAL_IMMUTABLE_MEMBERSHIP_VERIFIED')
   assert.equal(report.verifiedImmutableRange.start, 2399)
   assert.equal(report.verifiedImmutableRange.ancillaryIncluded, false)
+  assert.equal(report.verifiedImmutableRange.ancillarySizeUncompressedExcluded, 1_100_000_000)
+  assert.equal(report.trustBoundary.ancillaryFilesIncluded, false)
   assert.equal(report.verifiedImmutableRange.downloadedFiles.find(x => x.path === 'db/empty-marker').sizeBytes, 0)
   assert.equal(report.verifiedImmutableRange.totalDownloadedBytes, 1024)
   assert.equal(report.trustBoundary.sourceAuthority, 'NOT_ESTABLISHED')
