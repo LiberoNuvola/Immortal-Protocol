@@ -40,6 +40,13 @@ function requirePositiveInteger(value, field) {
   return value
 }
 
+function requireNonNegativeInteger(value, field) {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    fail('MITHRIL_PREPROD_INVALID_INTEGER:' + field)
+  }
+  return value
+}
+
 function sha256Hex(value) {
   return createHash('sha256').update(value).digest('hex')
 }
@@ -170,7 +177,7 @@ export function buildMithrilPreprodProbeReport({
   const files = downloadedFiles.map((file, index) => {
     requireObject(file, 'downloadedFiles[' + index + ']')
     const relativePath = requireString(file.path, 'downloadedFiles.path')
-    const size = requirePositiveInteger(file.sizeBytes, 'downloadedFiles.sizeBytes')
+    const size = requireNonNegativeInteger(file.sizeBytes, 'downloadedFiles.sizeBytes')
     const digest = requireString(file.sha256, 'downloadedFiles.sha256')
     if (!HEX_256.test(digest)) fail('MITHRIL_PREPROD_DOWNLOADED_FILE_DIGEST_INVALID')
     return Object.freeze({ path: relativePath, sizeBytes: size, sha256: digest })
