@@ -182,3 +182,37 @@ Until these conditions pass, source authority remains `NOT_ESTABLISHED`.
 - No 500× multiplier, economic constant, payout rule or ledger validator was modified.
 - No Preprod/Mainnet wallet, signing key, transaction or state mutation was used by run #34.
 - No production bootstrap source is authorized by this evidence record.
+
+
+## 7. Final hardening rerun — run #36
+
+After the first successful qualification in run #34, the process-path resolver was centralized and a regression test was added for a relative socket argument traversing a symlinked directory. The same canonical resolver is now applied to Cardano node and Ogmios process paths, including Ogmios `--node-socket` and `--node-config` relative to the process's actual working directory.
+
+The exact revised source was exercised by [M1-A run #36](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50710846875):
+
+- Tested HEAD: `bde34661aa9d2a5e6f154b1c1ffa0b233dc89004`
+- Run conclusion: `success`
+- Test suite: **110 passed, 0 failed, 0 skipped**
+- Evidence files: **29/29 SHA-256 checks passed**
+- Artifact: `m1-a-private-devnet-live-36`
+- Artifact ID: `17399829666`
+- Artifact archive SHA-256: `14d299cf7ed01c81ae4f73d1354111235bb4dd418e77f1c1ec99440622370274`
+
+The new run again passed `NODE_PROCESS_TO_SOCKET_BINDING_VERIFIED` and `WHOLE_UTXO_DUAL_NODE_AND_KUPO_EXACT_MATCH`.
+
+Run #36's fixed point was slot `46`, block `2`, hash `4500adf038db4a5f311d409c6bb0a8d1873d53b186def477849b48b968a047a7`. It returned 9 Whole-UTxO rows per node and 100 M1TEST units in one matching output.
+
+- Whole-UTxO response-set digest: `22010a8549056eff8dd104f8e204c527a69454de9415f79548fad89b09f9a257`
+- Target-asset PRE index digest: `221b9140c8e0c157a7044e9c3cd3708a787e9545e8ab003163b517c3066e3cf4`
+- Target-asset Merkle-sum root: `c02882d8b8754b7d140a6f3a40e5650dcc63bd079f42f59876ed691e941da73b`
+
+Run #36 process bindings:
+
+| Replica | Cardano PID | Ogmios PID | Listener PID |
+|---|---:|---:|---:|
+| A | 2428 | 2484 | 2484 |
+| B | 2431 | 2485 | 2485 |
+
+The process/configuration fingerprints remained stable across this run: Cardano node binary `8ba95b65c2905e0049057a76e1b99e4ad5456e8c834346a8ff08dc4ba7e67eba`, Ogmios binary `73881dc5f9a6ad2831381c449c87b8620fb39f81f4c085e3a32965b925d9af57`, and node configuration `826857c294bef293610c6a7adc50c50899cdcd8353af66f522b0e3c4593e6d08`.
+
+**Current M1-A disposition:** PASS on run #36 / HEAD `bde34661`. Run #34 remains historical evidence; run #36 is the latest full live qualification after the symlink regression test and resolver refactor. The trust boundary is unchanged: `authority: NOT_ESTABLISHED`, `runnerHostIndependence: NOT_ESTABLISHED`, and `productionCompletenessClaim: false`.
