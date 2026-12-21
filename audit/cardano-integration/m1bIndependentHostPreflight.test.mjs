@@ -53,6 +53,8 @@ test('passes bounded host prerequisites but never promotes source authority', ()
   assert.equal(report.authorityBoundary.hostOperatorIndependence, 'NOT_ESTABLISHED')
   assert.equal(report.authorityBoundary.fullUtxoCompleteness, 'NOT_ESTABLISHED')
   assert.equal(report.authorityBoundary.ancillaryFilesIncluded, false)
+  assert.equal(Object.hasOwn(report.observed, 'attestationIdentifierDigests'), false)
+  assert.equal(report.observed.hostAttestationSha256, 'c'.repeat(64))
 })
 
 test('blocks GitHub-hosted runners even when the remaining measurements pass', () => {
