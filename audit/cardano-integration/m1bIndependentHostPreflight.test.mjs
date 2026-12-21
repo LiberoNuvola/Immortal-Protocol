@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 import {
   M1B_INDEPENDENT_HOST_PROFILE,
@@ -143,4 +144,13 @@ test('accepts 24 GB on OnDisk but never lowers to the unconfirmed 8 GB figure', 
   assert.equal(report.status, 'PREFLIGHT_PASS_REQUIRES_EXTERNAL_INDEPENDENCE_REVIEW')
   assert.equal(report.profile.ledgerBackend, 'OnDisk')
   assert.ok(report.checks.find(item => item.id === 'memory_24gb').status === 'PASS')
+})
+
+test('workflow must be dispatched only from reviewed main and never from a topic branch', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/m1-b-independent-preprod-host-preflight.yml', import.meta.url), 'utf8')
+  assert.match(workflow, /workflow_dispatch:/)
+  assert.doesNotMatch(workflow, /^\s{2}push:/m)
+  assert.match(workflow, /^\s{4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main'$/m)
+  assert.match(workflow, /runs-on: \[self-hosted, linux, x64, m1b-independent-cardano-preprod\]/)
+  assert.match(workflow, /permissions:\n  contents: read/)
 })
