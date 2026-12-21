@@ -1,0 +1,154 @@
+# Agent B — M1-B independent Preprod host preflight
+
+**Date:** 2026-12-21  
+**Branch:** `work/immortal-green-closure`  
+**Classification:** HOST CAPACITY + EXTERNAL ATTESTATION PRESENCE CHECK; NOT A RESTORE; NOT SOURCE AUTHORITY  
+**Status before execution on a qualifying external host:** `NOT_RUN`
+
+## 1. Purpose and strict boundary
+
+M1-A Whole-UTxO/process provenance, the M1-B private-ledger adversarial fixture, and the Mithril Preprod partial-immutable probe remain passed at their previously recorded scope. The next missing experiment is an independent Cardano node reconstruction and exact-point Whole-UTxO comparison.
+
+This addition prepares that experiment without pretending that an independent host exists. It introduces:
+
+- a local, deterministic Linux host preflight with contract tests;
+- a manual-only GitHub Actions workflow restricted to a dedicated self-hosted runner label;
+- a private host/operator attestation file whose original values are never uploaded to this public repository's Actions artifact;
+- a public evidence report containing measurements and SHA-256 commitments, not raw host IDs, operator IDs, provider references, or file paths.
+
+A successful preflight means only that measured host prerequisites and required evidence files are present. It does **not** prove independence, restore a Cardano database, reconstruct ledger state, query Whole-UTxO, or authorize `sourceAuthority`.
+
+## 2. Prerequisites enforced
+
+| Requirement | Gate |
+|---|---|
+| OS / architecture | Linux x86_64 |
+| Process identity | Dedicated non-root user |
+| CPU | At least 2 logical cores; at least 1.6 GHz where the OS reports a reliable frequency |
+| RAM | At least 24,000,000,000 bytes |
+| Free storage | At least 300,000,000,000 bytes on the actual restore filesystem; 350,000,000,000 bytes recommended |
+| Cardano node | `cardano-node` >= `11.2.4` |
+| Mithril client | Exactly pinned release binary version `0.14.5+bf2724d` and official `.deb` package SHA-256 |
+| Mithril Genesis Verification Key | Exact approved SHA-256, loaded from a path outside the repository checkout |
+| Out-of-band digest | Separately supplied at workflow dispatch and equal to the approved digest |
+| Host attestation | JSON outside checkout, owned by runner user, mode `0600` |
+| Independence assertions | Distinct candidate/independent host IDs, distinct node/source operator IDs, and a third-party attester distinct from both |
+| Evidence references | HTTPS control-plane ownership, operator-separation and official key-source references |
+| Runtime boundary | Direct host execution; known container markers cause a block |
+
+The Cardano Node 11.2.4 technical specification lists 24 GB RAM for the InMemory backend, 8 GB for OnDisk (explicitly marked pending confirmation), and 300 GB free storage with 350 GB recommended. The preflight deliberately keeps the 24 GB floor for both backends until the lower OnDisk requirement is confirmed. See the [Cardano Node 11.2.4 release specification](https://github.com/IntersectMBO/cardano-node/releases/tag/11.2.4).
+
+Mithril documents that the core Cardano DB certificate covers immutable files, while the last immutable file, ledger state and volatile data are not part of that signed set. See [Mithril Cardano node database certification](https://mithril.network/doc/mithril/advanced/mithril-certification/cardano-node-database/).
+
+If the OS cannot report CPU frequency reliably, or a dynamic-clock sample is below 1.6 GHz, the preflight records `MANUAL_EVIDENCE_REQUIRED`; it does not mistake an instantaneous sample for the CPU's rated/base specification. This still requires independent reviewer acceptance before the restore gate can proceed. The workflow is also restricted to a dedicated self-hosted runner and the script blocks known container markers, but neither a runner label nor a container heuristic proves host independence.
+
+## 3. Host-side private evidence files
+
+Prepare these files on the independent Linux host **before** dispatching the workflow:
+
+1. `M1B_RESTORE_ROOT`: an existing, real directory on the dedicated restore filesystem, outside the checkout. Do not place the node database under the Git working tree.
+2. `M1B_MITHRIL_CLIENT_DEB_PATH`: the official `mithril-client-cli_0.14.5+bf2724d-1_amd64.deb` retained outside the checkout. Its file hash must match the separately supplied out-of-band digest.
+3. `M1B_MITHRIL_VKEY_PATH`: the release-preprod Genesis Verification Key obtained independently from the official Mithril network configuration, outside the checkout. The file itself must not be group/world writable.
+4. `M1B_HOST_ATTESTATION_PATH`: a JSON file outside the checkout, owned by the runner user and chmod `0600`.
+
+The independent operator must obtain the key and its approved digest out-of-band. The digest already recorded for this bounded probe is:
+
+`90da9b6ce771e659b7e3386205a33a4f322cf89d0cb2e00d0a4870a78dcb88df`
+
+The workflow also requires the pinned Mithril `.deb` hash (`d2235cfcb7fa349ded7f33fafa26edf21b3ef735e7f359d87da63e8633424133`) to be supplied separately from the independently approved package record. Both retained files must match their out-of-band digests. A repository-contained key, package, digest, and verifier alone are not independent trust anchors.
+
+### 3.1 Attestation schema
+
+The private JSON file must use this schema. Replace every illustrative value with the evidence-backed value; do not invent or infer provider, host, operator, or account identities.
+
+```json
+{
+  "schema": "immortal-m1-b-independent-host-attestation-v1",
+  "hostId": "<independent host or VM identity>",
+  "providerOrPhysicalHost": "<provider account or physical host custody record>",
+  "regionOrSite": "<region or physical site>",
+  "osImage": "<Linux image and version>",
+  "nodeOperatorId": "<operator controlling this independent node>",
+  "candidateSourceHostId": "<host identity of the candidate Whole-UTxO source>",
+  "candidateSourceOperatorId": "<operator controlling the candidate source>",
+  "controlPlaneOwnershipEvidenceRef": "https://<verifiable-provider-control-plane-evidence>",
+  "operatorSeparationEvidenceRef": "https://<verifiable-independent-operator-evidence>",
+  "genesisVerificationKeySourceRef": "https://<official-mithril-release-preprod-network-configuration>",
+  "attestedBy": "<independent third-party reviewer identity>",
+  "issuedAt": "2026-12-21T00:00:00Z"
+}
+```
+
+The attestation requires:
+
+- independent host ID different from the candidate-source host ID;
+- independent node operator different from the candidate-source operator;
+- a third-party attester different from both operators;
+- verifiable references for control-plane ownership and operator separation.
+
+The script hashes these identity/reference fields and the entire attestation. It emits only hashes and boolean check results to the public Actions artifact. Keep the original JSON and its source records in private evidence storage for authorized human review. A SHA-256 commitment proves byte identity, not that the claims are true.
+
+Set mode `0600` on the attestation file. Do not add it, the external Genesis Verification Key, provider credentials, node keys, payment keys, wallet seeds, or database files to Git.
+
+## 4. Runner setup and manual invocation
+
+Register the actual independent Linux host as a self-hosted GitHub Actions runner with all labels:
+
+- `self-hosted`
+- `linux`
+- `x64`
+- `m1b-independent-cardano-preprod`
+
+The label is only a scheduling constraint. It does not prove that the machine is independent. Do not attach this label to a GitHub-hosted runner, a container, or another process on the candidate-source host.
+
+Install and verify `cardano-node` >= 11.2.4 and the pinned Mithril client `0.14.5+bf2724d` on that host. Run the runner as the dedicated non-root user that owns the private attestation file.
+
+Then manually dispatch:
+
+`.github/workflows/m1-b-independent-preprod-host-preflight.yml`
+
+Supply the absolute restore directory, private attestation path, external Mithril `.deb` and VKey paths, both separately approved out-of-band SHA-256 digests, and the backend choice. The workflow has no `push` trigger and does not provision infrastructure or execute a restore.
+
+## 5. Meaning of the result
+
+The machine result is deliberately named:
+
+`PREFLIGHT_PASS_REQUIRES_EXTERNAL_INDEPENDENCE_REVIEW`
+
+A pass confirms only measured capacity, expected executable versions, the external trust-key digest, private-file protections, and the existence/consistency of independence assertions. The report always retains:
+
+- `sourceAuthority: NOT_ESTABLISHED`
+- `hostOperatorIndependence: NOT_ESTABLISHED`
+- `restorePerformed: false`
+- `fullDatabaseRestored: false`
+- `ledgerStateReconstructed: false`
+- `fullUtxoCompleteness: NOT_ESTABLISHED`
+- `ancillaryFilesIncluded: false`
+- `productionBootstrapQualified: false`
+
+An independent reviewer must validate the provider/physical-host ownership evidence, candidate-source host identity, actual operator separation, third-party attestation, and out-of-band key provenance before an actual restore is authorized.
+
+## 6. Next gate after review
+
+Only after preflight and independent review pass should a separate restore job/runbook:
+
+1. Pin the Mithril release-preprod Genesis Verification Key outside the repository under review.
+2. Pin the snapshot digest, beacon, certificate hash, Merkle root, node version, and exact immutable range.
+3. Use the official Mithril client to verify the certificate chain and download the complete **core-certified immutable range**. Do not pass `--include-ancillary`.
+4. Verify every downloaded immutable file, preserve the official client logs and per-file hashes, and preserve the original snapshot metadata.
+5. Start Cardano node 11.2.4+ with the pinned Preprod configuration, allowing it to reconstruct ledger state without importing the uncertified ancillary ledger-state snapshot or latest immutable file.
+6. Let Cardano consensus validate/replay and catch up against independently configured Preprod peers. Record the exact network, slot, block number and block hash.
+7. At that exact point, capture the complete Whole-UTxO response from the independent node and the candidate source. Preserve raw transport bytes, framing/pagination, response length, row count, canonicalization profile and digest.
+8. Compare complete sets, then run omission, duplicate, truncation, false quantity, wrong network, wrong point and forked-point adversarial twins. Each mutation must fail closed.
+
+A fully reconstructed independent node is an independent computational reference grounded in Cardano consensus and a verified bootstrap checkpoint. It is not a succinct cryptographic non-membership proof for every absent UTxO. The final source-authority decision must retain this limitation.
+
+## 7. Non-effects
+
+- No restore or Cardano node startup is performed by this preflight.
+- No cloud provider, VM, paid instance, or new infrastructure is selected or provisioned.
+- No Preprod/Mainnet wallet, signing key, transaction, or ledger state is mutated.
+- No Mithril ancillary files are included.
+- No Whole-UTxO source authority is claimed or promoted.
+- No Aiken/Plutus validator, V3, Reveal semantics, PRE-RICH rule, economic constant, or 500× multiplier is modified.
+- M1-A's previously passed evidence is not reopened or weakened.
