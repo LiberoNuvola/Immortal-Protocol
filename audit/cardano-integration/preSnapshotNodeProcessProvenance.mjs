@@ -39,6 +39,14 @@ export function extractProcessOption(argv, option) {
   return equalForm === undefined ? null : equalForm.slice(prefix.length)
 }
 
+export function resolveProcessArgumentPath(processCwd, processPath) {
+  if (typeof processCwd !== 'string' || processCwd.trim() === '' ||
+      typeof processPath !== 'string' || processPath.trim() === '') {
+    throw new TypeError('PROCESS_ARGUMENT_PATH_INVALID')
+  }
+  return path.resolve(processCwd, processPath)
+}
+
 export function resolveListenerPid(ssOutput, host, port) {
   const needle = host + ':' + String(port)
   const lines = String(ssOutput).split(/\r?\n/).filter(line =>
@@ -93,7 +101,7 @@ async function collectGenesisFiles(networkRoot) {
       if (entry.isDirectory()) {
         await visit(absolute)
       } else if (entry.isFile() && /genesis/i.test(absolute) &&
-          !/\\.(?:skey|vkey|key|pem|seed|secret)$/i.test(entry.name)) {
+          !/\.(?:skey|vkey|key|pem|seed|secret)$/i.test(entry.name)) {
         const relativePath = path.relative(networkRoot, absolute).split(path.sep).join('/')
         results.push({
           path: relativePath,
@@ -108,24 +116,30 @@ async function collectGenesisFiles(networkRoot) {
   return results
 }
 
-function findExactlyOneNodeProcess(processes, expectedBinary, socketPath) {
-  const candidates = processes
-    .filter(processInfo =>
-      path.basename(processInfo.executable).includes('cardano-node') ||
-      processInfo.argv.some(value => value.includes('cardano-node'))
-    )
-    .map(processInfo => ({
+async function findExactlyOneNodeProcess(processes, expectedBinary, socketPath, procRoot) {
+  const candidates = []
+  const matches = []
+  for (const processInfo of processes) {
+    if (processInfo.executable !== expectedBinary) continue
+    const processSocket = extractProcessOption(processInfo.argv, '--socket-path')
+    if (processSocket === null) continue
+    let processCwd
+    try {
+      processCwd = await realpath(path.join(procRoot, String(processInfo.pid), 'cwd'))
+    } catch (_) {
+      continue
+    }
+    const resolvedSocketPath = resolveProcessArgumentPath(processCwd, processSocket)
+    candidates.push({
       pid: processInfo.pid,
       executable: processInfo.executable,
       argv0: processInfo.argv[0],
-      socketPath: extractProcessOption(processInfo.argv, '--socket-path'),
+      socketPath: processSocket,
+      resolvedSocketPath,
       configPath: extractProcessOption(processInfo.argv, '--config')
-    }))
-  const matches = processes.filter(processInfo => {
-    if (processInfo.executable !== expectedBinary) return false
-    const processSocket = extractProcessOption(processInfo.argv, '--socket-path')
-    return processSocket !== null && path.resolve(processSocket) === socketPath
-  })
+    })
+    if (resolvedSocketPath === socketPath) matches.push({ ...processInfo, cwd: processCwd })
+  }
   if (matches.length !== 1) {
     fail(
       'NODE_PROVENANCE_CARDANO_NODE_PROCESS_CARDINALITY_INVALID:' + socketPath,
@@ -255,17 +269,16 @@ export async function collectNodeProcessProvenance(configValue, {
     ogmiosPids.add(ogmiosPid)
     await assertSocket(nodeSocketPath)
 
-    const nodeProcess = findExactlyOneNodeProcess(
-      processes, nodeBinaryPath, nodeSocketPath
+    const nodeProcess = await findExactlyOneNodeProcess(
+      processes, nodeBinaryPath, nodeSocketPath, procRoot
     )
     const processNodeConfigArg = extractProcessOption(nodeProcess.argv, '--config')
     if (processNodeConfigArg === null) {
       fail('NODE_PROVENANCE_CARDANO_NODE_CONFIG_ARGUMENT_MISSING:' + id)
     }
-    const nodeProcessCwd = await realpath(path.join(procRoot, String(nodeProcess.pid), 'cwd'))
-    const processNodeConfigCandidate = path.isAbsolute(processNodeConfigArg)
-      ? processNodeConfigArg
-      : path.resolve(nodeProcessCwd, processNodeConfigArg)
+    const processNodeConfigCandidate = resolveProcessArgumentPath(
+      nodeProcess.cwd, processNodeConfigArg
+    )
     const processNodeConfigPath = await realpath(processNodeConfigCandidate)
     if (!processNodeConfigPath.startsWith(networkRoot + path.sep)) {
       fail('NODE_PROVENANCE_CARDANO_NODE_CONFIG_OUTSIDE_NETWORK_ROOT:' + id)

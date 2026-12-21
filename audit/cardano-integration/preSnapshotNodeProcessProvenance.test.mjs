@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 
 import {
   extractProcessOption,
+  resolveProcessArgumentPath,
   resolveListenerPid,
   validateNodeProcessProvenanceReport
 } from './preSnapshotNodeProcessProvenance.mjs'
@@ -11,6 +12,17 @@ test('extracts separated and equals-form process options', () => {
   assert.equal(extractProcessOption(['ogmios', '--port', '1337'], '--port'), '1337')
   assert.equal(extractProcessOption(['ogmios', '--port=1338'], '--port'), '1338')
   assert.equal(extractProcessOption(['ogmios'], '--port'), null)
+})
+
+test('resolves relative process arguments against the process working directory', () => {
+  assert.equal(
+    resolveProcessArgumentPath('/var/lib/cardano-testnet', './socket/node1/sock'),
+    '/var/lib/cardano-testnet/socket/node1/sock'
+  )
+  assert.equal(
+    resolveProcessArgumentPath('/var/lib/cardano-testnet', '/run/cardano/node.sock'),
+    '/run/cardano/node.sock'
+  )
 })
 
 test('resolves exactly one loopback listener process', () => {
