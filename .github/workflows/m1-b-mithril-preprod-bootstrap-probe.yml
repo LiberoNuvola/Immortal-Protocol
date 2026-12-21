@@ -1,0 +1,228 @@
+name: M1-B Mithril Preprod Bootstrap Trust Probe
+
+on:
+  push:
+    branches:
+      - work/immortal-green-closure
+    paths:
+      - ".github/workflows/m1-b-mithril-preprod-bootstrap-probe.yml"
+      - "audit/cardano-integration/mithrilPreprodBootstrapProbe.mjs"
+      - "audit/cardano-integration/mithrilPreprodBootstrapProbe.test.mjs"
+      - "audit/cardano-integration/mithril-release-preprod-genesis.vkey"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: m1-b-mithril-preprod-bootstrap-probe-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  mithril-preprod-bootstrap-probe:
+    name: Verify pinned Mithril trust chain and one signed immutable file
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      AGGREGATOR_ENDPOINT: https://aggregator.release-preprod.api.mithril.network/aggregator
+      MITHRIL_DISTRIBUTION: "2650.0"
+      MITHRIL_CLIENT_VERSION: "0.14.5"
+      MITHRIL_DEB_SHA256: "d2235cfcb7fa349ded7f33fafa26edf21b3ef735e7f359d87da63e8633424133"
+      GENESIS_VKEY_PATH: audit/cardano-integration/mithril-release-preprod-genesis.vkey
+    steps:
+      - name: Checkout exact branch revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run Mithril bootstrap probe contract tests
+        working-directory: audit/cardano-integration
+        run: node --test mithrilPreprodBootstrapProbe.test.mjs
+
+      - name: Download and verify pinned Mithril client release package
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/mithril-preprod-probe/evidence"
+          cd "$RUNNER_TEMP/mithril-preprod-probe"
+          package="mithril-client-cli_0.14.5+bf2724d-1_amd64.deb"
+          url="https://github.com/IntersectMBO/mithril/releases/download/2650.0/mithril-client-cli_0.14.5%2Bbf2724d-1_amd64.deb"
+          curl --fail --location --retry 3 --connect-timeout 30 --output "$package" "$url"
+          echo "$MITHRIL_DEB_SHA256  $package" | sha256sum --check -
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "./$package"
+          version="$(mithril-client --version)"
+          echo "$version" | tee evidence/mithril-client-version.txt
+          grep -F "mithril-client $MITHRIL_CLIENT_VERSION" <<<"$version"
+          sha256sum "$package" > evidence/mithril-client-package.sha256
+
+      - name: Pin and verify release-preprod Genesis Verification Key
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          expected="90da9b6ce771e659b7e3386205a33a4f322cf89d0cb2e00d0a4870a78dcb88df"
+          key="$(tr -d '\r\n' < "$GENESIS_VKEY_PATH")"
+          observed="$(printf '%s' "$key" | sha256sum | awk '{print $1}')"
+          test "$observed" = "$expected"
+          echo "Genesis Verification Key SHA-256: $observed"
+          {
+            echo "MITHRIL_GENESIS_VERIFICATION_KEY=$key"
+            echo "MITHRIL_GENESIS_VERIFICATION_KEY_SHA256=$observed"
+          } >> "$GITHUB_ENV"
+
+      - name: Capture release-preprod snapshot metadata
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          evidence="$RUNNER_TEMP/mithril-preprod-probe/evidence"
+          mkdir -p "$RUNNER_TEMP/mithril-preprod-probe/partial-db"
+
+          curl --fail --silent --show-error --location --retry 3 \
+            "$AGGREGATOR_ENDPOINT/artifact/cardano-database" \
+            --output "$evidence/snapshot-list.json"
+
+          jq -e 'type == "array" and length > 0' \
+            "$evidence/snapshot-list.json" >/dev/null
+
+          digest="$(jq -er 'sort_by(.created_at) | last | .hash' "$evidence/snapshot-list.json")"
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || {
+            echo "Latest Cardano DB snapshot digest is malformed." >&2
+            exit 1
+          }
+
+          curl --fail --silent --show-error --location --retry 3 \
+            "$AGGREGATOR_ENDPOINT/artifact/cardano-database/$digest" \
+            --output "$evidence/snapshot-detail.json"
+
+          jq -e --arg digest "$digest" '
+            .hash == $digest and
+            .network == "preprod" and
+            (.beacon.epoch | type == "number" and . > 0) and
+            (.beacon.immutable_file_number | type == "number" and . >= 3) and
+            (.certificate_hash | test("^[0-9a-f]{64}$")) and
+            (.merkle_root | test("^[0-9a-f]{64}$")) and
+            (.total_db_size_uncompressed | type == "number" and . > 0) and
+            (.cardano_node_version | test("^11\\.(0|1|2)(\\.|$)"))
+          ' "$evidence/snapshot-detail.json" >/dev/null
+
+          immutable="$(jq -er '.beacon.immutable_file_number' "$evidence/snapshot-detail.json")"
+          probe_file="$((immutable - 1))"
+          test "$probe_file" -ge 1
+
+          {
+            echo "Selected Cardano DB snapshot: $digest"
+            echo "Network: preprod (magic 1)"
+            echo "Epoch: $(jq -r '.beacon.epoch' "$evidence/snapshot-detail.json")"
+            echo "Snapshot immutable file number: $immutable"
+            echo "Partial proof immutable file number: $probe_file"
+            echo "Uncompressed DB size: $(jq -r '.total_db_size_uncompressed' "$evidence/snapshot-detail.json")"
+            echo "Cardano node snapshot version: $(jq -r '.cardano_node_version' "$evidence/snapshot-detail.json")"
+          } | tee "$evidence/snapshot-selection.txt"
+
+          echo "MITHRIL_SNAPSHOT_DIGEST=$digest" >> "$GITHUB_ENV"
+          echo "MITHRIL_PROBE_IMMUTABLE_FILE=$probe_file" >> "$GITHUB_ENV"
+
+      - name: Run official Mithril client certificate-chain and partial immutable verification
+        shell: bash
+        env:
+          GENESIS_VERIFICATION_KEY: ${{ env.MITHRIL_GENESIS_VERIFICATION_KEY }}
+        run: |
+          set -Eeuo pipefail
+          evidence="$RUNNER_TEMP/mithril-preprod-probe/evidence"
+          download_dir="$RUNNER_TEMP/mithril-preprod-probe/partial-db"
+          export AGGREGATOR_ENDPOINT
+          export GENESIS_VERIFICATION_KEY
+
+          test -n "$GENESIS_VERIFICATION_KEY"
+          test -n "$MITHRIL_SNAPSHOT_DIGEST"
+          test -n "$MITHRIL_PROBE_IMMUTABLE_FILE"
+
+          # Keep the CLI view of the network in the evidence packet.
+          mithril-client --run-mode release cardano-db snapshot list --json \
+            > "$evidence/mithril-client-snapshot-list.json"
+
+          # v2 partial range: fetch exactly one immutable file before the latest
+          # immutable boundary. Deliberately do NOT pass --include-ancillary.
+          mithril-client --run-mode release cardano-db download \
+            --backend v2 \
+            --download-dir "$download_dir" \
+            --start "$MITHRIL_PROBE_IMMUTABLE_FILE" \
+            --end "$MITHRIL_PROBE_IMMUTABLE_FILE" \
+            "$MITHRIL_SNAPSHOT_DIGEST" \
+            2>&1 | tee "$evidence/mithril-client-download.log"
+
+          test -n "$(find "$download_dir" -type f -print -quit)"
+          printf '%s\n' "$MITHRIL_PROBE_IMMUTABLE_FILE" > "$evidence/verified-immutable-file-number.txt"
+
+      - name: Build bounded trust-probe report
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          evidence="$RUNNER_TEMP/mithril-preprod-probe/evidence"
+          node audit/cardano-integration/mithrilPreprodBootstrapProbe.mjs \
+            "$evidence/snapshot-list.json" \
+            "$evidence/snapshot-detail.json" \
+            "$GENESIS_VKEY_PATH" \
+            "$RUNNER_TEMP/mithril-preprod-probe/partial-db" \
+            "$MITHRIL_CLIENT_VERSION" \
+            "$evidence/mithril-preprod-bootstrap-probe-report.json" \
+            | tee "$evidence/report.stdout.json"
+
+          jq -e '
+            .status == "PASS" and
+            .code == "MITHRIL_CERTIFICATE_CHAIN_AND_PARTIAL_IMMUTABLE_MEMBERSHIP_VERIFIED" and
+            .trustBoundary.sourceAuthority == "NOT_ESTABLISHED" and
+            .trustBoundary.fullDatabaseRestored == false and
+            .trustBoundary.ledgerStateReconstructed == false and
+            .verifiedImmutableRange.ancillaryIncluded == false
+          ' "$evidence/mithril-preprod-bootstrap-probe-report.json" >/dev/null
+
+      - name: Verify and publish Mithril probe evidence
+        if: always()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          evidence="$RUNNER_TEMP/mithril-preprod-probe/evidence"
+          mkdir -p "$evidence"
+          (
+            cd "$evidence"
+            find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -print0 \
+              | sort -z | xargs -0 -r sha256sum > SHA256SUMS.txt
+            sha256sum --check SHA256SUMS.txt
+          )
+
+      - name: Upload non-secret Mithril bootstrap probe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m1-b-mithril-preprod-bootstrap-probe-${{ github.run_number }}
+          path: ${{ runner.temp }}/mithril-preprod-probe/evidence/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Add M1-B Mithril trust probe summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/mithril-preprod-probe/evidence/mithril-preprod-bootstrap-probe-report.json" ]; then
+            {
+              echo "## M1-B Mithril Preprod bootstrap trust probe"
+              echo
+              echo "- A pinned release-preprod Genesis Verification Key was used."
+              echo "- The official Mithril client verified the certificate chain and one partial immutable range."
+              echo "- Ancillary files were not included."
+              echo "- Full database restoration and ledger-state reconstruction were not performed."
+              echo "- Source authority remains NOT_ESTABLISHED."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "## M1-B Mithril Preprod bootstrap trust probe: NOT QUALIFIED"
+              echo
+              echo "Inspect the uploaded evidence and first failing step."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
