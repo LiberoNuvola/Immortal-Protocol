@@ -129,14 +129,12 @@ jobs:
 
       - name: Run official Mithril client certificate-chain and partial immutable verification
         shell: bash
-        env:
-          GENESIS_VERIFICATION_KEY: ${{ env.MITHRIL_GENESIS_VERIFICATION_KEY }}
         run: |
           set -Eeuo pipefail
           evidence="$RUNNER_TEMP/mithril-preprod-probe/evidence"
           download_dir="$RUNNER_TEMP/mithril-preprod-probe/partial-db"
           export AGGREGATOR_ENDPOINT
-          export GENESIS_VERIFICATION_KEY
+          export GENESIS_VERIFICATION_KEY="$MITHRIL_GENESIS_VERIFICATION_KEY"
 
           test -n "$GENESIS_VERIFICATION_KEY"
           test -n "$MITHRIL_SNAPSHOT_DIGEST"
