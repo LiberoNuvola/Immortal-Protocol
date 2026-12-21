@@ -47,6 +47,17 @@ export function resolveProcessArgumentPath(processCwd, processPath) {
   return path.resolve(processCwd, processPath)
 }
 
+export async function resolveCanonicalProcessPath(processCwd, processPath) {
+  const candidate = resolveProcessArgumentPath(processCwd, processPath)
+  try {
+    return await realpath(candidate)
+  } catch {
+    // Preserve a deterministic absolute candidate; the caller's later
+    // existence/type/hash checks remain fail-closed.
+    return candidate
+  }
+}
+
 export function resolveListenerPid(ssOutput, host, port) {
   const needle = host + ':' + String(port)
   const lines = String(ssOutput).split(/\r?\n/).filter(line =>
@@ -129,9 +140,7 @@ async function findExactlyOneNodeProcess(processes, expectedBinary, socketPath, 
     } catch (_) {
       continue
     }
-    const resolvedSocketPath = await realpath(
-      resolveProcessArgumentPath(processCwd, processSocket)
-    ).catch(() => resolveProcessArgumentPath(processCwd, processSocket))
+    const resolvedSocketPath = await resolveCanonicalProcessPath(processCwd, processSocket)
     candidates.push({
       pid: processInfo.pid,
       executable: processInfo.executable,
@@ -278,10 +287,9 @@ export async function collectNodeProcessProvenance(configValue, {
     if (processNodeConfigArg === null) {
       fail('NODE_PROVENANCE_CARDANO_NODE_CONFIG_ARGUMENT_MISSING:' + id)
     }
-    const processNodeConfigCandidate = resolveProcessArgumentPath(
+    const processNodeConfigPath = await resolveCanonicalProcessPath(
       nodeProcess.cwd, processNodeConfigArg
     )
-    const processNodeConfigPath = await realpath(processNodeConfigCandidate)
     if (!processNodeConfigPath.startsWith(networkRoot + path.sep)) {
       fail('NODE_PROVENANCE_CARDANO_NODE_CONFIG_OUTSIDE_NETWORK_ROOT:' + id)
     }
@@ -294,12 +302,13 @@ export async function collectNodeProcessProvenance(configValue, {
     const ogmiosConfig = extractProcessOption(ogmiosProcess.argv, '--node-config')
     const host = extractProcessOption(ogmiosProcess.argv, '--host')
     const processPort = Number(extractProcessOption(ogmiosProcess.argv, '--port'))
+    const ogmiosCwd = await realpath(path.join(procRoot, String(ogmiosPid), 'cwd'))
     const resolvedOgmiosSocket = ogmiosSocket === null
       ? null
-      : await realpath(path.resolve(ogmiosSocket)).catch(() => path.resolve(ogmiosSocket))
+      : await resolveCanonicalProcessPath(ogmiosCwd, ogmiosSocket)
     const resolvedOgmiosConfig = ogmiosConfig === null
       ? null
-      : await realpath(path.resolve(ogmiosConfig)).catch(() => path.resolve(ogmiosConfig))
+      : await resolveCanonicalProcessPath(ogmiosCwd, ogmiosConfig)
     if (resolvedOgmiosSocket !== nodeSocketPath ||
         resolvedOgmiosConfig !== nodeConfigPath ||
         host !== '127.0.0.1' || processPort !== port) {
