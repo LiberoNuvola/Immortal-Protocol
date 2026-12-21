@@ -135,3 +135,6 @@ test('rejects endpoint-to-socket or listener PID substitutions', () => {
     /NODE_PROVENANCE_REPLICA_BINDING_MISMATCH:node-b/
   )
 })
+
+// Regression marker: canonicalize the process-reported socket path before comparing it
+// with the runner's resolved socket path (including relative paths and symlinks).
