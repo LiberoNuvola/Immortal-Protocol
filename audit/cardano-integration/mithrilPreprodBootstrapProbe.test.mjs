@@ -92,12 +92,18 @@ test('builds a certificate-and-partial-membership report without promoting sourc
       path: 'immutable/02399.primary',
       sizeBytes: 1024,
       sha256: '9'.repeat(64)
+    }, {
+      path: 'db/empty-marker',
+      sizeBytes: 0,
+      sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
     }]
   })
   assert.equal(report.status, 'PASS')
   assert.equal(report.code, 'MITHRIL_CERTIFICATE_CHAIN_AND_PARTIAL_IMMUTABLE_MEMBERSHIP_VERIFIED')
   assert.equal(report.verifiedImmutableRange.start, 2399)
   assert.equal(report.verifiedImmutableRange.ancillaryIncluded, false)
+  assert.equal(report.verifiedImmutableRange.downloadedFiles.find(x => x.path === 'db/empty-marker').sizeBytes, 0)
+  assert.equal(report.verifiedImmutableRange.totalDownloadedBytes, 1024)
   assert.equal(report.trustBoundary.sourceAuthority, 'NOT_ESTABLISHED')
   assert.equal(report.trustBoundary.fullUtxoCompleteness, 'NOT_ESTABLISHED')
   assert.equal(report.trustBoundary.lastImmutableFileInCoreCertificate, false)
