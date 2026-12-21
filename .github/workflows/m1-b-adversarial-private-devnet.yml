@@ -1,0 +1,73 @@
+name: M1-B Private Devnet Adversarial Ledger Fixture
+
+on:
+  push:
+    branches:
+      - work/immortal-green-closure
+    paths:
+      - ".github/workflows/m1-b-adversarial-private-devnet.yml"
+      - "audit/cardano-integration/preSnapshotPrivateTestAssetAdversarial.mjs"
+      - "audit/cardano-integration/preSnapshotPrivateTestAssetAdversarial.test.mjs"
+      - "audit/cardano-integration/run-m1-a-private-devnet.sh"
+      - "audit/cardano-integration/package.json"
+      - "audit/cardano-integration/preSnapshotPrivateTestAssetFixture.mjs"
+      - "audit/cardano-integration/ogmiosV7PreSnapshotAdapter.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: m1-b-private-devnet-adversarial-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  m1-b-private-ledger-adversarial:
+    name: Real Cardano ledger split, shared-stake and script-output fixture
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout exact branch revision
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run M1-B adversarial fixture on isolated private devnet
+        shell: bash
+        env:
+          IMMORTAL_M1_B_ADVERSARIAL: "YES"
+        run: bash audit/cardano-integration/run-m1-a-private-devnet.sh
+
+      - name: Verify final evidence checksums
+        if: always()
+        shell: bash
+        run: |
+          evidence="$RUNNER_TEMP/m1-a-private-devnet/evidence"
+          if [[ -f "$evidence/SHA256SUMS.txt" ]]; then
+            (cd "$evidence" && sha256sum --check SHA256SUMS.txt)
+          else
+            echo "No evidence checksum manifest was produced."
+          fi
+
+      - name: Publish non-secret M1-B runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m1-b-private-devnet-adversarial-${{ github.run_number }}
+          path: ${{ runner.temp }}/m1-a-private-devnet/evidence/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Add M1-B result summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/m1-a-private-devnet/evidence/ACCEPTANCE.md" ]; then
+            cat "$RUNNER_TEMP/m1-a-private-devnet/evidence/ACCEPTANCE.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "## M1-B adversarial private-ledger fixture: did not reach PASS" >> "$GITHUB_STEP_SUMMARY"
+            echo "Inspect the uploaded evidence logs for the first failing step." >> "$GITHUB_STEP_SUMMARY"
+          fi

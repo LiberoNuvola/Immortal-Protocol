@@ -376,6 +376,18 @@ ASSET_NAME_HEX="$(jq -r '.assetUnit | split(".")[1]' "$EVIDENCE/fixture-prepare.
 [[ "$POLICY_ID" =~ ^[0-9a-f]{56}$ ]] || die "Fixture policy ID is malformed"
 [[ "$ASSET_NAME_HEX" == "4d3154455354" ]] || die "Fixture asset name is not M1TEST"
 
+M1B_ADVERSARIAL="${IMMORTAL_M1_B_ADVERSARIAL:-NO}"
+[[ "$M1B_ADVERSARIAL" == "YES" || "$M1B_ADVERSARIAL" == "NO" ]] || die "IMMORTAL_M1_B_ADVERSARIAL must be YES or NO"
+if [[ "$M1B_ADVERSARIAL" == "YES" ]]; then
+  echo "Running M1-B real-ledger split/shared-stake/script-output fixture on private magic $MAGIC..."
+  node "$ROOT/audit/cardano-integration/preSnapshotPrivateTestAssetAdversarial.mjs" \
+    "$FIXTURE_CONFIG" > "$EVIDENCE/m1-b-adversarial-report.json"
+  cat "$EVIDENCE/m1-b-adversarial-report.json"
+  jq -e '.status == "PASS" and .checks.sameAddressSplitIntoTwoUtxos == true and .checks.separatePaymentCredentialsShareStakeCredential == true and .checks.scriptControlledPaymentAddressObserved == true and .checks.totalAssetQuantityConserved == true and .checks.allExpectedAddressesObserved == true' \
+    "$EVIDENCE/m1-b-adversarial-report.json" >/dev/null \
+    || die "M1-B real-ledger adversarial fixture did not PASS"
+fi
+
 echo "Waiting for both Cardano nodes to expose the same exact point after the fixture is on-ledger..."
 POINT_FOUND=0
 for _ in $(seq 1 600); do
@@ -663,6 +675,21 @@ The dual runner starts from the private-chain origin and replays blocks through 
 - WholeUtxo response digests cover canonical decoded JSON, not original raw WebSocket bytes.
 EOF
 
+if [[ "$M1B_ADVERSARIAL" == "YES" ]]; then
+  cat >> "$EVIDENCE/ACCEPTANCE.md" <<EOF
+
+## M1-B real-ledger adversarial fixture
+
+- A real Cardano transaction split the M1TEST asset into five outputs across four payment addresses.
+- Two different base payment credentials were built with the same stake credential; the index retains them as distinct payment-address leaves.
+- One address received two separate UTxOs and its aggregated holder balance was verified as 35.
+- One native-script-controlled payment address received and retained a script-address UTxO.
+- The post-transaction asset total remained exactly 100 M1TEST across the four queried addresses.
+- This fixture demonstrates split, holder-address distinction, shared-stake-credential handling and script payment-address representation on the private ledger.
+- It does not yet qualify the complete M1-B adversarial matrix: burn, fork/rollback on competing live chains, late/missed indexer recovery and deliberate signer divergence remain separate tests.
+EOF
+fi
+
 if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
   {
     echo "## M1-A private-devnet live plumbing: PASS"
@@ -672,10 +699,20 @@ if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
     echo "- Dual replica and both WAL/Kupo parity checks passed at the exact same point."
     echo "- Whole-UTxO bootstrap matched across both Ogmios nodes and both Kupo indexes; each Ogmios listener was mapped to its Cardano node socket/process; source authority remains NOT_ESTABLISHED."
     echo "- Scope is one ephemeral runner and private testnet magic 4242; this is not production PRE qualification."
+    if [[ "$M1B_ADVERSARIAL" == "YES" ]]; then
+      echo
+      echo "## M1-B real-ledger address and split fixture: PASS"
+      echo "- Five on-ledger target-asset outputs across four addresses; two payment credentials share one stake credential."
+      echo "- The script payment address and same-address split UTxOs were observed in the ledger."
+      echo "- Full M1-B matrix remains open for burn, live fork/rollback and late/divergent signer cases."
+    fi
     echo
     echo "Evidence artifact: \`m1-a-private-devnet-live\`"
   } >> "$GITHUB_STEP_SUMMARY"
 fi
 
 echo "M1-A PRIVATE DEVNET LIVE PLUMBING: PASS"
+if [[ "$M1B_ADVERSARIAL" == "YES" ]]; then
+  echo "M1-B REAL-LEDGER ADDRESS/SPLIT FIXTURE: PASS"
+fi
 echo "Evidence written to $EVIDENCE"
