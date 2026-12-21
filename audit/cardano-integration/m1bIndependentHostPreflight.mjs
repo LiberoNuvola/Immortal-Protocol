@@ -283,18 +283,7 @@ function validateAttestation(value) {
     hostIsDifferent: value.hostId !== value.candidateSourceHostId,
     operatorIsDifferent: value.nodeOperatorId !== value.candidateSourceOperatorId,
     attesterIsIndependent: value.attestedBy !== value.nodeOperatorId && value.attestedBy !== value.candidateSourceOperatorId,
-    evidenceReferencesPresent: true,
-    hostIdSha256: sha256(Buffer.from(value.hostId, 'utf8')),
-    providerSha256: sha256(Buffer.from(value.providerOrPhysicalHost, 'utf8')),
-    regionSha256: sha256(Buffer.from(value.regionOrSite, 'utf8')),
-    operatorIdSha256: sha256(Buffer.from(value.nodeOperatorId, 'utf8')),
-    candidateHostIdSha256: sha256(Buffer.from(value.candidateSourceHostId, 'utf8')),
-    candidateOperatorIdSha256: sha256(Buffer.from(value.candidateSourceOperatorId, 'utf8')),
-    attestedBySha256: sha256(Buffer.from(value.attestedBy, 'utf8')),
-    osImageSha256: sha256(Buffer.from(value.osImage, 'utf8')),
-    controlPlaneEvidenceRefSha256: sha256(Buffer.from(value.controlPlaneOwnershipEvidenceRef, 'utf8')),
-    operatorSeparationEvidenceRefSha256: sha256(Buffer.from(value.operatorSeparationEvidenceRef, 'utf8')),
-    genesisKeySourceRefSha256: sha256(Buffer.from(value.genesisVerificationKeySourceRef, 'utf8'))
+    evidenceReferencesPresent: true
   }
 }
 
@@ -361,19 +350,6 @@ export function collectM1BIndependentHostPreflight(env = process.env) {
     attesterIsIndependent: attestation.attesterIsIndependent,
     independenceEvidenceReferencesPresent: attestation.evidenceReferencesPresent,
     hostAttestationSha256: sha256(Buffer.from(attestationText, 'utf8')),
-    attestationIdentifierDigests: {
-      hostId: attestation.hostIdSha256,
-      provider: attestation.providerSha256,
-      region: attestation.regionSha256,
-      nodeOperatorId: attestation.operatorIdSha256,
-      candidateSourceHostId: attestation.candidateHostIdSha256,
-      candidateSourceOperatorId: attestation.candidateOperatorIdSha256,
-      independentAttester: attestation.attestedBySha256,
-      osImage: attestation.osImageSha256,
-      controlPlaneEvidenceRef: attestation.controlPlaneEvidenceRefSha256,
-      operatorSeparationEvidenceRef: attestation.operatorSeparationEvidenceRefSha256,
-      genesisVerificationKeySourceRef: attestation.genesisKeySourceRefSha256
-    },
     githubActions: env.GITHUB_ACTIONS === 'true',
     runnerEnvironment: env.RUNNER_ENVIRONMENT || 'unknown',
     backend: env.M1B_CARDANO_BACKEND || 'InMemory',
