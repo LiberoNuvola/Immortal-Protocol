@@ -129,7 +129,9 @@ async function findExactlyOneNodeProcess(processes, expectedBinary, socketPath, 
     } catch (_) {
       continue
     }
-    const resolvedSocketPath = resolveProcessArgumentPath(processCwd, processSocket)
+    const resolvedSocketPath = await realpath(
+      resolveProcessArgumentPath(processCwd, processSocket)
+    ).catch(() => resolveProcessArgumentPath(processCwd, processSocket))
     candidates.push({
       pid: processInfo.pid,
       executable: processInfo.executable,
@@ -292,8 +294,14 @@ export async function collectNodeProcessProvenance(configValue, {
     const ogmiosConfig = extractProcessOption(ogmiosProcess.argv, '--node-config')
     const host = extractProcessOption(ogmiosProcess.argv, '--host')
     const processPort = Number(extractProcessOption(ogmiosProcess.argv, '--port'))
-    if (ogmiosSocket === null || path.resolve(ogmiosSocket) !== nodeSocketPath ||
-        ogmiosConfig === null || path.resolve(ogmiosConfig) !== nodeConfigPath ||
+    const resolvedOgmiosSocket = ogmiosSocket === null
+      ? null
+      : await realpath(path.resolve(ogmiosSocket)).catch(() => path.resolve(ogmiosSocket))
+    const resolvedOgmiosConfig = ogmiosConfig === null
+      ? null
+      : await realpath(path.resolve(ogmiosConfig)).catch(() => path.resolve(ogmiosConfig))
+    if (resolvedOgmiosSocket !== nodeSocketPath ||
+        resolvedOgmiosConfig !== nodeConfigPath ||
         host !== '127.0.0.1' || processPort !== port) {
       fail('NODE_PROVENANCE_OGMIOS_ARGUMENT_BINDING_MISMATCH:' + id)
     }
