@@ -27,7 +27,7 @@ export function extractTopologyPeers(topologyValue) {
       const group = collection[groupIndex]
       const points = Array.isArray(group?.accessPoints) ? group.accessPoints : []
       for (const point of points) {
-        if (typeof point?.address !== 'string' ||
+        if (typeof point?.address !== 'string' || point.address.trim() === '' ||
             !Number.isSafeInteger(point?.port) || point.port < 1 || point.port > 65535) {
           fail('TOPOLOGY_INVENTORY_ACCESS_POINT_INVALID')
         }
@@ -45,7 +45,7 @@ export function extractTopologyPeers(topologyValue) {
   addPoints(topologyValue.publicRoots, 'publicRoots')
   if (Array.isArray(topologyValue.bootstrapPeers)) {
     topologyValue.bootstrapPeers.forEach((point, index) => {
-      if (typeof point?.address !== 'string' ||
+      if (typeof point?.address !== 'string' || point.address.trim() === '' ||
           !Number.isSafeInteger(point?.port) || point.port < 1 || point.port > 65535) {
         fail('TOPOLOGY_INVENTORY_BOOTSTRAP_PEER_INVALID')
       }
@@ -59,7 +59,7 @@ export function extractTopologyPeers(topologyValue) {
   }
   if (Array.isArray(topologyValue.Producers)) {
     topologyValue.Producers.forEach((point, index) => {
-      if (typeof point?.addr !== 'string' ||
+      if (typeof point?.addr !== 'string' || point.addr.trim() === '' ||
           !Number.isSafeInteger(point?.port) || point.port < 1 || point.port > 65535) {
         fail('TOPOLOGY_INVENTORY_LEGACY_PRODUCER_INVALID')
       }
