@@ -86,7 +86,7 @@ The attestation requires:
 - a third-party attester different from both operators;
 - verifiable references for control-plane ownership and operator separation.
 
-The script hashes these identity/reference fields and the entire attestation. It emits only hashes and boolean check results to the public Actions artifact. Keep the original JSON and its source records in private evidence storage for authorized human review. A SHA-256 commitment proves byte identity, not that the claims are true.
+The script emits only one SHA-256 commitment for the entire attestation plus boolean consistency outcomes; it does not emit separate hashes of host/operator/provider/region identifiers or evidence-reference URLs. This avoids publishing fieldwise hashes that could support correlation or dictionary attacks. Keep the original JSON and all source records in private evidence storage for authorized human review. The aggregate SHA-256 commitment proves byte identity only, not the truth of the claims.
 
 Set mode `0600` on the attestation file. Do not add it, the external Genesis Verification Key, provider credentials, node keys, payment keys, wallet seeds, or database files to Git.
 
