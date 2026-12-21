@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { readFile, realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -72,6 +72,77 @@ export function extractTopologyPeers(topologyValue) {
     })
   }
   return peers
+}
+
+export function classifyReciprocalPeerConnectivity(replicas) {
+  if (!Array.isArray(replicas) || replicas.length !== 2) {
+    fail('TOPOLOGY_INVENTORY_REQUIRES_TWO_REPLICAS')
+  }
+  const [left, right] = replicas
+  function peerDeclared(source, target) {
+    return source.peerDeclarations.some(peer =>
+      peer.address === '127.0.0.1' && peer.port === target.listenPort
+    )
+  }
+  function tcpObserved(source, target) {
+    return source.establishedTcpConnections.some(connection =>
+      connection.remoteEndpoint === '127.0.0.1:' + target.listenPort
+    )
+  }
+  const leftDeclaresRight = peerDeclared(left, right)
+  const rightDeclaresLeft = peerDeclared(right, left)
+  const leftConnectsRight = tcpObserved(left, right)
+  const rightConnectsLeft = tcpObserved(right, left)
+  return Object.freeze({
+    distinctListeningPorts: Number.isSafeInteger(left.listenPort) &&
+      Number.isSafeInteger(right.listenPort) && left.listenPort !== right.listenPort,
+    leftDeclaresRight,
+    rightDeclaresLeft,
+    leftConnectsRight,
+    rightConnectsLeft,
+    directReciprocalPeerDeclarations: leftDeclaresRight && rightDeclaresLeft,
+    directReciprocalTcpConnections: leftConnectsRight && rightConnectsLeft
+  })
+}
+
+function probeCommand(executable, args) {
+  const result = spawnSync(executable, args, {
+    encoding: 'utf8',
+    timeout: 5000,
+    windowsHide: true
+  })
+  return {
+    available: !result.error,
+    exitCode: Number.isInteger(result.status) ? result.status : null
+  }
+}
+
+export function probePartitionCapabilities() {
+  const uid = typeof process.getuid === 'function' ? process.getuid() : null
+  const sudoNoPassword = probeCommand('sudo', ['-n', 'true'])
+  const useSudo = uid !== 0 && sudoNoPassword.available && sudoNoPassword.exitCode === 0
+  const prefix = useSudo ? ['-n'] : []
+  const firewallPrefix = useSudo ? ['-n', 'iptables'] : []
+  const nftPrefix = useSudo ? ['-n', 'nft'] : []
+  const iptablesCommand = useSudo
+    ? probeCommand('sudo', [...firewallPrefix, '-S'])
+    : probeCommand('iptables', ['-S'])
+  const nftCommand = useSudo
+    ? probeCommand('sudo', [...nftPrefix, 'list', 'ruleset'])
+    : probeCommand('nft', ['list', 'ruleset'])
+  const namespaceCommand = useSudo
+    ? probeCommand('sudo', [...prefix, 'unshare', '-n', 'true'])
+    : probeCommand('unshare', ['-n', 'true'])
+  return Object.freeze({
+    effectiveUid: uid,
+    nonInteractiveSudoAvailable: useSudo,
+    iptablesRulesReadable: iptablesCommand.available && iptablesCommand.exitCode === 0,
+    nftRulesReadable: nftCommand.available && nftCommand.exitCode === 0,
+    networkNamespaceCreationAvailable: namespaceCommand.available &&
+      namespaceCommand.exitCode === 0,
+    mutationApplied: false,
+    mutationCapability: 'NOT_TESTED_NO_FIREWALL_RULES_CHANGED'
+  })
 }
 
 export function parseTcpEstablishedConnections(ssOutput, pid) {
@@ -198,6 +269,8 @@ export async function collectTopologyInventory(provenance, networkRootValue, {
   const topologyFilesDistinct = replicas
     .filter(item => item.topologyPath)
     .map(item => item.topologyPath)
+  const connectivity = classifyReciprocalPeerConnectivity(replicas)
+  const partitionCapabilities = probePartitionCapabilities()
   return Object.freeze({
     schema: 'immortal-m1-cardano-topology-inventory-v1',
     status: 'PASS',
@@ -208,6 +281,8 @@ export async function collectTopologyInventory(provenance, networkRootValue, {
         : 'NO_REPLICA_TOPOLOGY_PARSED',
     topologyFilesDistinct: topologyFilesDistinct.length === 2 &&
       topologyFilesDistinct[0] !== topologyFilesDistinct[1],
+    connectivity,
+    partitionCapabilities,
     replicas,
     trustBoundary: {
       topologyDeclarationsAreNotProofOfLiveConnections: true,

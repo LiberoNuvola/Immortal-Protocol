@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
+  classifyReciprocalPeerConnectivity,
   extractTopologyPeers,
   parseTcpEstablishedConnections
 } from './preSnapshotTopologyInventory.mjs'
@@ -55,3 +56,36 @@ test('captures only established TCP sockets owned by the requested node PID', ()
     remoteEndpoint: '127.0.0.1:3002'
   }])
 })
+
+test('classifies only reciprocal declared peers with reciprocal established TCP connections', () => {
+  const replicas = [
+    {
+      id: 'node-a',
+      listenPort: 38233,
+      peerDeclarations: [{ address: '127.0.0.1', port: 41045 }],
+      establishedTcpConnections: [{
+        localEndpoint: '127.0.0.1:38233',
+        remoteEndpoint: '127.0.0.1:41045'
+      }]
+    },
+    {
+      id: 'node-b',
+      listenPort: 41045,
+      peerDeclarations: [{ address: '127.0.0.1', port: 38233 }],
+      establishedTcpConnections: [{
+        localEndpoint: '127.0.0.1:41045',
+        remoteEndpoint: '127.0.0.1:38233'
+      }]
+    }
+  ]
+  const result = classifyReciprocalPeerConnectivity(replicas)
+  assert.equal(result.directReciprocalPeerDeclarations, true)
+  assert.equal(result.directReciprocalTcpConnections, true)
+  assert.equal(result.distinctListeningPorts, true)
+
+  replicas[1].establishedTcpConnections = []
+  const partitioned = classifyReciprocalPeerConnectivity(replicas)
+  assert.equal(partitioned.directReciprocalPeerDeclarations, true)
+  assert.equal(partitioned.directReciprocalTcpConnections, false)
+})
+
