@@ -1,9 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtemp, mkdir, writeFile, symlink, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 
 import {
   extractProcessOption,
   resolveProcessArgumentPath,
+  resolveCanonicalProcessPath,
   resolveListenerPid,
   validateNodeProcessProvenanceReport
 } from './preSnapshotNodeProcessProvenance.mjs'
@@ -23,6 +27,24 @@ test('resolves relative process arguments against the process working directory'
     resolveProcessArgumentPath('/var/lib/cardano-testnet', '/run/cardano/node.sock'),
     '/run/cardano/node.sock'
   )
+})
+
+test('resolves process arguments through a symlinked directory to the canonical target', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'm1a-process-path-'))
+  try {
+    const targetDirectory = path.join(root, 'actual-socket-directory')
+    const linkedDirectory = path.join(root, 'socket-alias')
+    await mkdir(targetDirectory)
+    await writeFile(path.join(targetDirectory, 'sock'), 'test socket placeholder')
+    await symlink(targetDirectory, linkedDirectory, 'dir')
+
+    assert.equal(
+      await resolveCanonicalProcessPath(root, './socket-alias/sock'),
+      path.join(targetDirectory, 'sock')
+    )
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test('resolves exactly one loopback listener process', () => {
@@ -136,5 +158,3 @@ test('rejects endpoint-to-socket or listener PID substitutions', () => {
   )
 })
 
-// Regression marker: canonicalize the process-reported socket path before comparing it
-// with the runner's resolved socket path (including relative paths and symlinks).
