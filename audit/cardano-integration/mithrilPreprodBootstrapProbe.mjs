@@ -152,9 +152,15 @@ export function validatePreprodSnapshotDetail(detailValue, selectedSnapshot) {
       detail.immutables.average_size_uncompressed <= 0) {
     fail('MITHRIL_PREPROD_IMMUTABLE_METADATA_MISSING')
   }
+  const ancillary = requireObject(detail.ancillary, 'snapshotDetail.ancillary')
+  const ancillarySizeUncompressed = requirePositiveInteger(
+    ancillary.size_uncompressed,
+    'snapshotDetail.ancillary.size_uncompressed'
+  )
   return Object.freeze({
     network,
     immutableAverageSizeUncompressed: detail.immutables.average_size_uncompressed,
+    ancillarySizeUncompressed,
     probeImmutableFileNumber: selectedSnapshot.probeImmutableFileNumber
   })
 }
@@ -213,6 +219,7 @@ export function buildMithrilPreprodProbeReport({
       end: snapshot.probeImmutableFileNumber,
       ancillaryIncluded: false,
       immutableAverageSizeUncompressed: validatedDetail.immutableAverageSizeUncompressed,
+      ancillarySizeUncompressedExcluded: validatedDetail.ancillarySizeUncompressed,
       downloadedFiles: files,
       totalDownloadedBytes
     },
@@ -228,6 +235,8 @@ export function buildMithrilPreprodProbeReport({
       ledgerStateReconstructed: false,
       volatileStateReconstructed: false,
       lastImmutableFileInCoreCertificate: false,
+      ancillaryFilesIncluded: false,
+      ancillaryIncludesLedgerStateAndLastImmutable: true,
       fullUtxoCompleteness: 'NOT_ESTABLISHED',
       hostOperatorIndependence: 'NOT_ESTABLISHED',
       productionBootstrapQualified: false
