@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module'
+import { isAbsolute } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import WebSocket from 'ws'
 
@@ -6,6 +7,7 @@ import { createOgmiosLedgerStateSession } from './ogmios-ledger-state-session.mj
 import { bootstrapPreSnapshotFromWholeUtxo } from './preSnapshotWholeUtxoBootstrap.mjs'
 import { comparePreSnapshotReplicaStates } from './preSnapshotReplicaConformance.mjs'
 import { comparePreSnapshotKupoEndpoint } from './preSnapshotKupoHttp.mjs'
+import { validateNodeProcessProvenanceReport } from './preSnapshotNodeProcessProvenance.mjs'
 
 const require = createRequire(import.meta.url)
 const JSONBig = require('@cardanosolutions/json-bigint')({ useNativeBigInt: true })
@@ -50,6 +52,12 @@ function requireLoopbackUrl(value, protocols, field) {
 function validateConfig(config) {
   requireObject(config, 'config')
   const networkId = requireString(config.networkId, 'networkId')
+  if (!Number.isSafeInteger(config.networkMagic) || config.networkMagic < 1 ||
+      networkId !== 'cardano-private-testnet-magic-' + config.networkMagic) {
+    fail('WHOLE_UTXO_LIVE_NETWORK_IDENTITY_INVALID')
+  }
+  const sourceProvenancePath = requireString(config.sourceProvenancePath, 'sourceProvenancePath')
+  if (!isAbsolute(sourceProvenancePath)) fail('WHOLE_UTXO_LIVE_PROVENANCE_PATH_NOT_ABSOLUTE')
   const asset = requireObject(config.asset, 'asset')
   const chainSyncPoint = requireObject(config.chainSyncPoint, 'chainSyncPoint')
   if (!Number.isSafeInteger(chainSyncPoint.slot) || chainSyncPoint.slot < 0 ||
@@ -70,9 +78,18 @@ function validateConfig(config) {
   const replicas = config.replicas.map((candidate, index) => {
     const replica = requireObject(candidate, 'replicas[' + index + ']')
     const id = requireString(replica.id, 'replicas[' + index + '].id')
+    const url = requireLoopbackUrl(replica.url, ['ws:'], 'replicas[' + index + '].url')
+    const nodeSocketPath = requireString(replica.nodeSocketPath, 'replicas[' + index + '].nodeSocketPath')
+    const ogmiosPort = replica.ogmiosPort
+    if (!isAbsolute(nodeSocketPath) || !Number.isSafeInteger(ogmiosPort) ||
+        ogmiosPort < 1 || Number(url.split(':').at(-1)) !== ogmiosPort) {
+      fail('WHOLE_UTXO_LIVE_REPLICA_PROCESS_BINDING_CONFIG_INVALID:' + id)
+    }
     return Object.freeze({
       id,
-      url: requireLoopbackUrl(replica.url, ['ws:'], 'replicas[' + index + '].url'),
+      nodeSocketPath,
+      ogmiosPort,
+      url,
       kupoBaseUrl: requireLoopbackUrl(
         replica.kupoBaseUrl,
         ['http:'],
@@ -87,6 +104,8 @@ function validateConfig(config) {
   }
   return Object.freeze({
     networkId,
+    networkMagic: config.networkMagic,
+    sourceProvenancePath,
     asset: Object.freeze({
       policyIdHex: asset.policyIdHex,
       assetNameHex: asset.assetNameHex
@@ -279,8 +298,17 @@ async function runReplica(replica, config) {
   return result
 }
 
-export async function runWholeUtxoLiveQualification(configValue) {
+export async function runWholeUtxoLiveQualification(configValue, sourceProvenanceValue) {
   const config = validateConfig(configValue)
+  const sourceProvenance = validateNodeProcessProvenanceReport(sourceProvenanceValue, {
+    networkMagic: config.networkMagic,
+    networkId: config.networkId,
+    replicas: config.replicas.map(replica => ({
+      id: replica.id,
+      nodeSocketPath: replica.nodeSocketPath,
+      ogmiosPort: replica.ogmiosPort
+    }))
+  })
   const replicas = []
   for (const replica of config.replicas) {
     replicas.push(await runReplica(replica, config))
@@ -363,11 +391,13 @@ export async function runWholeUtxoLiveQualification(configValue) {
       kupoA,
       kupoB
     },
+    sourceProvenance,
     trustBoundary: {
-      endpointIdentity: 'OPERATOR_CONFIGURED_LOOPBACK_LABELS_ONLY',
+      endpointIdentity: 'PROCESS_TO_SOCKET_BINDING_VERIFIED_WITHIN_RUNNER',
       rawWireBytesAvailable: false,
       authority: 'NOT_ESTABLISHED',
-      qualification: 'PRIVATE_DEVNET_DUAL_NODE_AND_DUAL_KUPO_PARITY_ONLY',
+      runnerHostIndependence: 'NOT_ESTABLISHED',
+      qualification: 'PRIVATE_DEVNET_DUAL_NODE_DUAL_KUPO_AND_PROCESS_PROVENANCE_ONLY',
       productionCompletenessClaim: false
     }
   })
@@ -377,7 +407,8 @@ async function main() {
   const configPath = process.argv[2]
   if (!configPath) fail('USAGE: node preSnapshotWholeUtxoLive.mjs <config.json>')
   const config = JSONBig.parse(await readFile(configPath, 'utf8'))
-  const report = await runWholeUtxoLiveQualification(config)
+  const sourceProvenance = JSONBig.parse(await readFile(config.sourceProvenancePath, 'utf8'))
+  const report = await runWholeUtxoLiveQualification(config, sourceProvenance)
   process.stdout.write(JSON.stringify(report, null, 2) + '\n')
   if (report.status !== 'PASS') process.exitCode = 1
 }

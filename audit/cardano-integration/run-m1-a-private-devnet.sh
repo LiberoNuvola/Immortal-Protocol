@@ -161,6 +161,7 @@ command -v unzip >/dev/null || die "unzip is required"
 command -v setsid >/dev/null || die "setsid is required"
 command -v timeout >/dev/null || die "timeout is required"
 command -v file >/dev/null || die "file is required"
+command -v ss >/dev/null || die "ss is required for process-to-listener provenance"
 
 if [[ "$(uname -m)" != "x86_64" ]]; then
   die "This pinned binary profile requires Linux x86_64"
@@ -547,10 +548,46 @@ jq -e '.status == "PASS" and .code == "KUPO_SNAPSHOT_EXACT_MATCH" and .canonical
   || die "Kupo B parity did not PASS"
 
 
+PROVENANCE_CONFIG="$STATE/node-process-provenance.json"
+cat > "$PROVENANCE_CONFIG" <<EOF
+{
+  "networkId": "cardano-private-testnet-magic-$MAGIC",
+  "networkMagic": $MAGIC,
+  "networkRoot": "$NET",
+  "nodeConfigPath": "$NET/configuration.yaml",
+  "nodeBinaryPath": "$BIN/cardano-node",
+  "ogmiosBinaryPath": "$BIN/ogmios",
+  "replicas": [
+    {
+      "id": "node-a",
+      "nodeSocketPath": "$NET/socket/node1/sock",
+      "ogmiosPid": $OGMIOS_A_PID,
+      "ogmiosPort": 1337
+    },
+    {
+      "id": "node-b",
+      "nodeSocketPath": "$NET/socket/node2/sock",
+      "ogmiosPid": $OGMIOS_B_PID,
+      "ogmiosPort": 1338
+    }
+  ]
+}
+EOF
+cp "$PROVENANCE_CONFIG" "$EVIDENCE/node-process-provenance-config.json"
+echo "Verifying each Ogmios listener is owned by the pinned process connected to its matching Cardano node socket..."
+node "$ROOT/audit/cardano-integration/preSnapshotNodeProcessProvenance.mjs" \
+  "$PROVENANCE_CONFIG" > "$EVIDENCE/node-process-provenance.json"
+cat "$EVIDENCE/node-process-provenance.json"
+jq -e '.status == "PASS" and .code == "NODE_PROCESS_TO_SOCKET_BINDING_VERIFIED" and .trustBoundary.authority == "NOT_ESTABLISHED" and .trustBoundary.runnerHostIndependence == "NOT_ESTABLISHED" and (.replicas | length) == 2' \
+  "$EVIDENCE/node-process-provenance.json" >/dev/null \
+  || die "Ogmios-to-Cardano-node process/socket provenance did not PASS"
+
 WHOLE_UTXO_CONFIG="$STATE/whole-utxo-bootstrap-live.json"
 cat > "$WHOLE_UTXO_CONFIG" <<EOF
 {
-  "networkId": "cardano-private-testnet-magic-4242",
+  "networkId": "cardano-private-testnet-magic-$MAGIC",
+  "networkMagic": $MAGIC,
+  "sourceProvenancePath": "$EVIDENCE/node-process-provenance.json",
   "asset": {
     "policyIdHex": "$POLICY_ID",
     "assetNameHex": "$ASSET_NAME_HEX"
@@ -564,11 +601,15 @@ cat > "$WHOLE_UTXO_CONFIG" <<EOF
   "replicas": [
     {
       "id": "node-a",
+      "nodeSocketPath": "$NET/socket/node1/sock",
+      "ogmiosPort": 1337,
       "url": "ws://127.0.0.1:1337",
       "kupoBaseUrl": "http://127.0.0.1:1442"
     },
     {
       "id": "node-b",
+      "nodeSocketPath": "$NET/socket/node2/sock",
+      "ogmiosPort": 1338,
       "url": "ws://127.0.0.1:1338",
       "kupoBaseUrl": "http://127.0.0.1:1443"
     }
@@ -617,7 +658,8 @@ The dual runner starts from the private-chain origin and replays blocks through 
 - Each queried the unfiltered queryLedgerState/utxo result while the ledger state was acquired.
 - The canonical complete-response-set digests and whole-UTxO row counts matched between node A and node B.
 - The target-asset index bootstrapped from each WholeUtxo response matched its corresponding exact-point Kupo index.
-- The run proves private-devnet dual-node and dual-Kupo parity for this target asset. It does not cryptographically authenticate the Ogmios endpoints or establish production source completeness; authority remains NOT_ESTABLISHED.
+- The runtime provenance check matched each loopback Ogmios listener to its running binary, command-line node socket, matching Cardano node process, common node configuration and genesis-file fingerprints.
+- This is process/socket provenance within one runner kernel, not an external attestation or independent host/operator proof. It does not establish production source completeness; authority remains NOT_ESTABLISHED.
 - WholeUtxo response digests cover canonical decoded JSON, not original raw WebSocket bytes.
 EOF
 
@@ -628,7 +670,7 @@ if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
     echo "- Two Cardano node processes, two Ogmios sessions, two WALs and two Kupo databases."
     echo "- Non-zero M1TEST private fixture at slot $SLOT / block $BLOCK."
     echo "- Dual replica and both WAL/Kupo parity checks passed at the exact same point."
-    echo "- Whole-UTxO bootstrap matched across both Ogmios nodes and both Kupo indexes; source authority remains NOT_ESTABLISHED."
+    echo "- Whole-UTxO bootstrap matched across both Ogmios nodes and both Kupo indexes; each Ogmios listener was mapped to its Cardano node socket/process; source authority remains NOT_ESTABLISHED."
     echo "- Scope is one ephemeral runner and private testnet magic 4242; this is not production PRE qualification."
     echo
     echo "Evidence artifact: \`m1-a-private-devnet-live\`"
