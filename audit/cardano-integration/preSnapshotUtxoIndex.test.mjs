@@ -67,6 +67,24 @@ test('bootstrap filters exact policy/name and aggregates balances by raw address
   assert.equal(inspectPreSnapshotIndex(state).utxoCount, 3)
 })
 
+test('the first block may occupy the origin slot zero, while later blocks must advance slots', () => {
+  const initial = bootstrap([utxo('09'.repeat(32), 0, '01aa', 100)])
+  const firstPoint = point(0, 0, '0a')
+  const first = applyPreSnapshotBlock(initial, block(origin, firstPoint, []))
+  assert.equal(first.currentPoint.slot, 0)
+  assert.equal(first.currentPoint.blockNo, 0)
+
+  const secondPoint = point(1, 1, '0b')
+  const second = applyPreSnapshotBlock(first, block(firstPoint, secondPoint, []))
+  assert.equal(second.currentPoint.slot, 1)
+  assert.equal(second.currentPoint.blockNo, 1)
+
+  assert.throws(
+    () => applyPreSnapshotBlock(first, block(firstPoint, point(0, 1, '0c'), [])),
+    /BLOCK_SEQUENCE_MISMATCH:expectedBlockNo=1:actualBlockNo=1:currentBlockNo=0:currentSlot=0:actualSlot=0:blockNoMatches=true:slotIncreasing=false:genesisSlotZeroAllowed=false/
+  )
+})
+
 test('valid transfer and split outputs preserve total and aggregate same-address UTxOs', () => {
   const initial = bootstrap([utxo('10'.repeat(32), 0, '01aa', 100)])
   const next = point(1, 0, '11')
