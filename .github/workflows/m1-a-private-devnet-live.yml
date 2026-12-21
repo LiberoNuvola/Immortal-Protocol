@@ -14,6 +14,8 @@ on:
       - "audit/cardano-integration/ogmios-ledger-state-session.mjs"
       - "audit/cardano-integration/ogmios-ledger-state-session.test.mjs"
       - "audit/cardano-integration/preSnapshotWholeUtxoLive.mjs"
+      - "audit/cardano-integration/preSnapshotNodeProcessProvenance.mjs"
+      - "audit/cardano-integration/preSnapshotNodeProcessProvenance.test.mjs"
       - "audit/cardano-integration/ogmiosV7PreSnapshotAdapter.mjs"
   workflow_dispatch:
 
