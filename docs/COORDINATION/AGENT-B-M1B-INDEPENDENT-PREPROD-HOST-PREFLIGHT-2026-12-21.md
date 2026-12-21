@@ -103,11 +103,13 @@ The label is only a scheduling constraint. It does not prove that the machine is
 
 Install and verify `cardano-node` >= 11.2.4 and the pinned Mithril client `0.14.5+bf2724d` on that host. Run the runner as the dedicated non-root user that owns the private attestation file.
 
-Then manually dispatch:
+Security requirement: **dispatch this workflow only from `main`, after the preflight code and workflow have been reviewed and merged. Never dispatch it from the topic/PR branch.** The workflow has a job-level ref guard requiring `refs/heads/main`, and checks out the exact reviewed dispatch commit. This prevents unreviewed branch code from executing on the host while private out-of-repository attestation files are present.
+
+Then manually dispatch from `main`:
 
 `.github/workflows/m1-b-independent-preprod-host-preflight.yml`
 
-Supply the absolute restore directory, private attestation path, external Mithril `.deb` and VKey paths, both separately approved out-of-band SHA-256 digests, and the backend choice. The workflow has no `push` trigger and does not provision infrastructure or execute a restore.
+Supply the absolute restore directory, private attestation path, external Mithril `.deb` and VKey paths, both separately approved out-of-band SHA-256 digests, and the backend choice. The workflow has no `push` trigger and does not provision infrastructure or execute a restore. The workflow is intentionally unavailable for execution from the current topic branch until its reviewed changes are merged to `main`.
 
 ## 5. Meaning of the result
 
