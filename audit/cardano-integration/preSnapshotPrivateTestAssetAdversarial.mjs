@@ -447,11 +447,277 @@ export async function runM1BAdversarialFixture(configValue) {
   return Object.freeze(report)
 }
 
+
+export function validateM1BBurnDistribution(observed) {
+  if (!Array.isArray(observed) || observed.length !== 4) {
+    fail('M1B_BURN_OBSERVATION_CARDINALITY_INVALID')
+  }
+  const expected = {
+    source: { totalQuantity: '20', utxoCount: 1, quantities: ['20'] },
+    'holder-a': { totalQuantity: '30', utxoCount: 2, quantities: ['10', '20'] },
+    'holder-b': { totalQuantity: '35', utxoCount: 1, quantities: ['35'] },
+    script: { totalQuantity: '10', utxoCount: 1, quantities: ['10'] }
+  }
+  const seen = new Set()
+  let total = 0n
+  for (const item of observed) {
+    const target = expected[item?.role]
+    if (!target || seen.has(item.role)) fail('M1B_BURN_ROLE_DUPLICATE_OR_UNKNOWN')
+    seen.add(item.role)
+    const quantities = Array.isArray(item.quantities)
+      ? item.quantities.slice().sort((a, b) => BigInt(a) < BigInt(b) ? -1 : BigInt(a) > BigInt(b) ? 1 : 0)
+      : []
+    if (item.totalQuantity !== target.totalQuantity ||
+        item.utxoCount !== target.utxoCount ||
+        JSON.stringify(quantities) !== JSON.stringify(target.quantities)) {
+      fail('M1B_BURN_ADDRESS_DISTRIBUTION_MISMATCH:' + item.role)
+    }
+    total += BigInt(item.totalQuantity)
+  }
+  if (seen.size !== 4 || total !== 95n) fail('M1B_BURN_TOTAL_NOT_95')
+  return Object.freeze({
+    status: 'PASS',
+    totalQuantity: total.toString(),
+    totalBurned: '5',
+    addressCount: 4,
+    utxoCount: observed.reduce((sum, item) => sum + item.utxoCount, 0)
+  })
+}
+
+async function observeM1BBurnDistribution(config, addresses, assetUnit) {
+  const targets = [
+    { role: 'source', address: addresses.source },
+    { role: 'holder-a', address: addresses.holderA },
+    { role: 'holder-b', address: addresses.holderB },
+    { role: 'script', address: addresses.script }
+  ]
+  const nodeBPath = join(config.testnetRoot, 'socket', 'node2', 'sock')
+  const nodeBSocket = await stat(nodeBPath).catch(error =>
+    fail('M1B_BURN_NODE_B_SOCKET_UNAVAILABLE', error.message)
+  )
+  if (!nodeBSocket.isSocket()) fail('M1B_BURN_NODE_B_SOCKET_NOT_UNIX_SOCKET')
+  const nodes = [
+    { id: 'node-a', config },
+    { id: 'node-b', config: Object.freeze({ ...config, nodeSocketPath: nodeBPath }) }
+  ]
+
+  for (let attempt = 0; attempt < 180; attempt += 1) {
+    const all = []
+    let allValid = true
+    for (const node of nodes) {
+      const observed = []
+      for (const target of targets) {
+        const utxos = queryAddressUtxos(node.config, target.address, 'burn-confirm-' + node.id + '-' + target.role)
+        const rows = matchingAssetRows(utxos, assetUnit)
+        observed.push({
+          role: target.role,
+          addressBytesSha256: hashHex(decodeOgmiosAddress(target.address)),
+          utxoCount: rows.length,
+          quantities: rows.map(row => row.quantity.toString())
+            .sort((a, b) => BigInt(a) < BigInt(b) ? -1 : BigInt(a) > BigInt(b) ? 1 : 0),
+          totalQuantity: sumFixtureAssetQuantity(utxos, assetUnit)
+        })
+      }
+      try {
+        validateM1BBurnDistribution(observed)
+      } catch (_) {
+        allValid = false
+      }
+      all.push({ nodeId: node.id, observed })
+    }
+    if (allValid) {
+      const canonical = item => JSON.stringify(item.observed.map(row => ({
+        role: row.role,
+        addressBytesSha256: row.addressBytesSha256,
+        utxoCount: row.utxoCount,
+        quantities: row.quantities,
+        totalQuantity: row.totalQuantity
+      })))
+      if (canonical(all[0]) !== canonical(all[1])) {
+        fail('M1B_BURN_NODE_DISTRIBUTIONS_DISAGREE')
+      }
+      return Object.freeze({
+        nodeA: all[0],
+        nodeB: all[1],
+        summaryA: validateM1BBurnDistribution(all[0].observed),
+        summaryB: validateM1BBurnDistribution(all[1].observed),
+        nodesAgree: true
+      })
+    }
+    await new Promise(resolvePromise => setTimeout(resolvePromise, 2000))
+  }
+  fail('M1B_BURN_TWO_NODE_CONFIRMATION_TIMEOUT')
+}
+
+export async function runM1BLiveBurn(configValue) {
+  const config = validatePrivateTestFixtureConfig(configValue)
+  const folder = join(config.workDirectory, 'm1-b-adversarial')
+  const transferReport = await readJson(join(folder, 'report.json'), 'M1B_TRANSFER_REPORT_MISSING')
+  if (transferReport.status !== 'PASS' ||
+      transferReport.networkMagic !== PRIVATE_MAGIC ||
+      transferReport.expected?.totalQuantity !== '100' ||
+      transferReport.checks?.totalAssetQuantityConserved !== true) {
+    fail('M1B_BURN_TRANSFER_BASELINE_NOT_QUALIFIED')
+  }
+  const manifest = await readJson(join(config.workDirectory, 'prepared.json'), 'M1B_BURN_MINT_MANIFEST_INVALID')
+  const submitted = await readJson(join(config.workDirectory, 'submitted.json'), 'M1B_BURN_MINT_MARKER_INVALID')
+  if (manifest.networkMagic !== PRIVATE_MAGIC ||
+      submitted.status !== 'SUBMITTED_PRIVATE_TESTNET' ||
+      submitted.assetUnit !== manifest.assetUnit) {
+    fail('M1B_BURN_MINT_FIXTURE_NOT_QUALIFIED')
+  }
+  const policyId = manifest.policyId
+  const assetUnit = manifest.assetUnit
+  const sourceAddress = (await readFile(config.walletAddressFile, 'utf8')).trim()
+  const holderA = (await readFile(join(folder, 'holder-a.addr'), 'utf8')).trim()
+  if (!sourceAddress.startsWith('addr_test1') || !holderA.startsWith('addr_test1')) {
+    fail('M1B_BURN_ADDRESS_FILES_INVALID')
+  }
+
+  const holderUtxos = queryAddressUtxos(config, holderA, 'burn-holder-a-before')
+  const holderRows = matchingAssetRows(holderUtxos, assetUnit)
+  const target = holderRows.find(item => item.quantity === 15n)
+  if (!target || holderRows.length !== 2 ||
+      sumFixtureAssetQuantity(holderUtxos, assetUnit) !== '35') {
+    fail('M1B_BURN_HOLDER_A_EXPECTED_15_AND_20')
+  }
+
+  const sourceUtxos = queryAddressUtxos(config, sourceAddress, 'burn-source-funding')
+  const funding = Object.entries(sourceUtxos).map(([reference, output]) => ({
+    reference,
+    lovelace: getLovelace(output),
+    hasTargetAsset: getAssetQuantity(output, assetUnit) !== null
+  })).filter(item => !item.hasTargetAsset && item.lovelace >= 5_000_000n)
+    .sort((left, right) => left.lovelace > right.lovelace ? -1 : left.lovelace < right.lovelace ? 1 : 0)[0]
+  if (!funding) fail('M1B_BURN_ADA_FUNDING_UTXO_NOT_AVAILABLE')
+
+  const holderPaymentSigningKey = join(folder, 'holder-a-payment.skey')
+  const policySigningKey = manifest.files?.policySigningKey
+  const policyScript = manifest.files?.policyScript
+  for (const [file, code] of [
+    [holderPaymentSigningKey, 'M1B_BURN_HOLDER_PAYMENT_KEY_MISSING'],
+    [policySigningKey, 'M1B_BURN_POLICY_SIGNING_KEY_MISSING'],
+    [policyScript, 'M1B_BURN_POLICY_SCRIPT_MISSING']
+  ]) {
+    if (typeof file !== 'string' || !file.startsWith(config.workDirectory + '/')) fail(code)
+    await stat(file).catch(error => fail(code, error.message))
+  }
+
+  const burnBody = join(folder, 'adversarial-burn.body')
+  const burnSigned = join(folder, 'adversarial-burn.signed')
+  const burnMarker = join(folder, 'burn-attempt.json')
+  const attempt = {
+    format: WORKFLOW_FORMAT,
+    status: 'SUBMISSION_ATTEMPT_STARTED',
+    networkMagic: PRIVATE_MAGIC,
+    assetUnit,
+    holderInput: target.reference,
+    adaFundingInput: funding.reference,
+    burnQuantity: '5',
+    holderOutput: '10',
+    startedAt: new Date().toISOString()
+  }
+  await writeFile(burnMarker, JSON.stringify(attempt, null, 2) + '\n', {
+    encoding: 'utf8',
+    mode: 0o600,
+    flag: 'wx'
+  })
+
+  cli(config, [
+    'latest', 'transaction', 'build',
+    '--tx-in', target.reference,
+    '--tx-in', funding.reference,
+    '--tx-out', holderA + '+' + OUTPUT_LOVELACE.toString() + '+10 ' + assetUnit,
+    '--mint', '-5 ' + assetUnit,
+    '--mint-script-file', policyScript,
+    '--change-address', sourceAddress,
+    '--testnet-magic', String(PRIVATE_MAGIC),
+    '--out-file', burnBody
+  ], 'build-m1b-native-asset-burn')
+
+  cli(config, [
+    'latest', 'transaction', 'sign',
+    '--tx-body-file', burnBody,
+    '--signing-key-file', holderPaymentSigningKey,
+    '--signing-key-file', config.walletSigningKey,
+    '--signing-key-file', policySigningKey,
+    '--out-file', burnSigned
+  ], 'sign-m1b-native-asset-burn')
+
+  const burnTxId = parseFixtureTransactionId(cli(config, [
+    'latest', 'transaction', 'txid',
+    '--tx-file', burnSigned
+  ], 'derive-m1b-burn-transaction-id'))
+
+  await writeFile(burnMarker, JSON.stringify({
+    ...attempt,
+    status: 'SIGNED_READY_TO_SUBMIT',
+    txId: burnTxId
+  }, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 })
+
+  cli(config, [
+    'latest', 'transaction', 'submit',
+    '--tx-file', burnSigned,
+    '--testnet-magic', String(PRIVATE_MAGIC)
+  ], 'submit-m1b-native-asset-burn')
+
+  const addresses = {
+    source: sourceAddress,
+    holderA,
+    holderB: (await readFile(join(folder, 'holder-b.addr'), 'utf8')).trim(),
+    script: (await readFile(join(folder, 'script-holder.addr'), 'utf8')).trim()
+  }
+  const observations = await observeM1BBurnDistribution(config, addresses, assetUnit)
+  const report = {
+    schema: 'immortal-m1-b-private-ledger-burn-v1',
+    status: 'PASS',
+    code: 'REAL_LEDGER_NATIVE_ASSET_BURN_VERIFIED_ON_BOTH_NODES',
+    networkMagic: PRIVATE_MAGIC,
+    asset: { policyId, assetNameHex: manifest.tokenNameHex, assetUnit },
+    transaction: {
+      txId: burnTxId,
+      holderInput: target.reference,
+      fundingInput: funding.reference,
+      burnedQuantity: '5',
+      remainingHolderAQuantity: '30'
+    },
+    before: { totalQuantity: '100', holderAQuantity: '35' },
+    after: { totalQuantity: '95', holderAQuantity: '30' },
+    observations,
+    checks: {
+      negativeMintQuantityFive: true,
+      nativePolicyScriptApplied: true,
+      holderAndPolicyKeysBothSigned: true,
+      bothCardanoNodesObserveExactRemainingDistribution: observations.nodesAgree,
+      totalQuantityReducedFrom100To95:
+        observations.summaryA.totalQuantity === '95' &&
+        observations.summaryB.totalQuantity === '95',
+      expectedHolderBalancesAndUtxoCounts: true
+    },
+    scope: {
+      evidence: 'PRIVATE_DEVNET_LIVE_BURN_TRANSACTION_AND_POST_SUBMISSION_UTXO_QUERY',
+      fixedM1ASnapshotWasCapturedBeforeBurn: true,
+      noPreprodOrMainnetAccess: true,
+      noProtocolOrOnchainRuleChanges: true,
+      forkRollbackAndMithrilCertificate: 'NOT_COVERED'
+    }
+  }
+  await writeFile(join(folder, 'burn-report.json'), JSON.stringify(report, null, 2) + '\n', {
+    encoding: 'utf8',
+    mode: 0o600
+  })
+  return Object.freeze(report)
+}
+
 async function main() {
   const configPath = process.argv[2]
-  if (!configPath) fail('USAGE: node preSnapshotPrivateTestAssetAdversarial.mjs <fixture-config.json>')
+  const mode = process.argv[3] ?? 'transfer'
+  if (!configPath) fail('USAGE: node preSnapshotPrivateTestAssetAdversarial.mjs <fixture-config.json> [transfer|burn]')
+  if (mode !== 'transfer' && mode !== 'burn') fail('M1B_MODE_INVALID')
   const config = JSON.parse(await readFile(configPath, 'utf8'))
-  const report = await runM1BAdversarialFixture(config)
+  const report = mode === 'burn'
+    ? await runM1BLiveBurn(config)
+    : await runM1BAdversarialFixture(config)
   process.stdout.write(JSON.stringify(report, null, 2) + '\n')
 }
 

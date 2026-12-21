@@ -638,6 +638,16 @@ jq -e '.status == "PASS" and .code == "WHOLE_UTXO_DUAL_NODE_AND_KUPO_EXACT_MATCH
   "$EVIDENCE/whole-utxo-bootstrap-report.json" >/dev/null \
   || die "Whole-UTxO bootstrap dual-node/Kupo qualification did not PASS"
 
+if [[ "$M1B_ADVERSARIAL" == "YES" ]]; then
+  echo "Burning exactly five M1TEST units after the fixed M1-A snapshot..."
+  node "$ROOT/audit/cardano-integration/preSnapshotPrivateTestAssetAdversarial.mjs" \
+    "$FIXTURE_CONFIG" burn > "$EVIDENCE/m1-b-burn-report.json"
+  cat "$EVIDENCE/m1-b-burn-report.json"
+  jq -e '.status == "PASS" and .code == "REAL_LEDGER_NATIVE_ASSET_BURN_VERIFIED_ON_BOTH_NODES" and .before.totalQuantity == "100" and .after.totalQuantity == "95" and .checks.negativeMintQuantityFive == true and .checks.nativePolicyScriptApplied == true and .checks.holderAndPolicyKeysBothSigned == true and .checks.bothCardanoNodesObserveExactRemainingDistribution == true and .checks.totalQuantityReducedFrom100To95 == true' \
+    "$EVIDENCE/m1-b-burn-report.json" >/dev/null \
+    || die "M1-B live asset burn did not PASS on both Cardano nodes"
+fi
+
 DUAL_DIGEST_A="$(jq -r '.replicaA.digestHex' "$EVIDENCE/dual-runner-report.json")"
 DUAL_DIGEST_B="$(jq -r '.replicaB.digestHex' "$EVIDENCE/dual-runner-report.json")"
 
@@ -686,7 +696,9 @@ if [[ "$M1B_ADVERSARIAL" == "YES" ]]; then
 - One native-script-controlled payment address received and retained a script-address UTxO.
 - The post-transaction asset total remained exactly 100 M1TEST across the four queried addresses.
 - This fixture demonstrates split, holder-address distinction, shared-stake-credential handling and script payment-address representation on the private ledger.
-- It does not yet qualify the complete M1-B adversarial matrix: burn, fork/rollback on competing live chains, late/missed indexer recovery and deliberate signer divergence remain separate tests.
+- After the M1-A fixed-point Whole-UTxO/Kupo snapshot was sealed, a second real transaction burned 5 M1TEST units from Holder A using the payment key and the same native minting policy.
+- Both Cardano nodes independently observed the exact resulting distribution: source 20, Holder A 30 across two UTxOs, Holder B 35, script address 10; total 95.
+- The live burn does not mutate or retroactively change the earlier M1-A fixed-point snapshot. The remaining M1-B matrix still includes competing live fork/rollback, late/missed indexer recovery and deliberate signer divergence.
 EOF
 fi
 
@@ -701,10 +713,11 @@ if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
     echo "- Scope is one ephemeral runner and private testnet magic 4242; this is not production PRE qualification."
     if [[ "$M1B_ADVERSARIAL" == "YES" ]]; then
       echo
-      echo "## M1-B real-ledger address and split fixture: PASS"
+      echo "## M1-B real-ledger address, split and burn fixtures: PASS"
       echo "- Five on-ledger target-asset outputs across four addresses; two payment credentials share one stake credential."
       echo "- The script payment address and same-address split UTxOs were observed in the ledger."
-      echo "- Full M1-B matrix remains open for burn, live fork/rollback and late/divergent signer cases."
+      echo "- A real signed burn of 5 units was confirmed by both Cardano nodes; total fell from 100 to 95 and Holder A retained 30."
+      echo "- The fixed M1-A snapshot at 100 predates the burn; live fork/rollback and late/divergent signer cases remain open."
     fi
     echo
     echo "Evidence artifact: \`m1-a-private-devnet-live\`"
@@ -713,6 +726,6 @@ fi
 
 echo "M1-A PRIVATE DEVNET LIVE PLUMBING: PASS"
 if [[ "$M1B_ADVERSARIAL" == "YES" ]]; then
-  echo "M1-B REAL-LEDGER ADDRESS/SPLIT FIXTURE: PASS"
+  echo "M1-B REAL-LEDGER ADDRESS/SPLIT/BURN FIXTURES: PASS"
 fi
 echo "Evidence written to $EVIDENCE"

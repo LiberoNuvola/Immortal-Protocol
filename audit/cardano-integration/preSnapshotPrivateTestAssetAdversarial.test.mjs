@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
-  inspectShelleyAddressBytes
+  inspectShelleyAddressBytes,
+  validateM1BBurnDistribution
 } from './preSnapshotPrivateTestAssetAdversarial.mjs'
 
 test('decodes base key/key address credentials and keeps payment separate from stake', () => {
@@ -33,4 +34,35 @@ test('rejects pointer, reward, malformed and truncated addresses for this fixtur
   }
   assert.throws(() => inspectShelleyAddressBytes('zz'))
   assert.throws(() => inspectShelleyAddressBytes(Buffer.concat([Buffer.from([0x00]), Buffer.alloc(28, 0x11)]).toString('hex')))
+})
+
+test('accepts exact post-burn distribution and total of 95', () => {
+  const observed = [
+    { role: 'source', totalQuantity: '20', utxoCount: 1, quantities: ['20'] },
+    { role: 'holder-a', totalQuantity: '30', utxoCount: 2, quantities: ['20', '10'] },
+    { role: 'holder-b', totalQuantity: '35', utxoCount: 1, quantities: ['35'] },
+    { role: 'script', totalQuantity: '10', utxoCount: 1, quantities: ['10'] }
+  ]
+  const result = validateM1BBurnDistribution(observed)
+  assert.equal(result.status, 'PASS')
+  assert.equal(result.totalQuantity, '95')
+  assert.equal(result.totalBurned, '5')
+  assert.equal(result.utxoCount, 5)
+})
+
+test('rejects missing holders, false balances and duplicate burn roles', () => {
+  const baseline = [
+    { role: 'source', totalQuantity: '20', utxoCount: 1, quantities: ['20'] },
+    { role: 'holder-a', totalQuantity: '30', utxoCount: 2, quantities: ['10', '20'] },
+    { role: 'holder-b', totalQuantity: '35', utxoCount: 1, quantities: ['35'] },
+    { role: 'script', totalQuantity: '10', utxoCount: 1, quantities: ['10'] }
+  ]
+  assert.throws(() => validateM1BBurnDistribution(baseline.slice(0, 3)))
+  assert.throws(() => validateM1BBurnDistribution([
+    ...baseline.slice(0, 3),
+    { ...baseline[3], totalQuantity: '11' }
+  ]))
+  assert.throws(() => validateM1BBurnDistribution([
+    baseline[0], baseline[1], baseline[2], baseline[2]
+  ]))
 })
