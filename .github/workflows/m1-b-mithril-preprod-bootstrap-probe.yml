@@ -155,6 +155,8 @@ jobs:
             2>&1 | tee "$evidence/mithril-client-download.log"
 
           test -n "$(find "$download_dir" -type f -print -quit)"
+          mkdir -p "$evidence/verified-immutable"
+          cp -a "$download_dir/." "$evidence/verified-immutable/"
           printf '%s\n' "$MITHRIL_PROBE_IMMUTABLE_FILE" > "$evidence/verified-immutable-file-number.txt"
 
       - name: Build bounded trust-probe report
@@ -189,7 +191,7 @@ jobs:
           mkdir -p "$evidence"
           (
             cd "$evidence"
-            find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -print0 \
+            find . -type f ! -name SHA256SUMS.txt -print0 \
               | sort -z | xargs -0 -r sha256sum > SHA256SUMS.txt
             sha256sum --check SHA256SUMS.txt
           )
