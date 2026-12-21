@@ -1,0 +1,40 @@
+name: M1-B Independent Host Preflight Contract
+
+on:
+  push:
+    branches:
+      - work/immortal-green-closure
+    paths:
+      - ".github/workflows/m1-b-independent-preflight-contract.yml"
+      - "audit/cardano-integration/m1bIndependentHostPreflight.mjs"
+      - "audit/cardano-integration/m1bIndependentHostPreflight.test.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: m1-b-independent-preflight-contract-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  contract-tests:
+    name: Run pure M1-B host preflight contract tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout exact branch revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run deterministic preflight contract tests
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          node --test audit/cardano-integration/m1bIndependentHostPreflight.test.mjs
