@@ -46,6 +46,7 @@ concurrency:
 jobs:
   independent-host-preflight:
     name: Measure independent Linux host and validate external attestations
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, linux, x64, m1b-independent-cardano-preprod]
     timeout-minutes: 15
     env:
