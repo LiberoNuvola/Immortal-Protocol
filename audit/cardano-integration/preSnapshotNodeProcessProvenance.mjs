@@ -109,13 +109,34 @@ async function collectGenesisFiles(networkRoot) {
 }
 
 function findExactlyOneNodeProcess(processes, expectedBinary, socketPath) {
+  const candidates = processes
+    .filter(processInfo =>
+      path.basename(processInfo.executable).includes('cardano-node') ||
+      processInfo.argv.some(value => value.includes('cardano-node'))
+    )
+    .map(processInfo => ({
+      pid: processInfo.pid,
+      executable: processInfo.executable,
+      argv0: processInfo.argv[0],
+      socketPath: extractProcessOption(processInfo.argv, '--socket-path'),
+      configPath: extractProcessOption(processInfo.argv, '--config')
+    }))
   const matches = processes.filter(processInfo => {
     if (processInfo.executable !== expectedBinary) return false
     const processSocket = extractProcessOption(processInfo.argv, '--socket-path')
     return processSocket !== null && path.resolve(processSocket) === socketPath
   })
   if (matches.length !== 1) {
-    fail('NODE_PROVENANCE_CARDANO_NODE_PROCESS_CARDINALITY_INVALID:' + socketPath)
+    fail(
+      'NODE_PROVENANCE_CARDANO_NODE_PROCESS_CARDINALITY_INVALID:' + socketPath,
+      JSON.stringify({
+        code: 'NODE_PROVENANCE_CARDANO_NODE_PROCESS_CARDINALITY_INVALID',
+        expectedBinary,
+        expectedSocketPath: socketPath,
+        matchCount: matches.length,
+        candidateProcesses: candidates
+      })
+    )
   }
   return matches[0]
 }
