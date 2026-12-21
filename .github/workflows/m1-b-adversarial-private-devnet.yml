@@ -11,6 +11,10 @@ on:
       - "audit/cardano-integration/run-m1-a-private-devnet.sh"
       - "audit/cardano-integration/package.json"
       - "audit/cardano-integration/preSnapshotPrivateTestAssetFixture.mjs"
+      - "audit/cardano-integration/preSnapshotTopologyInventory.mjs"
+      - "audit/cardano-integration/preSnapshotTopologyInventory.test.mjs"
+      - "audit/cardano-integration/preSnapshotNodeProcessProvenance.mjs"
+      - "audit/cardano-integration/preSnapshotNodeProcessProvenance.test.mjs"
       - "audit/cardano-integration/ogmiosV7PreSnapshotAdapter.mjs"
   workflow_dispatch:
 
