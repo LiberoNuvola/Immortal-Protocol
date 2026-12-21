@@ -594,6 +594,14 @@ jq -e '.status == "PASS" and .code == "NODE_PROCESS_TO_SOCKET_BINDING_VERIFIED" 
   "$EVIDENCE/node-process-provenance.json" >/dev/null \
   || die "Ogmios-to-Cardano-node process/socket provenance did not PASS"
 
+echo "Capturing actual Cardano node topology declarations and established TCP peer sockets..."
+node "$ROOT/audit/cardano-integration/preSnapshotTopologyInventory.mjs" \
+  "$EVIDENCE/node-process-provenance.json" "$NET" > "$EVIDENCE/topology-inventory.json"
+cat "$EVIDENCE/topology-inventory.json"
+jq -e '.status == "PASS" and .code == "NODE_TOPOLOGY_AND_ESTABLISHED_CONNECTIONS_CAPTURED" and (.replicas | length) == 2' \
+  "$EVIDENCE/topology-inventory.json" >/dev/null \
+  || die "Cardano topology inventory could not be captured"
+
 WHOLE_UTXO_CONFIG="$STATE/whole-utxo-bootstrap-live.json"
 cat > "$WHOLE_UTXO_CONFIG" <<EOF
 {

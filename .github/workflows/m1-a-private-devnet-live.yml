@@ -16,6 +16,8 @@ on:
       - "audit/cardano-integration/preSnapshotWholeUtxoLive.mjs"
       - "audit/cardano-integration/preSnapshotNodeProcessProvenance.mjs"
       - "audit/cardano-integration/preSnapshotNodeProcessProvenance.test.mjs"
+      - "audit/cardano-integration/preSnapshotTopologyInventory.mjs"
+      - "audit/cardano-integration/preSnapshotTopologyInventory.test.mjs"
       - "audit/cardano-integration/ogmiosV7PreSnapshotAdapter.mjs"
   workflow_dispatch:
 
