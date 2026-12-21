@@ -181,7 +181,6 @@ export function evaluateM1BIndependentHostPreflight(input) {
       genesisVkeySha256: input.genesisVkeySha256,
       genesisVkeyPathOutsideCheckout: input.genesisVkeyOutsideCheckout,
       hostAttestationSha256: input.hostAttestationSha256,
-      attestationIdentifierDigests: input.attestationIdentifierDigests,
       hostAttestationPathOutsideCheckout: input.attestationOutsideCheckout,
       hostAttestationPermissionsSecure: input.attestationPermissionsSecure,
       hostAndOperatorIdentifiersDifferByAttestation: input.claimedHostIsDifferent === true && input.claimedOperatorIsDifferent === true,
