@@ -14,7 +14,8 @@ import PlutusLedgerApi.V2.Contexts
 import qualified PlutusLedgerApi.V1.Interval as Interval
 import PlutusLedgerApi.V1.Value (adaSymbol, adaToken, singleton)
 
-import PlutusTx (CompiledCode, ToData, liftCodeDef, toBuiltin, unsafeApplyCode)
+import PlutusTx (CompiledCode, ToData, liftCodeDef, unsafeApplyCode)
+import PlutusTx.Builtins (toBuiltin)
 import PlutusTx.Prelude
   ( BuiltinUnit
   , consByteString
