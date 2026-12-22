@@ -49,6 +49,19 @@ test('handles empty rows and a zero requery limit', () => {
   })
 })
 
+
+test('covers every distinct script when the configured cap exceeds the candidate set', () => {
+  const rows = Array.from({ length: 33 }, (_, index) => ({
+    paymentCredential: index.toString(16).padStart(56, '0'),
+    outRef: `script-${index}`,
+  }))
+  const result = selectDistinctPaymentCredentialCandidates(rows, 40)
+
+  assert.equal(result.distinctPaymentCredentialCount, 33)
+  assert.equal(result.selected.length, 33)
+  assert.deepEqual(result.selected, rows)
+})
+
 test('rejects malformed candidate inputs and unsafe limits', () => {
   assert.throws(() => selectDistinctPaymentCredentialCandidates(null), TypeError)
   assert.throws(() => selectDistinctPaymentCredentialCandidates([{ paymentCredential: 'not-a-hash' }]), TypeError)

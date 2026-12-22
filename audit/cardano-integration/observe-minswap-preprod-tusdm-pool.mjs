@@ -517,7 +517,7 @@ async function main() {
   })
 
   const externalCandidateSelection =
-    selectDistinctPaymentCredentialCandidates(externalScriptCandidateRows, 25)
+    selectDistinctPaymentCredentialCandidates(externalScriptCandidateRows, 40)
   const externalScriptCandidateObservations = []
   for (const candidate of externalCandidateSelection.selected) {
     const exact = await findLiveOutRef(candidate.outRef.address, candidate.outRef.txHash, candidate.outRef.outputIndex)
@@ -656,7 +656,7 @@ async function main() {
           candidateRows: externalScriptCandidateRows.length,
           distinctPaymentCredentialCount: externalCandidateSelection.distinctPaymentCredentialCount,
           independentlyRequeried: externalScriptCandidateObservations.length,
-          maxIndependentRequeries: 25,
+          maxIndependentRequeries: 40,
           selectionMethod: 'One highest-ranked candidate per distinct 28-byte payment credential; rank by other native-asset count, then exact tUSDM quantity, then out-reference.',
           candidates: externalScriptCandidateObservations,
           meaning: 'Each candidate is an exact script-address UTxO holding tUSDM, ADA, another native asset and datum evidence, not an assertion that the script is a pool or DEX.',
