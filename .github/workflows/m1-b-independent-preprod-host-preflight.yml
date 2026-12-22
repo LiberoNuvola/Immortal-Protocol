@@ -70,7 +70,7 @@ jobs:
 
       - name: Run independent-host preflight contract tests
         shell: bash
-        run: node --test audit/cardano-integration/m1bIndependentHostPreflight.test.mjs
+        run: node --test audit/cardano-integration/m1bIndependentHostPreflight.contract.mjs
 
       - name: Measure host and validate out-of-repository evidence
         shell: bash
