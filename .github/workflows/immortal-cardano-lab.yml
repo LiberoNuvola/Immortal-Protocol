@@ -174,9 +174,29 @@ jobs:
             echo "run_id=$GITHUB_RUN_ID"
             echo "test_address=${{ steps.wallet.outputs.address }}"
           } | tee audit/yaci-evidence/manifest.txt
-      - name: Record Yaci cluster timing/configuration
+      - name: Record Yaci Store endpoint state without restarting the CLI
         run: |
-          yaci-devkit info | tee audit/yaci-evidence/yaci-devkit-info.txt
+          set -Eeuo pipefail
+          node --input-type=module <<'NODE'
+          import { createHash } from 'node:crypto'
+          import { readFileSync, writeFileSync } from 'node:fs'
+
+          const evidencePath = 'audit/yaci-evidence/epoch-latest.json'
+          const bytes = readFileSync(evidencePath)
+          JSON.parse(bytes.toString('utf8'))
+
+          const observation = [
+            'mode=standalone-yaci-devkit',
+            'store_endpoint=http://localhost:8080/api/v1/epochs/latest',
+            'json_valid=true',
+            `response_bytes=${bytes.length}`,
+            `response_sha256=${createHash('sha256').update(bytes).digest('hex')}`,
+            `captured_at=${new Date().toISOString()}`
+          ].join('\\n') + '\\n'
+
+          writeFileSync('audit/yaci-evidence/yaci-store-observation.txt', observation)
+          process.stdout.write(observation)
+          NODE
 
       - name: Execute real Cardano ledger smoke transaction
         run: node audit/cardano-integration/ledger-smoke.mjs
