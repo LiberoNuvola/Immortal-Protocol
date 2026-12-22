@@ -12,7 +12,7 @@ M1-A Whole-UTxO/process provenance, the M1-B private-ledger adversarial fixture,
 This addition prepares that experiment without pretending that an independent host exists. It introduces:
 
 - a local, deterministic Linux host preflight with contract tests;
-- a manual-only GitHub Actions workflow restricted to a dedicated self-hosted runner label;
+- a pull-request contract-test job on a GitHub-hosted runner, plus a separate manual `workflow_dispatch` host-preflight job restricted to a dedicated self-hosted runner label;
 - a private host/operator attestation file whose original values are never uploaded to this public repository's Actions artifact;
 - a public evidence report containing measurements and SHA-256 commitments, not raw host IDs, operator IDs, provider references, or file paths.
 
@@ -103,6 +103,8 @@ The script emits only one SHA-256 commitment for the entire attestation plus boo
 Set mode `0600` on the attestation file. Do not add it, the external Genesis Verification Key, provider credentials, node keys, payment keys, wallet seeds, or database files to Git.
 
 ## 4. Runner setup and manual invocation
+
+The pull-request event runs only the pure contract test suite on a GitHub-hosted runner. Its job has no access to the independent host, private attestation files, or restore filesystem. The independent-host job remains guarded by both `workflow_dispatch` and `github.ref == 'refs/heads/main'`; it is skipped on pull requests. This lets reviewers obtain test evidence before merging without exposing the independent host to topic-branch code.
 
 Register the actual independent Linux host as a self-hosted GitHub Actions runner with all labels:
 

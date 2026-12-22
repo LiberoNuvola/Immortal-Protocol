@@ -1,6 +1,13 @@
 name: M1-B Independent Preprod Host Preflight
 
 on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/m1-b-independent-preprod-host-preflight.yml"
+      - "audit/cardano-integration/m1bIndependentHostPreflight.mjs"
+      - "audit/cardano-integration/m1bIndependentHostPreflight.contract.mjs"
   workflow_dispatch:
     inputs:
       restore_root:
@@ -44,6 +51,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  contract-tests:
+    name: Run M1-B contract tests without access to the independent host
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout exact pull request head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run independent-host preflight contract tests
+        shell: bash
+        run: node --test audit/cardano-integration/m1bIndependentHostPreflight.contract.mjs
+
   independent-host-preflight:
     name: Measure independent Linux host and validate external attestations
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
