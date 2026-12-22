@@ -71,6 +71,9 @@ jobs:
       - name: Install project dependencies
         run: npm ci --no-audit --no-fund
 
+      - name: Run TypeScript ticket serial encoding vectors
+        run: npx tsx --test src/__tests__/ticket-serial-encoding.test.ts
+
       - name: Install isolated lab dependencies
         run: npm install --prefix audit/cardano-integration
 
@@ -118,6 +121,10 @@ jobs:
         id: counter_lookalike_cek
         working-directory: plutus
         run: cabal test mint-policy-b1-value-preservation-tests --enable-tests --test-show-details=direct
+
+      - name: Execute compiled ticket serial boundary CEK tests
+        working-directory: plutus
+        run: cabal test ticket-serial-encoding-tests --enable-tests --test-show-details=direct
 
       - name: Execute B1 Reveal headroom through canonical Plutus V2 CEK
         id: b1_reveal_headroom_cek

@@ -8,6 +8,8 @@
 module MintPolicy
   ( mkPolicy
   , compiledPolicyFactory
+  , tokenNameFromInteger
+  , ticketSerialInRange
   ) where
 
 import PlutusLedgerApi.V2
@@ -47,6 +49,14 @@ import OracleTypes
 tokenNameFromInteger :: Integer -> TokenName
 tokenNameFromInteger n =
   TokenName (integerToBytes n)
+
+-- Leave room for the Counter continuation n + 1 to remain a safe JS integer.
+-- The largest serial that may be issued is Number.MAX_SAFE_INTEGER - 1.
+{-# INLINABLE ticketSerialInRange #-}
+ticketSerialInRange :: Integer -> Bool
+ticketSerialInRange n =
+     n >= 0
+  && n < 9007199254740991
 
 {-# INLINABLE listLength #-}
 listLength :: [a] -> Integer
@@ -590,6 +600,9 @@ mkPolicy
                 expectedName =
                   tokenNameFromInteger n
 
+                serialRangeValid =
+                  ticketSerialInRange n
+
                 mintOk =
                   mintedExactlyOneSerial
                     ownCs
@@ -637,6 +650,10 @@ mkPolicy
 
               in
                    traceIfFalse
+                     "MintPolicy: counter serial out of supported range"
+                     serialRangeValid
+
+                && traceIfFalse
                      "expected exactly one serial NFT with correct name"
                      mintOk
 
