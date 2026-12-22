@@ -7,6 +7,10 @@ on:
     paths:
       - "audit/cardano-integration/minswap-preprod-v2-tusdm-observer.mjs"
       - "audit/cardano-integration/minswap-preprod-v2-tusdm-observer.test.mjs"
+      - "src/mint.ts"
+      - "src/issueSettlement.ts"
+      - "src/preRichIssueAdmissionBridge.ts"
+      - "audit/cardano-integration/preprod-first-issue-readiness.mjs"
       - ".github/workflows/minswap-preprod-v2-tusdm-observer.yml"
   workflow_dispatch:
 

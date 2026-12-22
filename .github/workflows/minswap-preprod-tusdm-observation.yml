@@ -7,6 +7,10 @@ on:
       - work/immortal-green-closure
     paths:
       - "audit/cardano-integration/observe-minswap-preprod-tusdm-pool.mjs"
+      - "src/mint.ts"
+      - "src/issueSettlement.ts"
+      - "src/preRichIssueAdmissionBridge.ts"
+      - "audit/cardano-integration/preprod-first-issue-readiness.mjs"
       - ".github/workflows/minswap-preprod-tusdm-observation.yml"
 
 permissions:
