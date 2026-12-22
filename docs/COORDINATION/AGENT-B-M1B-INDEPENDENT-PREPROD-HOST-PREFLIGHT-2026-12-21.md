@@ -55,9 +55,9 @@ The independent operator must obtain the key and its approved digest out-of-band
 
 `90da9b6ce771e659b7e3386205a33a4f322cf89d0cb2e00d0a4870a78dcb88df`
 
-The workflow also requires the pinned Mithril `.deb` hash (`d2235cfcb7fa349ded7f33fafa26edf21b3ef735e7f359d87da63e8633424133`) to be supplied separately from the independently approved package record. Both retained files must match their out-of-band digests. The Genesis VKey check uses a canonical UTF-8 text digest after trimming surrounding whitespace; this is intentionally a content digest, not a byte-for-byte file digest. A repository-contained key, package, digest, and verifier alone are not independent trust anchors.
+The workflow also requires the pinned Mithril `.deb` hash (`d2235cfcb7fa349ded7f33fafa26edf21b3ef735e7f359d87da63e8633424133`) to be supplied separately from the independently approved package record. The retained `.deb` must match the pinned and separately supplied package digest; the Genesis VKey's normalized text content must match its separately supplied digest. The VKey check uses a canonical UTF-8 text digest after trimming surrounding whitespace; this is intentionally a content digest, not a byte-for-byte file digest. A repository-contained key, package, digest, and verifier alone are not independent trust anchors.
 
-### 3.2 Installed Mithril executable provenance
+### 3.1 Installed Mithril executable provenance
 
 The preflight validates the retained `.deb` SHA-256 against both the pinned release digest and the independently supplied out-of-band digest **before** invoking Debian package tools. It then uses Debian package tooling on the host:
 
@@ -69,7 +69,7 @@ The preflight validates the retained `.deb` SHA-256 against both the pinned rele
 
 This closes the previous gap where a matching `.deb` could sit beside an unrelated or replaced executable. It establishes binary identity with the retained package, not host independence, package-manager history, dependency provenance, or source authority. `dpkg-deb` and `dpkg-query` must be available on the host.
 
-### 3.1 Attestation schema
+### 3.2 Attestation schema
 
 The private JSON file must use this schema. Replace every illustrative value with the evidence-backed value; do not invent or infer provider, host, operator, or account identities.
 
