@@ -191,3 +191,12 @@ test('validates the installed Mithril executable against the pinned package befo
   assert.ok(packageInspection >= 0)
   assert.ok(cliExecution > packageInspection)
 })
+
+
+test('reads installed Debian package fields independently without fragile delimiter parsing', () => {
+  const source = readFileSync(new URL('./m1bIndependentHostPreflight.mjs', import.meta.url), 'utf8')
+  assert.ok(source.includes("'dpkg-query-installed-status'"))
+  assert.ok(source.includes("'dpkg-query-installed-version'"))
+  assert.ok(source.includes("'dpkg-query-installed-architecture'"))
+  assert.doesNotMatch(source, /dpkg-query-installed-package'\)\.split\(/)
+})

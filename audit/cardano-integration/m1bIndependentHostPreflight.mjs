@@ -307,11 +307,15 @@ function inspectMithrilClientPackage(debPath, installedExecutable) {
     fail('M1B_PREFLIGHT_MITHRIL_DEB_CONTROL_METADATA_INVALID')
   }
   const dollar = String.fromCharCode(36)
-  const format = '--showformat=' + dollar + '{Status}\\t' + dollar + '{Version}\\t' + dollar + '{Architecture}'
-  const installedFields = runRequiredCommand('dpkg-query', [
-    '--show', format, packageName
-  ], 'dpkg-query-installed-package').split('\t')
-  const [installedStatus, installedVersion, installedArchitecture] = installedFields
+  const installedStatus = runRequiredCommand('dpkg-query', [
+    '--show', '--showformat=' + dollar + '{Status}', packageName
+  ], 'dpkg-query-installed-status')
+  const installedVersion = runRequiredCommand('dpkg-query', [
+    '--show', '--showformat=' + dollar + '{Version}', packageName
+  ], 'dpkg-query-installed-version')
+  const installedArchitecture = runRequiredCommand('dpkg-query', [
+    '--show', '--showformat=' + dollar + '{Architecture}', packageName
+  ], 'dpkg-query-installed-architecture')
   const ownershipOutput = runRequiredCommand('dpkg-query', ['--search', installedExecutable], 'dpkg-query-binary-owner')
   const owners = ownershipOutput.split(/\r?\n/).map(line => {
     const match = /^([^:]+)(?::[^:]+)?:\s+/.exec(line)
