@@ -7,6 +7,7 @@ import {
   PoolV2,
   StableswapConstant,
 } from '@minswap/sdk'
+import { selectDistinctPaymentCredentialCandidates } from './minswap-external-script-candidate-selection.mjs'
 
 const NETWORK = 'cardano-preprod'
 const KOIOS = (process.env.KOIOS_PREPROD_URL ?? 'https://preprod.koios.rest/api/v1').replace(/\/$/, '')
@@ -515,8 +516,10 @@ async function main() {
     return a.outRef.txHash.localeCompare(b.outRef.txHash)
   })
 
+  const externalCandidateSelection =
+    selectDistinctPaymentCredentialCandidates(externalScriptCandidateRows, 25)
   const externalScriptCandidateObservations = []
-  for (const candidate of externalScriptCandidateRows.slice(0, 10)) {
+  for (const candidate of externalCandidateSelection.selected) {
     const exact = await findLiveOutRef(candidate.outRef.address, candidate.outRef.txHash, candidate.outRef.outputIndex)
     if (exact.length !== 1) {
       externalScriptCandidateObservations.push({
@@ -650,15 +653,18 @@ async function main() {
         nonMinswapScriptPaymentCredentialGroups: otherScriptCredentialGroups.size,
         groups: otherScriptCredentialSummary.slice(0, 25),
         externalScriptCandidatesAfterExcludingKnownB1Pool: {
-          count: externalScriptCandidateRows.length,
+          candidateRows: externalScriptCandidateRows.length,
+          distinctPaymentCredentialCount: externalCandidateSelection.distinctPaymentCredentialCount,
           independentlyRequeried: externalScriptCandidateObservations.length,
+          maxIndependentRequeries: 25,
+          selectionMethod: 'One highest-ranked candidate per distinct 28-byte payment credential; rank by other native-asset count, then exact tUSDM quantity, then out-reference.',
           candidates: externalScriptCandidateObservations,
           meaning: 'Each candidate is an exact script-address UTxO holding tUSDM, ADA, another native asset and datum evidence, not an assertion that the script is a pool or DEX.',
         },
         knownImmortalB1PoolSingletonUnit: IMMORTAL_B1_POOL_SINGLETON_UNIT,
         limitation: 'A script credential plus tUSDM is only a candidate surface, not proof of a DEX pool. Each candidate requires protocol identification and exact out-reference/datum verification before classification.',
       },
-      exactOutRefRequery: 'POST /address_utxos for exact-pair candidate(s) only',
+      exactOutRefRequery: 'POST /address_utxos for exact-pair candidates and one bounded candidate per distinct external script credential',
       maxAssetUtxoScanRows: MAX_UTXOS,
       mutatingActions: false,
     },
