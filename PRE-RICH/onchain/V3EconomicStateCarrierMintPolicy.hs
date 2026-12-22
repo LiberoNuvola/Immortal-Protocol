@@ -62,4 +62,4 @@ wrap seedData tokenNameData _ ctx =
 compiledPolicyFactory
   :: CompiledCode
        (BuiltinData -> BuiltinData -> BuiltinData -> BuiltinData -> BuiltinUnit)
-compiledPolicyFactory = $(compile [|| wrap ||])
+compiledPolicyFactory = $$(compile [|| wrap ||])
