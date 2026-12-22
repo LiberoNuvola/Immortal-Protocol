@@ -1,0 +1,128 @@
+name: M1-B Independent Preprod Host Preflight
+
+on:
+  workflow_dispatch:
+    inputs:
+      restore_root:
+        description: Absolute path to the dedicated restore filesystem directory on the independent host
+        required: true
+        type: string
+      host_attestation_path:
+        description: Absolute path to the private mode-0600 host/operator attestation JSON outside the checkout
+        required: true
+        type: string
+      mithril_client_deb_path:
+        description: Absolute path to the exact official Mithril .deb retained outside the checkout
+        required: true
+        type: string
+      out_of_band_mithril_client_deb_sha256:
+        description: SHA-256 from the independently approved Mithril package record
+        required: true
+        type: string
+      mithril_vkey_path:
+        description: Absolute path to the independently obtained release-preprod Genesis Verification Key outside the checkout
+        required: true
+        type: string
+      out_of_band_genesis_vkey_sha256:
+        description: SHA-256 from the independently approved out-of-band trust-anchor record
+        required: true
+        type: string
+      cardano_backend:
+        description: Cardano ledger backend selected for the independent node
+        required: true
+        default: InMemory
+        type: choice
+        options:
+          - InMemory
+          - OnDisk
+
+permissions:
+  contents: read
+
+concurrency:
+  group: m1-b-independent-preprod-host-preflight
+  cancel-in-progress: false
+
+jobs:
+  independent-host-preflight:
+    name: Measure independent Linux host and validate external attestations
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, x64, m1b-independent-cardano-preprod]
+    timeout-minutes: 15
+    env:
+      M1B_RESTORE_ROOT: ${{ inputs.restore_root }}
+      M1B_HOST_ATTESTATION_PATH: ${{ inputs.host_attestation_path }}
+      M1B_MITHRIL_CLIENT_DEB_PATH: ${{ inputs.mithril_client_deb_path }}
+      M1B_MITHRIL_CLIENT_DEB_SHA256_OUT_OF_BAND: ${{ inputs.out_of_band_mithril_client_deb_sha256 }}
+      M1B_MITHRIL_VKEY_PATH: ${{ inputs.mithril_vkey_path }}
+      M1B_MITHRIL_VKEY_SHA256_OUT_OF_BAND: ${{ inputs.out_of_band_genesis_vkey_sha256 }}
+      M1B_CARDANO_BACKEND: ${{ inputs.cardano_backend }}
+    steps:
+      - name: Checkout exact branch revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run independent-host preflight contract tests
+        shell: bash
+        run: node --test audit/cardano-integration/m1bIndependentHostPreflight.test.mjs
+
+      - name: Measure host and validate out-of-repository evidence
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          report="$RUNNER_TEMP/m1b-independent-host-preflight.json"
+          node audit/cardano-integration/m1bIndependentHostPreflight.mjs --output "$report" \
+            | tee "$RUNNER_TEMP/m1b-independent-host-preflight.stdout.json"
+          node -e '
+            const fs = require("node:fs");
+            const report = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (report.status !== "PREFLIGHT_PASS_REQUIRES_EXTERNAL_INDEPENDENCE_REVIEW") process.exit(1);
+            if (report.authorityBoundary.sourceAuthority !== "NOT_ESTABLISHED") process.exit(1);
+            if (report.authorityBoundary.hostOperatorIndependence !== "NOT_ESTABLISHED") process.exit(1);
+            if (report.authorityBoundary.restorePerformed !== false) process.exit(1);
+          ' "$report"
+
+      - name: Preserve non-identifying preflight evidence
+        if: always()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/m1b-independent-host-evidence"
+          for file in \
+            "$RUNNER_TEMP/m1b-independent-host-preflight.json" \
+            "$RUNNER_TEMP/m1b-independent-host-preflight.stdout.json"; do
+            if [ -f "$file" ]; then cp "$file" "$RUNNER_TEMP/m1b-independent-host-evidence/"; fi
+          done
+          if [ -f "$RUNNER_TEMP/m1b-independent-host-preflight.json" ]; then
+            node -e '
+              const fs = require("node:fs");
+              const r = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+              const lines = [
+                "## M1-B independent Preprod host preflight",
+                "",
+                `- Status: **${r.status}**`,
+                `- Blockers: ${r.blockers.length}`,
+                `- Manual review items: ${r.reviewItems.length}`,
+                "- Source authority: **NOT ESTABLISHED**",
+                "- Host/operator independence: **NOT ESTABLISHED**",
+                "- Restore performed: **false**",
+                ""
+              ];
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n"));
+            ' "$RUNNER_TEMP/m1b-independent-host-preflight.json"
+          fi
+
+      - name: Upload non-identifying preflight evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m1-b-independent-preprod-host-preflight-${{ github.run_number }}
+          path: ${{ runner.temp }}/m1b-independent-host-evidence/
+          if-no-files-found: warn
+          retention-days: 7

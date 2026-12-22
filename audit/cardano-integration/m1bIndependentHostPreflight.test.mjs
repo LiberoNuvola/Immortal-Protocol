@@ -1,0 +1,193 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+import {
+  M1B_INDEPENDENT_HOST_PROFILE,
+  evaluateM1BIndependentHostPreflight
+} from './m1bIndependentHostPreflight.mjs'
+
+function validInput(overrides = {}) {
+  return {
+    platform: 'linux',
+    arch: 'x64',
+    euid: 1001,
+    kernelRelease: '6.8.0-test',
+    containerized: false,
+    cpuCount: 4,
+    minimumCpuMHz: 2400,
+    memoryBytes: 32 * 1024 ** 3,
+    freeDiskBytes: 400_000_000_000,
+    cardanoNodeVersion: 'cardano-node 11.2.4 - linux-x86_64',
+    cardanoNodeBinarySha256: 'a'.repeat(64),
+    mithrilClientVersion: 'mithril-client 0.14.5+bf2724d',
+    mithrilClientDebPackageName: 'mithril-client-cli',
+    mithrilClientDebPackageVersion: '0.14.5+bf2724d-1',
+    mithrilClientDebPackageArchitecture: 'amd64',
+    mithrilClientInstalledPackageName: 'mithril-client-cli',
+    mithrilClientInstalledPackageVersion: '0.14.5+bf2724d-1',
+    mithrilClientInstalledPackageArchitecture: 'amd64',
+    mithrilClientInstalledPackageStatus: 'install ok installed',
+    mithrilClientBinaryOwnedByPackage: true,
+    mithrilClientBinaryMatchesPackagePayload: true,
+    mithrilClientDebSha256: M1B_INDEPENDENT_HOST_PROFILE.mithrilClientDebSha256,
+    outOfBandMithrilClientDebSha256: M1B_INDEPENDENT_HOST_PROFILE.mithrilClientDebSha256,
+    mithrilClientBinarySha256: 'b'.repeat(64),
+    genesisVkeySha256: M1B_INDEPENDENT_HOST_PROFILE.genesisVerificationKeySha256,
+    outOfBandGenesisVkeySha256: M1B_INDEPENDENT_HOST_PROFILE.genesisVerificationKeySha256,
+    genesisVkeyOutsideCheckout: true,
+    attestationOutsideCheckout: true,
+    attestationPermissionsSecure: true,
+    attestationSchemaValid: true,
+    claimedHostIsDifferent: true,
+    claimedOperatorIsDifferent: true,
+    attesterIsIndependent: true,
+    independenceEvidenceReferencesPresent: true,
+    hostAttestationSha256: 'c'.repeat(64),
+    githubActions: false,
+    runnerEnvironment: 'standalone',
+    backend: 'InMemory',
+    createdAt: '2026-12-21T18:00:00.000Z',
+    ...overrides
+  }
+}
+
+test('passes bounded host prerequisites but never promotes source authority', () => {
+  const report = evaluateM1BIndependentHostPreflight(validInput())
+  assert.equal(report.status, 'PREFLIGHT_PASS_REQUIRES_EXTERNAL_INDEPENDENCE_REVIEW')
+  assert.equal(report.code, 'M1B_HOST_CAPACITY_AND_ATTESTATION_PREFLIGHT_PASS')
+  assert.deepEqual(report.blockers, [])
+  assert.equal(report.authorityBoundary.restorePerformed, false)
+  assert.equal(report.authorityBoundary.sourceAuthority, 'NOT_ESTABLISHED')
+  assert.equal(report.authorityBoundary.hostOperatorIndependence, 'NOT_ESTABLISHED')
+  assert.equal(report.authorityBoundary.fullUtxoCompleteness, 'NOT_ESTABLISHED')
+  assert.equal(report.authorityBoundary.ancillaryFilesIncluded, false)
+  assert.equal(Object.hasOwn(report.observed, 'attestationIdentifierDigests'), false)
+  assert.equal(report.observed.hostAttestationSha256, 'c'.repeat(64))
+})
+
+test('blocks GitHub-hosted runners even when the remaining measurements pass', () => {
+  const report = evaluateM1BIndependentHostPreflight(validInput({
+    githubActions: true,
+    runnerEnvironment: 'github-hosted'
+  }))
+  assert.equal(report.status, 'BLOCKED')
+  assert.ok(report.blockers.includes('runner_not_github_hosted'))
+})
+
+test('blocks wrong operating system, architecture and root execution', () => {
+  for (const [field, value, blocker] of [
+    ['platform', 'win32', 'linux_x64'],
+    ['arch', 'arm64', 'linux_x64'],
+    ['euid', 0, 'non_root_execution']
+  ]) {
+    const report = evaluateM1BIndependentHostPreflight(validInput({ [field]: value }))
+    assert.ok(report.blockers.includes(blocker), `${field} must fail closed`)
+  }
+})
+
+test('enforces CPU, 24 GB RAM, 300 GB free disk and Cardano node minimum', () => {
+  const cases = [
+    [{ containerized: true }, 'host_not_containerized'],
+    [{ cpuCount: 1 }, 'cpu_core_count'],
+    [{ memoryBytes: 8 * 1024 ** 3, backend: 'OnDisk' }, 'memory_24gb'],
+    [{ freeDiskBytes: 299_999_999_999 }, 'restore_disk_free'],
+    [{ cardanoNodeVersion: 'cardano-node 11.2.3' }, 'cardano_node_version']
+  ]
+  for (const [override, blocker] of cases) {
+    const report = evaluateM1BIndependentHostPreflight(validInput(override))
+    assert.ok(report.blockers.includes(blocker), `${blocker} must fail closed`)
+  }
+})
+
+test('requires exact Mithril CLI token, installed package identity and executable payload provenance', () => {
+  const wrongClient = evaluateM1BIndependentHostPreflight(validInput({ mithrilClientVersion: 'mithril-client 0.14.4' }))
+  assert.ok(wrongClient.blockers.includes('mithril_client_version'))
+
+  const suffixLookalike = evaluateM1BIndependentHostPreflight(validInput({
+    mithrilClientVersion: 'mithril-client 0.14.5+bf2724d-untrusted'
+  }))
+  assert.ok(suffixLookalike.blockers.includes('mithril_client_version'))
+
+  const wrongInstalledPackage = evaluateM1BIndependentHostPreflight(validInput({
+    mithrilClientInstalledPackageVersion: '0.14.4-1'
+  }))
+  assert.ok(wrongInstalledPackage.blockers.includes('mithril_client_installed_package_matches_deb'))
+
+  const unownedBinary = evaluateM1BIndependentHostPreflight(validInput({ mithrilClientBinaryOwnedByPackage: false }))
+  assert.ok(unownedBinary.blockers.includes('mithril_client_binary_owned_by_deb_package'))
+
+  const changedBinary = evaluateM1BIndependentHostPreflight(validInput({ mithrilClientBinaryMatchesPackagePayload: false }))
+  assert.ok(changedBinary.blockers.includes('mithril_client_binary_matches_deb_payload'))
+
+  const wrongPackage = evaluateM1BIndependentHostPreflight(validInput({ outOfBandMithrilClientDebSha256: 'd'.repeat(64) }))
+  assert.ok(wrongPackage.blockers.includes('mithril_client_deb_digest'))
+
+  const wrongKey = evaluateM1BIndependentHostPreflight(validInput({ outOfBandGenesisVkeySha256: 'd'.repeat(64) }))
+  assert.ok(wrongKey.blockers.includes('genesis_vkey_digest'))
+})
+
+test('requires external host and operator identities to be distinct and independently reviewable', () => {
+  const sameHost = evaluateM1BIndependentHostPreflight(validInput({ claimedHostIsDifferent: false }))
+  assert.ok(sameHost.blockers.includes('claimed_host_separation'))
+
+  const sameOperator = evaluateM1BIndependentHostPreflight(validInput({ claimedOperatorIsDifferent: false }))
+  assert.ok(sameOperator.blockers.includes('claimed_operator_separation'))
+
+  const sameAttester = evaluateM1BIndependentHostPreflight(validInput({ attesterIsIndependent: false }))
+  assert.ok(sameAttester.blockers.includes('independent_attester'))
+
+  const noEvidence = evaluateM1BIndependentHostPreflight(validInput({ independenceEvidenceReferencesPresent: false }))
+  assert.ok(noEvidence.blockers.includes('independence_evidence_references'))
+})
+
+test('requires host-side external key and private attestation protections', () => {
+  const keyInCheckout = evaluateM1BIndependentHostPreflight(validInput({ genesisVkeyOutsideCheckout: false }))
+  assert.ok(keyInCheckout.blockers.includes('genesis_vkey_outside_checkout'))
+
+  const attestationInCheckout = evaluateM1BIndependentHostPreflight(validInput({ attestationOutsideCheckout: false }))
+  assert.ok(attestationInCheckout.blockers.includes('host_attestation_outside_checkout'))
+
+  const publicAttestation = evaluateM1BIndependentHostPreflight(validInput({ attestationPermissionsSecure: false }))
+  assert.ok(publicAttestation.blockers.includes('host_attestation_permissions'))
+})
+
+test('records unknown or dynamic CPU frequency for manual review instead of inventing a measurement', () => {
+  const unknown = evaluateM1BIndependentHostPreflight(validInput({ minimumCpuMHz: null }))
+  assert.equal(unknown.status, 'PREFLIGHT_PASS_REQUIRES_EXTERNAL_INDEPENDENCE_REVIEW')
+  assert.equal(unknown.observed.minimumReportedCpuMHz, null)
+  assert.ok(unknown.reviewItems.some(item => item.id === 'cpu_frequency'))
+
+  const dynamic = evaluateM1BIndependentHostPreflight(validInput({ minimumCpuMHz: 1200 }))
+  assert.equal(dynamic.status, 'PREFLIGHT_PASS_REQUIRES_EXTERNAL_INDEPENDENCE_REVIEW')
+  assert.ok(dynamic.reviewItems.some(item => item.id === 'cpu_frequency' && item.observed.includes('1200 MHz')))
+})
+
+test('accepts 24 GB on OnDisk but never lowers to the unconfirmed 8 GB figure', () => {
+  const report = evaluateM1BIndependentHostPreflight(validInput({
+    backend: 'OnDisk',
+    memoryBytes: 24 * 1024 ** 3
+  }))
+  assert.equal(report.status, 'PREFLIGHT_PASS_REQUIRES_EXTERNAL_INDEPENDENCE_REVIEW')
+  assert.equal(report.profile.ledgerBackend, 'OnDisk')
+  assert.ok(report.checks.find(item => item.id === 'memory_24gb').status === 'PASS')
+})
+
+test('workflow must be dispatched only from reviewed main and never from a topic branch', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/m1-b-independent-preprod-host-preflight.yml', import.meta.url), 'utf8')
+  assert.match(workflow, /workflow_dispatch:/)
+  assert.doesNotMatch(workflow, /^\s{2}push:/m)
+  assert.match(workflow, /^\s{4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main'$/m)
+  assert.match(workflow, /runs-on: \[self-hosted, linux, x64, m1b-independent-cardano-preprod\]/)
+  assert.match(workflow, /permissions:\n  contents: read/)
+})
+
+
+test('validates the installed Mithril executable against the pinned package before executing it', () => {
+  const source = readFileSync(new URL('./m1bIndependentHostPreflight.mjs', import.meta.url), 'utf8')
+  const collect = source.slice(source.indexOf('export function collectM1BIndependentHostPreflight'))
+  const packageInspection = collect.indexOf('const mithrilPackage = inspectMithrilClientPackage')
+  const cliExecution = collect.indexOf('const mithril = inspectExecutable(mithrilExecutable')
+  assert.ok(packageInspection >= 0)
+  assert.ok(cliExecution > packageInspection)
+})
