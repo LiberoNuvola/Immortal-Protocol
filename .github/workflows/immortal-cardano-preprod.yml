@@ -28,6 +28,10 @@ on:
     paths:
       - "audit/cardano-integration/**"
       - "src/loadValidator.ts"
+      - "src/mint.ts"
+      - "src/ticketIdentity.ts"
+      - "src/beacon.ts"
+      - "src/preRichIssueAdmissionBridge.ts"
       - "src/gameRules.ts"
       - "src/plutusScripts/**"
       - "plutus/B1PrizePool.hs"

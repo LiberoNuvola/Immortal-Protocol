@@ -7,6 +7,11 @@ on:
     paths:
       - "Adapter/CARDANO/runtime/**"
       - "Adapter/CARDANO/observation/**"
+      - "src/mint.ts"
+      - "src/ticketIdentity.ts"
+      - "src/beacon.ts"
+      - "src/preRichIssueAdmissionBridge.ts"
+      - "plutus/MintPolicy.hs"
       - "relayer/preprodIssueAdmissionProvider.js"
       - "relayer/preprodIssueAdmissionProvider.test.mjs"
       - "relayer/preprodIssueObservationProvider.js"
@@ -26,6 +31,11 @@ on:
     paths:
       - "Adapter/CARDANO/runtime/**"
       - "Adapter/CARDANO/observation/**"
+      - "src/mint.ts"
+      - "src/ticketIdentity.ts"
+      - "src/beacon.ts"
+      - "src/preRichIssueAdmissionBridge.ts"
+      - "plutus/MintPolicy.hs"
       - "relayer/preprodIssueAdmissionProvider.js"
       - "relayer/preprodIssueAdmissionProvider.test.mjs"
       - "relayer/preprodIssueObservationProvider.js"
