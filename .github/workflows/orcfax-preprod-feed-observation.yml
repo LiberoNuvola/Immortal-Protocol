@@ -7,6 +7,11 @@ on:
     paths:
       - "audit/cardano-integration/orcfaxPreprodFeedObservation.mjs"
       - "audit/cardano-integration/orcfaxPreprodFeedObservation.test.mjs"
+      - "src/mint.ts"
+      - "src/issueSettlement.ts"
+      - "src/preRichIssueAdmissionBridge.ts"
+      - "audit/cardano-integration/preprod-direct-oracle-state-bootstrap.mjs"
+      - "audit/cardano-integration/preprod-first-issue-readiness.mjs"
       - "audit/cardano-integration/observe-orcfax-preprod-cer-feeds.mjs"
       - ".github/workflows/orcfax-preprod-feed-observation.yml"
   workflow_dispatch:

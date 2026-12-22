@@ -11,6 +11,11 @@ on:
       - "scripts/observeCharli3AdaUsdReadOnly.mjs"
       - "scripts/lib/charli3Datum.mjs"
       - "scripts/lib/charli3Datum.test.mjs"
+      - "src/mint.ts"
+      - "src/issueSettlement.ts"
+      - "src/preRichIssueAdmissionBridge.ts"
+      - "audit/cardano-integration/preprod-direct-oracle-state-bootstrap.mjs"
+      - "audit/cardano-integration/preprod-first-issue-readiness.mjs"
       - ".github/workflows/charli3-preprod-feed-observation.yml"
   workflow_dispatch:
 
