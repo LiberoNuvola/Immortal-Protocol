@@ -93,7 +93,7 @@ basePoolDatum =
     0
     0
     0
-    (bytes [131..158])
+    prizeHash
 
 issuedPoolDatum :: B1PrizePoolDatum
 issuedPoolDatum =
