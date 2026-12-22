@@ -246,6 +246,7 @@ jobs:
         run: cat audit/yaci-evidence/resource-audit.json 2>/dev/null || true
 
       - name: Preserve devnet evidence and redact Yaci credentials
+        id: preserve-yaci-log
         if: always()
         run: |
           set -Eeuo pipefail
@@ -316,7 +317,7 @@ jobs:
           tail -500 audit/yaci-evidence/yaci.log || true
 
       - name: Upload laboratory evidence
-        if: always()
+        if: always() && steps.preserve-yaci-log.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: immortal-cardano-lab-evidence
