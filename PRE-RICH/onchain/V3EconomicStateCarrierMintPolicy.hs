@@ -42,12 +42,24 @@ mkPolicy seed tokenName _ ctx =
   && mintedExactlyOne (ownCurrencySymbol ctx) tokenName (txInfoMint (scriptContextTxInfo ctx))
 
 {-# INLINABLE wrap #-}
-wrap :: TxOutRef -> TokenName -> BuiltinData -> BuiltinData -> BuiltinUnit
-wrap seed tokenName _ ctx =
+-- Keep the applyParamsToScript ABI in BuiltinData form. Lucid supplies
+-- Plutus Data constants for the seed and token name; decode them explicitly
+-- before entering the typed policy logic.
+wrap
+  :: BuiltinData
+  -> BuiltinData
+  -> BuiltinData
+  -> BuiltinData
+  -> BuiltinUnit
+wrap seedData tokenNameData _ ctx =
   check
-    (mkPolicy seed tokenName () (unsafeFromBuiltinData ctx))
+    (mkPolicy
+      (unsafeFromBuiltinData seedData)
+      (unsafeFromBuiltinData tokenNameData)
+      ()
+      (unsafeFromBuiltinData ctx))
 
 compiledPolicyFactory
   :: CompiledCode
-       (TxOutRef -> TokenName -> BuiltinData -> BuiltinData -> BuiltinUnit)
-compiledPolicyFactory = $$(compile [|| wrap ||])
+       (BuiltinData -> BuiltinData -> BuiltinData -> BuiltinData -> BuiltinUnit)
+compiledPolicyFactory = $(compile [|| wrap ||])
