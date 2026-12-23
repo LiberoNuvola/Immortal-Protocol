@@ -137,13 +137,13 @@ jobs:
       - name: Install pinned Yaci DevKit
         run: npm install -g @bloxbean/yaci-devkit@0.12.0-beta5
 
-      - name: Start isolated Cardano devnet components
+      - name: Download isolated Cardano devnet components
         run: |
           mkdir -p audit/yaci-evidence
-          # Download Ogmios and Yaci Store binaries, but do not use
-          # --enable-yaci-store here: DevKit 0.12.0-beta5 forces Ogmios off
-          # whenever that flag is supplied.
-          nohup yaci-devkit up --component node ogmios yaci-store > audit/yaci-evidence/yaci.log 2>&1 &
+          # Download only. `up` also starts the default devnet/Yano before
+          # the admin API applies the intended Ogmios + Yaci Store configuration.
+          # The Spring Boot admin API remains available after this command.
+          nohup yaci-devkit download --component node ogmios yaci-store > audit/yaci-evidence/yaci.log 2>&1 &
           echo $! > audit/yaci-evidence/yaci.pid
 
       - name: Create devnet with Ogmios-backed Yaci Store
@@ -152,7 +152,8 @@ jobs:
           admin="http://localhost:10000/local-cluster/api/admin"
           ready=0
           for i in $(seq 1 90); do
-            if curl --fail --silent "$admin/devnet/status" > audit/yaci-evidence/admin-status.txt; then
+            if curl --fail --silent --output /dev/null http://localhost:10000/swagger-ui.html; then
+              echo "YACI_ADMIN_API_READY=1" | tee audit/yaci-evidence/admin-api-ready.txt
               ready=1
               break
             fi
