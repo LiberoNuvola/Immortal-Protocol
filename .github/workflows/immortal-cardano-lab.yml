@@ -137,11 +137,73 @@ jobs:
       - name: Install pinned Yaci DevKit
         run: npm install -g @bloxbean/yaci-devkit@0.12.0-beta5
 
-      - name: Start isolated Cardano devnet
+      - name: Start isolated Cardano devnet components
         run: |
           mkdir -p audit/yaci-evidence
-          nohup yaci-devkit up --enable-yaci-store > audit/yaci-evidence/yaci.log 2>&1 &
+          # Download Ogmios and Yaci Store binaries, but do not use
+          # --enable-yaci-store here: DevKit 0.12.0-beta5 forces Ogmios off
+          # whenever that flag is supplied.
+          nohup yaci-devkit up --component node ogmios yaci-store > audit/yaci-evidence/yaci.log 2>&1 &
           echo $! > audit/yaci-evidence/yaci.pid
+
+      - name: Create devnet with Ogmios-backed Yaci Store
+        run: |
+          set -Eeuo pipefail
+          admin="http://localhost:10000/local-cluster/api/admin"
+          ready=0
+          for i in $(seq 1 90); do
+            if curl --fail --silent "$admin/devnet/status" > audit/yaci-evidence/admin-status.txt; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != "1" ]]; then
+            echo "Yaci DevKit admin API did not become ready."
+            tail -n 120 audit/yaci-evidence/yaci.log || true
+            exit 1
+          fi
+
+          cat > audit/yaci-evidence/devnet-create-request.json <<'JSON'
+          {
+            "genesisProperties": {
+              "epochLength": "600",
+              "blockTime": "1",
+              "slotLength": "1"
+            },
+            "enableMultiNode": false,
+            "multiNodeStakeRatioFactor": 5,
+            "enableYaciStore": true,
+            "enableOgmios": true,
+            "enableKupomios": false
+          }
+          JSON
+
+          response="$(curl --fail --silent --show-error \
+            -X POST "$admin/devnet/create" \
+            -H "Content-Type: application/json" \
+            --data-binary @audit/yaci-evidence/devnet-create-request.json)"
+          printf '%s\\n' "$response" | tee audit/yaci-evidence/devnet-create-response.txt
+          [[ "$response" == "true" ]] || {
+            echo "Yaci DevKit failed to create Ogmios-backed devnet."
+            tail -n 160 audit/yaci-evidence/yaci.log || true
+            exit 1
+          }
+
+          evaluator_ready=0
+          for i in $(seq 1 90); do
+            if grep -Fq "Yaci Store tx evaluator mode: ogmios" audit/yaci-evidence/yaci.log; then
+              evaluator_ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$evaluator_ready" != "1" ]]; then
+            echo "Yaci Store did not select the Ogmios evaluator."
+            tail -n 200 audit/yaci-evidence/yaci.log || true
+            exit 1
+          fi
+          echo "YACI_TX_EVALUATOR=ogmios" | tee audit/yaci-evidence/tx-evaluator-mode.txt
 
       - name: Wait for Yaci Store
         run: |
