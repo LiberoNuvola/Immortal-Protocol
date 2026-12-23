@@ -452,7 +452,7 @@ if (validatorToScriptHash((poolReferenceInput as any).scriptRef) !== expectedPoo
   throw new Error('B1PrizePool reference script hash mismatch')
 }
 
-const reveal = await lucid
+const revealBuilder = await lucid
   .newTx()
   .readFrom([prizeReferenceInput, poolReferenceInput])
   .collectFrom([prizeUtxo], Data.to(c(1, [toHex(playerSecret)])))
@@ -471,7 +471,37 @@ const reveal = await lucid
   )
   .addSigner(address)
   .validTo(Number(expiresAt))
-  .complete({ localUPLCEval: false })
+
+// Capture the exact Yaci evaluation response. Lucid Evolution 0.6.5 expects
+// Blockfrost's { result: { EvaluationResult: ... } } envelope; do not fabricate
+// execution units when the local provider returns another shape.
+const originalFetch = globalThis.fetch
+globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  const response = await originalFetch(input, init)
+  const requestUrl = typeof input === 'string'
+    ? input
+    : input instanceof URL
+      ? input.toString()
+      : input.url
+  if (requestUrl.includes('/utils/txs/evaluate')) {
+    const responseBody = await response.clone().text()
+    console.log(JSON.stringify({
+      probe: 'YACI_TX_EVALUATION_HTTP',
+      requestUrl: new URL(requestUrl).pathname,
+      status: response.status,
+      contentType: response.headers.get('content-type'),
+      bodyLength: responseBody.length,
+      bodyPreview: responseBody.slice(0, 2400),
+    }))
+  }
+  return response
+}
+let reveal: any
+try {
+  reveal = await revealBuilder.complete({ localUPLCEval: false })
+} finally {
+  globalThis.fetch = originalFetch
+}
 
 let signedReveal: any = null
 /*
