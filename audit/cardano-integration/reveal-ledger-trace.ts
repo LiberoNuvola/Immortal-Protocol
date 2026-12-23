@@ -471,7 +471,7 @@ const reveal = await lucid
   )
   .addSigner(address)
   .validTo(Number(expiresAt))
-  .complete()
+  .complete({ localUPLCEval: false })
 
 let signedReveal: any = null
 /*
