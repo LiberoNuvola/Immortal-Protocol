@@ -297,7 +297,7 @@ jobs:
           )
 
           // Fail closed if any recognized credential shape survives sanitization.
-          const residualNamedField = /^[^\r\n]*\b(?:Payment Key|Staking Key|Payment Signing Key|Staking Signing Key|Private Key|Secret Key|Mnemonic|Seed Phrase|Root XPrv)\s*[:=][ \t]*(?!\[REDACTED\][ \t]*$).+$/gim
+          const residualNamedField = /^[^\r\n]*\b(?:Payment Key|Staking Key|Payment Signing Key|Staking Signing Key|Private Key|Secret Key|Mnemonic|Seed Phrase|Root XPrv)\s*[:=](?![ \t]*\[REDACTED\][ \t]*$)[ \t]*.+$/gim
           const residualKeyToken = /\b(?:ed25519e_sk|ed25519_sk|xprv)[A-Za-z0-9]{20,}\b/g
           const residualJsonSecret = /"(?:paymentSigningKey|stakeSigningKey|privateKey|secretKey|mnemonic|seed)"[ \t]*:[ \t]*"(?!\[REDACTED\]")[^"]+"/gi
           if (residualNamedField.test(log) || residualKeyToken.test(log) || residualJsonSecret.test(log)) {
