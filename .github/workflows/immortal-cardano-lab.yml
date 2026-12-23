@@ -267,7 +267,8 @@ jobs:
 
           const original = readFileSync(logPath)
           const originalSha256 = createHash('sha256').update(original).digest('hex')
-          let log = original.toString('utf8')
+          // Remove ANSI CSI formatting first so labels and values cannot be split by color codes.
+          let log = original.toString('utf8').replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
           let redactedFields = 0
           let redactedKeyTokens = 0
 
@@ -294,6 +295,14 @@ jobs:
               return prefix + '[REDACTED]' + suffix
             },
           )
+
+          // Fail closed if any recognized credential shape survives sanitization.
+          const residualNamedField = /^[^\\r\\n]*\\b(?:Payment Key|Staking Key|Payment Signing Key|Staking Signing Key|Private Key|Secret Key|Mnemonic|Seed Phrase|Root XPrv)\\s*[:=]\\s*.+$/gim
+          const residualKeyToken = /\\b(?:ed25519e_sk|ed25519_sk|xprv)[A-Za-z0-9]{20,}\\b/g
+          const residualJsonSecret = /\\\"(?:paymentSigningKey|stakeSigningKey|privateKey|secretKey|mnemonic|seed)\\\"\\s*:\\s*\\\"[^\\\"]+\\\"/gi
+          if (residualNamedField.test(log) || residualKeyToken.test(log) || residualJsonSecret.test(log)) {
+            throw new Error('Yaci log redaction postcondition failed; refusing evidence upload')
+          }
 
           writeFileSync(logPath, log)
           writeFileSync(
