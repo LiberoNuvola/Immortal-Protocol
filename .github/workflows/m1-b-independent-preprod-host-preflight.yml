@@ -58,12 +58,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout exact pull request head
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
 
       - name: Setup Node 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d85689 # v4.4.0
         with:
           node-version: "22"
 
@@ -76,22 +77,15 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, linux, x64, m1b-independent-cardano-preprod]
     timeout-minutes: 15
-    env:
-      M1B_RESTORE_ROOT: ${{ inputs.restore_root }}
-      M1B_HOST_ATTESTATION_PATH: ${{ inputs.host_attestation_path }}
-      M1B_MITHRIL_CLIENT_DEB_PATH: ${{ inputs.mithril_client_deb_path }}
-      M1B_MITHRIL_CLIENT_DEB_SHA256_OUT_OF_BAND: ${{ inputs.out_of_band_mithril_client_deb_sha256 }}
-      M1B_MITHRIL_VKEY_PATH: ${{ inputs.mithril_vkey_path }}
-      M1B_MITHRIL_VKEY_SHA256_OUT_OF_BAND: ${{ inputs.out_of_band_genesis_vkey_sha256 }}
-      M1B_CARDANO_BACKEND: ${{ inputs.cardano_backend }}
     steps:
       - name: Checkout exact branch revision
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
+          persist-credentials: false
 
       - name: Setup Node 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d85689 # v4.4.0
         with:
           node-version: "22"
 
@@ -100,12 +94,26 @@ jobs:
         run: node --test audit/cardano-integration/m1bIndependentHostPreflight.contract.mjs
 
       - name: Measure host and validate out-of-repository evidence
+        env:
+          M1B_RESTORE_ROOT: ${{ inputs.restore_root }}
+          M1B_HOST_ATTESTATION_PATH: ${{ inputs.host_attestation_path }}
+          M1B_MITHRIL_CLIENT_DEB_PATH: ${{ inputs.mithril_client_deb_path }}
+          M1B_MITHRIL_CLIENT_DEB_SHA256_OUT_OF_BAND: ${{ inputs.out_of_band_mithril_client_deb_sha256 }}
+          M1B_MITHRIL_VKEY_PATH: ${{ inputs.mithril_vkey_path }}
+          M1B_MITHRIL_VKEY_SHA256_OUT_OF_BAND: ${{ inputs.out_of_band_genesis_vkey_sha256 }}
+          M1B_CARDANO_BACKEND: ${{ inputs.cardano_backend }}
         shell: bash
         run: |
           set -Eeuo pipefail
           report="$RUNNER_TEMP/m1b-independent-host-preflight.json"
           node audit/cardano-integration/m1bIndependentHostPreflight.mjs --output "$report" \
             | tee "$RUNNER_TEMP/m1b-independent-host-preflight.stdout.json"
+
+      - name: Assert preflight report authority boundary
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          report="$RUNNER_TEMP/m1b-independent-host-preflight.json"
           node -e '
             const fs = require("node:fs");
             const report = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
@@ -147,7 +155,7 @@ jobs:
 
       - name: Upload non-identifying preflight evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: m1-b-independent-preprod-host-preflight-${{ github.run_number }}
           path: ${{ runner.temp }}/m1b-independent-host-evidence/
