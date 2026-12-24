@@ -28,6 +28,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 
 import { assertYaciCollateralDisjointness } from './assert-yaci-collateral-disjointness'
+import { selectYaciReferenceScriptUtxo } from './select-yaci-reference-script-utxo'
 import { buildScriptsFromLucid } from '../../src/loadValidator'
 import { createCardanoExecutionAdapter } from '../../Adapter/CARDANO/runtime/CardanoExecutionAdapter'
 import {
@@ -480,15 +481,48 @@ const poolReferenceSigned = await poolReferenceTx.sign.withWallet().complete()
 const poolReferenceHash = await poolReferenceSigned.submit()
 await lucid.awaitTx(poolReferenceHash)
 
-const referenceUtxos = await lucid.utxosAt(address)
-const prizeReferenceUtxo = referenceUtxos.find((u) => u.txHash === prizeReferenceHash)
-const poolReferenceUtxo = referenceUtxos.find((u) => u.txHash === poolReferenceHash)
-if (!prizeReferenceUtxo || !poolReferenceUtxo) {
-  throw new Error('reference-script UTxOs were not materialized on Yaci')
+const expectedPrizeHash = validatorToScriptHash(scripts.prizeValidator as Script)
+const expectedPoolHash = validatorToScriptHash(scripts.b1PrizePool as Script)
+
+// Resolve each exact script-bearing output from Yaci transaction details.
+// Do not select by txHash alone: the transaction also creates a change output,
+// which may be returned first by utxosAt(address) and is not the reference script.
+async function referenceTransactionOutputs(txHash: string, label: string): Promise<unknown[]> {
+  const response = await fetch(API + '/txs/' + txHash)
+  if (!response.ok) {
+    throw new Error(label + ': Yaci transaction-details query failed: HTTP ' + response.status)
+  }
+  const details = await response.json() as { outputs?: unknown }
+  if (!Array.isArray(details.outputs)) {
+    throw new Error(label + ': Yaci transaction details contain no outputs array')
+  }
+  return details.outputs
 }
+
+const [referenceUtxos, prizeReferenceOutputs, poolReferenceOutputs] = await Promise.all([
+  lucid.utxosAt(address),
+  referenceTransactionOutputs(prizeReferenceHash, 'PrizeValidator reference transaction'),
+  referenceTransactionOutputs(poolReferenceHash, 'B1PrizePool reference transaction'),
+])
+
+const prizeReferenceUtxo = selectYaciReferenceScriptUtxo(
+  prizeReferenceHash,
+  prizeReferenceOutputs,
+  referenceUtxos,
+  expectedPrizeHash,
+  'PrizeValidator',
+)
+const poolReferenceUtxo = selectYaciReferenceScriptUtxo(
+  poolReferenceHash,
+  poolReferenceOutputs,
+  referenceUtxos,
+  expectedPoolHash,
+  'B1PrizePool',
+)
+
 // Some provider versions rehydrate a valid reference-script output without
-// decoding scriptRef. Restore only the already-known script bytes on the local
-// UTxO object; the selected output remains the exact Yaci ledger output.
+// decoding scriptRef. Restore only the already-known script bytes after the
+// exact output index and on-ledger reference_script_hash have been verified.
 const prizeReferenceInput = {
   ...prizeReferenceUtxo,
   scriptRef: (prizeReferenceUtxo as any).scriptRef ?? scripts.prizeValidator,
@@ -497,9 +531,6 @@ const poolReferenceInput = {
   ...poolReferenceUtxo,
   scriptRef: (poolReferenceUtxo as any).scriptRef ?? scripts.b1PrizePool,
 }
-
-const expectedPrizeHash = validatorToScriptHash(scripts.prizeValidator as Script)
-const expectedPoolHash = validatorToScriptHash(scripts.b1PrizePool as Script)
 if (validatorToScriptHash((prizeReferenceInput as any).scriptRef) !== expectedPrizeHash) {
   throw new Error('PrizeValidator reference script hash mismatch')
 }
