@@ -24,10 +24,13 @@ import {
   Lucid,
   Blockfrost,
   getAddressDetails,
-  nativeScriptFromJson,
+  scriptFromNative,
+  validatorToScriptHash,
+  mintingPolicyToId,
+  validatorToAddress,
   type Script,
   type UTxO,
-} from 'lucid-cardano'
+} from '@lucid-evolution/lucid'
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 
@@ -35,8 +38,6 @@ import { buildScriptsFromLucid } from '../../src/loadValidator'
 import { assertExecutableLiquidityMatchesAuthenticatedPool, type ExecutableLiquidityObservation } from '../../Adapter/CARDANO/observation/ExecutableLiquidityObservation'
 
 const API = 'http://127.0.0.1:8080/api/v1'
-const SEED =
-  'test test test test test test test test test test test test test test test test test test test test test test test sauce'
 
 const ORACLE_STATE_TOKEN_NAME_HEX = '4f5241434c45' // ORACLE
 const POOL_TOKEN_NAME_HEX = '504f4f4c' // POOL
@@ -59,11 +60,16 @@ function hashJson(value: unknown): string {
     .digest('hex')
 }
 
+type NativeScript = { type: 'sig'; keyHash: string } | {
+  type: 'all'
+  scripts: NativeScript[]
+}
+
 function nativePolicy(keyHash: string): Script {
-  return nativeScriptFromJson({
+  return scriptFromNative({
     type: 'all',
     scripts: [{ type: 'sig', keyHash }],
-  } as any)
+  } as NativeScript)
 }
 
 function wait(ms: number): Promise<void> {
@@ -94,21 +100,58 @@ const wallet = JSON.parse(
   readFileSync('/tmp/immortal-yaci-test-wallet.json', 'utf8'),
 )
 const provider = new Blockfrost(API, '')
-const lucid = await Lucid.new(provider, 'Preprod')
-lucid.selectWalletFromSeed(SEED)
 
-const address = await lucid.wallet.address()
+// Match Reveal's live Yaci slot mapping. The old Lucid SDK path used here
+// cannot represent the current expanded PV11 cost-model shape.
+const clusterResponse = await fetch('http://127.0.0.1:10000/local-cluster/api/admin/devnet')
+if (!clusterResponse.ok) {
+  throw new Error('Yaci cluster-info query failed: ' + clusterResponse.status)
+}
+const clusterInfo = await clusterResponse.json() as { slotLength?: number }
+const genesisPath = `${process.env.HOME}/.yaci-cli/local-clusters/default/node/genesis/shelley-genesis.json`
+const shelleyGenesis = JSON.parse(readFileSync(genesisPath, 'utf8')) as { systemStart?: string }
+const zeroTime = Date.parse(String(shelleyGenesis.systemStart ?? ''))
+const slotLengthMs = Number(clusterInfo.slotLength) * 1000
+if (!Number.isSafeInteger(zeroTime) || !Number.isFinite(slotLengthMs) || slotLengthMs <= 0) {
+  throw new Error('Invalid Yaci slot mapping: systemStart or slotLength is missing')
+}
+const slotConfig = { zeroTime, zeroSlot: 0, slotLength: slotLengthMs }
+const lucid = await Lucid(provider, 'Custom', { slotConfig })
+const protocolParameters = await provider.getProtocolParameters()
+console.log(JSON.stringify({
+  protocolParametersCostModelLengths: Object.fromEntries(
+    Object.entries(protocolParameters.costModels ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v.length : typeof v]),
+  ),
+}, null, 2))
+
+if (typeof wallet.seed !== 'string' || typeof wallet.address !== 'string') {
+  throw new Error('test wallet file is missing its seed or expected address')
+}
+lucid.selectWallet.fromSeed(wallet.seed)
+
+const address = await lucid.wallet().address()
+if (address !== wallet.address) {
+  throw new Error('local test wallet address does not match the generated wallet manifest')
+}
 const details = getAddressDetails(address)
 const keyHash = details.paymentCredential?.hash
 if (!keyHash) throw new Error('test wallet has no payment key hash')
 
 const testPolicy = nativePolicy(keyHash)
-const testPolicyId = lucid.utils.mintingPolicyToId(testPolicy)
+const testPolicyId = mintingPolicyToId(testPolicy)
+const lucidCompat = {
+  ...lucid,
+  utils: {
+    validatorToScriptHash,
+    mintingPolicyToId,
+    validatorToAddress: (script: Script) => validatorToAddress('Preprod', script),
+  },
+}
 const oracleStateUnit = testPolicyId + ORACLE_STATE_TOKEN_NAME_HEX
 const poolUnit = testPolicyId + POOL_TOKEN_NAME_HEX
 
 const scripts = buildScriptsFromLucid(
-  lucid,
+  lucidCompat,
   undefined,
   keyHash,
   testPolicyId,
@@ -122,6 +165,31 @@ if (!scripts.b1PrizePoolAddress) {
 }
 
 const now = BigInt(Date.now())
+const epochResponse = await fetch(API + '/epochs/latest')
+if (!epochResponse.ok) {
+  throw new Error('Yaci latest-epoch query failed: ' + epochResponse.status)
+}
+const latestEpoch = await epochResponse.json() as { epoch?: number; end_time?: number }
+const epochEndSeconds = Number(latestEpoch.end_time)
+if (!Number.isSafeInteger(epochEndSeconds) || epochEndSeconds <= 0) {
+  throw new Error('Yaci latest epoch is missing a valid end_time')
+}
+const requestedExpiresAt = now + 3_600_000n
+const epochHorizonLimit = BigInt(epochEndSeconds) * 1000n - 120_000n
+const expiresAt = requestedExpiresAt < epochHorizonLimit ? requestedExpiresAt : epochHorizonLimit
+if (expiresAt - now < 120_000n) {
+  throw new Error('Insufficient validity window before Yaci epoch horizon')
+}
+console.log(JSON.stringify({
+  validityWindow: {
+    epoch: latestEpoch.epoch ?? null,
+    now: Number(now),
+    requestedExpiresAt: Number(requestedExpiresAt),
+    epochEndTime: epochEndSeconds * 1000,
+    selectedExpiresAt: Number(expiresAt),
+    safetyMarginMs: 120_000,
+  },
+}, null, 2))
 
 // OracleDatum:
 //   assetPolicy, assetName, price, timestamp, publisher
@@ -172,27 +240,27 @@ const bootstrap = await lucid
     },
     Data.void(),
   )
-  .attachMintingPolicy(testPolicy)
-  .payToContract(
+  .attach.MintingPolicy(testPolicy)
+  .pay.ToContract(
     scripts.b1PrizePoolAddress,
-    { inline: Data.to(prePoolDatum) },
+    { kind: 'inline', value: Data.to(prePoolDatum) },
     {
       lovelace: INITIAL_POOL_LOVELACE,
       [poolUnit]: 1n,
     },
   )
-  .payToAddress(
+  .pay.ToAddressWithData(
     address,
+    { kind: 'inline', value: Data.to(oracleDatum) },
     {
       lovelace: 2_000_000n,
       [oracleStateUnit]: 1n,
     },
-    { inline: Data.to(oracleDatum) } as any,
   )
   .addSigner(address)
   .complete()
 
-const bootstrapSigned = await bootstrap.sign().complete()
+const bootstrapSigned = await bootstrap.sign.withWallet().complete()
 const bootstrapHash = await bootstrapSigned.submit()
 await lucid.awaitTx(bootstrapHash)
 
@@ -244,11 +312,11 @@ assertExecutableLiquidityMatchesAuthenticatedPool(
 const fund = await lucid
   .newTx()
   .collectFrom([poolInput], Data.to(c(0)))
-  .attachSpendingValidator(scripts.b1PrizePool as Script)
-  .addReferenceInput(oracleRef)
-  .payToContract(
+  .attach.SpendingValidator(scripts.b1PrizePool as Script)
+  .readFrom([oracleRef])
+  .pay.ToContract(
     scripts.b1PrizePoolAddress as string,
-    { inline: Data.to(postPoolDatum) },
+    { kind: 'inline', value: Data.to(postPoolDatum) },
     {
       lovelace: FUNDED_POOL_LOVELACE,
       [poolUnit]: 1n,
@@ -256,10 +324,10 @@ const fund = await lucid
   )
   .addSigner(address)
   .validFrom(Number(now))
-  .validTo(Number(now + 3_600_000n))
+  .validTo(Number(expiresAt))
   .complete()
 
-const signed = await fund.sign().complete()
+const signed = await fund.sign.withWallet().complete()
 const txCbor = signed.toCBOR()
 const txHash = await signed.submit()
 await lucid.awaitTx(txHash)
