@@ -375,8 +375,9 @@ if (typeof oracleRef.datum !== 'string' || oracleRef.datum.length === 0) {
 }
 const additionalOracleUtxo = [[
   {
+    // Ogmios OutputReference wire shape is transaction + nested output.index.
     transaction: { id: oracleRef.txHash },
-    index: oracleRef.outputIndex,
+    output: { index: oracleRef.outputIndex },
   },
   {
     address: oracleRef.address,
