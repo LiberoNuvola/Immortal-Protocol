@@ -35,8 +35,11 @@ jobs:
       - name: Install project dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Test Yaci collateral evidence guard
-        run: npx vitest run audit/cardano-integration/assert-yaci-collateral-disjointness.test.ts
+      - name: Test Yaci input-class and reference-script evidence guards
+        run: >-
+          npx vitest run
+          audit/cardano-integration/assert-yaci-collateral-disjointness.test.ts
+          audit/cardano-integration/select-yaci-reference-script-utxo.test.ts
 
       - name: Install isolated lab dependencies
         run: npm install --prefix audit/cardano-integration
