@@ -112,11 +112,11 @@ if (!Number.isInteger(protocolMajor) || protocolMajor !== 11) {
   throw new Error('P2.8 currently requires Conway/PV11 protocol parameters; observed major=' + String(pparamsJson?.protocolVersion?.major))
 }
 const epochLatest = await requireFile(EVIDENCE_DIR + '/epoch-latest.json')
-const yaciInfo = (await requireFile(EVIDENCE_DIR + '/yaci-devkit-info.txt')).toString('utf8')
 
 const genesisResponse = await fetch(API + '/genesis')
 if (!genesisResponse.ok) throw new Error('Yaci /genesis failed: HTTP ' + genesisResponse.status)
-const genesis = await genesisResponse.json()
+const genesisBytes = Buffer.from(await genesisResponse.arrayBuffer())
+const genesis = JSON.parse(genesisBytes.toString('utf8'))
 for (const field of ['system_start', 'epoch_length', 'slot_length']) {
   if (!Number.isSafeInteger(genesis[field]) || genesis[field] <= 0) throw new Error('Yaci /genesis has invalid ' + field)
 }
@@ -148,6 +148,7 @@ const observedWithLedgerAddresses = {
 
 await writeFile(EVIDENCE_DIR + '/tx.cbor', txCbor)
 await writeFile(EVIDENCE_DIR + '/pparams.json', pparams)
+await writeFile(EVIDENCE_DIR + '/genesis.json', genesisBytes)
 
 await writeFile(
   EVIDENCE_DIR + '/utxo.json',
@@ -171,12 +172,11 @@ await writeFile(
     source: {
       endpoint: '/epochs/latest',
       apiBase: API,
-      yaciDevkitInfo: 'yaci-devkit-info.txt',
+      genesisFile: 'genesis.json',
     },
     latestEpochResponse: JSON.parse(epochLatest.toString('utf8')),
-    genesisResponse,
-    yaciDevkitInfo,
-    sourceOfTruth: 'Yaci /genesis structured response + exact Slot Length from yaci-devkit info',
+    genesisResponse: genesis,
+    sourceOfTruth: 'Yaci Store /genesis structured response: system_start, epoch_length, and slot_length',
   }, null, 2) + '\n',
 )
 
@@ -191,11 +191,11 @@ await writeFile(
     },
     startTimeRaw: String(genesis.system_start),
     genesisSystemStart: genesis.system_start,
-    rawInfo: yaciInfo,
+    genesisResponse: genesis,
   }, null, 2) + '\n',
 )
 
-const files = ['tx.cbor', 'utxo.json', 'pparams.json', 'epoch-info.json', 'system-start.json']
+const files = ['tx.cbor', 'utxo.json', 'pparams.json', 'genesis.json', 'epoch-info.json', 'system-start.json']
 const hashes = {}
 for (const file of files) hashes[file] = sha256(await readFile(EVIDENCE_DIR + '/' + file))
 
@@ -217,7 +217,7 @@ const manifest = {
     yaci_store_api: API,
     transaction_utxos_endpoint: API + '/txs/' + txHash + '/utxos',
     protocol_parameters_file: 'reveal-protocol-parameters.json',
-    timing_file: 'yaci-devkit-info.txt',
+    genesis_file: 'genesis.json',
     epoch_file: 'epoch-latest.json',
   },
   acquired_at: new Date().toISOString(),
