@@ -34,6 +34,7 @@ import {
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 
+import { assertYaciCollateralDisjointness } from './assert-yaci-collateral-disjointness'
 import { buildScriptsFromLucid } from '../../src/loadValidator'
 import { assertExecutableLiquidityMatchesAuthenticatedPool, type ExecutableLiquidityObservation } from '../../Adapter/CARDANO/observation/ExecutableLiquidityObservation'
 
@@ -497,6 +498,14 @@ if (!txResponse.ok) {
   throw new Error('Yaci tx/utxos query failed: ' + txResponse.status)
 }
 const txUtxos = await txResponse.json()
+const inputSeparation = assertYaciCollateralDisjointness(
+  txUtxos,
+  {
+    spending: [poolRef],
+    reference: [ref(oracleRef)],
+  },
+  'FundTreasury',
+)
 
 const evidence = {
   purpose: 'RT-1.5 real-local-cardano-fund-treasury-oracle-valuation',
@@ -509,9 +518,8 @@ const evidence = {
     confirmedByAwaitTx: true,
   },
   transactionUtxos: txUtxos,
-  collateralInputs: Array.isArray(txUtxos.inputs)
-    ? txUtxos.inputs.filter((input: any) => input.collateral === true)
-    : [],
+  inputSeparation,
+  collateralInputs: inputSeparation.collateralReferences,
   action: 'FundTreasury',
   preState: {
     poolRef,
