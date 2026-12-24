@@ -36,7 +36,7 @@ async function main() {
   const factory = load('plutus/out/v3EconomicStateCarrierMintPolicy.plutus.json')
   const policy = {
     type: 'PlutusV2',
-    script: applyParamsToScript(factory.script, [refData(seed), new Constr(0, [tokenNameHex])]),
+    script: applyParamsToScript(factory.script, [refData(seed), tokenNameHex]),
   }
   const policyId = lucid.utils.mintingPolicyToId(policy)
   const unit = policyId + tokenNameHex
