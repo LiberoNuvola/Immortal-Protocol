@@ -27,6 +27,7 @@ import {
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 
+import { assertYaciCollateralDisjointness } from './assert-yaci-collateral-disjointness'
 import { buildScriptsFromLucid } from '../../src/loadValidator'
 import { createCardanoExecutionAdapter } from '../../Adapter/CARDANO/runtime/CardanoExecutionAdapter'
 import {
@@ -693,6 +694,14 @@ if (!txResponse.ok) {
   throw new Error('Yaci tx/utxos query failed: ' + txResponse.status)
 }
 const txUtxos = await txResponse.json()
+const inputSeparation = assertYaciCollateralDisjointness(
+  txUtxos,
+  {
+    spending: [ref(prizeUtxo), ref(poolUtxo)],
+    reference: [prizeReferenceHash + '#0', poolReferenceHash + '#0'],
+  },
+  'REVEAL',
+)
 
 writeFileSync(
   'audit/yaci-evidence/reveal-transition.json',
@@ -736,6 +745,8 @@ writeFileSync(
       error: replayError,
     },
     yaciTransactionUtxos: txUtxos,
+    inputSeparation,
+    collateralInputs: inputSeparation.collateralReferences,
   }, null, 2),
 )
 
