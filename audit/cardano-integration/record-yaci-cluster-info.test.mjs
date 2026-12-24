@@ -54,6 +54,12 @@ test('captures the admin response digest and writes parser-compatible evidence',
       endpoint: 'http://127.0.0.1:10000/local-cluster/api/admin/devnet',
       attempts: 1,
       fetchImpl: async (url, options) => {
+        if (url.endsWith('/status')) {
+          assert.equal(url, 'http://127.0.0.1:10000/local-cluster/api/admin/devnet/status')
+          assert.equal(options.headers.accept, 'text/plain, application/json')
+          return new Response('"initialized"', { status: 200 })
+        }
+
         assert.equal(url, 'http://127.0.0.1:10000/local-cluster/api/admin/devnet')
         assert.equal(options.headers.accept, 'application/json')
         return new Response(rawBody, {
@@ -74,6 +80,8 @@ test('captures the admin response digest and writes parser-compatible evidence',
     assert.equal(source.source.rawResponseBytes, rawBody.length)
     assert.deepEqual(rawResponse, rawBody)
     assert.equal(source.source.rawResponseFile, 'yaci-cluster-info-raw.json')
+    assert.equal(source.source.readinessEndpoint, 'http://127.0.0.1:10000/local-cluster/api/admin/devnet/status')
+    assert.equal(source.source.readinessStatus, 'initialized')
     assert.equal(source.capturedAt, fixedTime.toISOString())
     assert.equal(source.clusterInfo.slotLength, 0.2)
     assert.equal(source.clusterInfo.startTime, 1790000000)
