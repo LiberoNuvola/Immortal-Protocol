@@ -455,7 +455,8 @@ try {
 } catch (error) {
   duplicateSubmissionError =
     error instanceof Error ? error.message : String(error)
-  if (!/BadInputsUTxO|BadInputs.*UTxO/i.test(duplicateSubmissionError)) {
+  const providerErrorCode = (error as any)?.data?.code ?? (error as any)?.code
+  if (providerErrorCode !== 'BadInputsUTxO') {
     throw new Error(
       'FundTreasury replay gate failed: a Cardano spent-input rejection was not demonstrated',
       { cause: error },
