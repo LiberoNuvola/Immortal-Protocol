@@ -31,14 +31,7 @@ const txUtxoResponse = await fetch('http://127.0.0.1:8080/api/v1/txs/' + txHash 
 if (!txUtxoResponse.ok) {
   throw new Error('Yaci smoke tx/utxos query failed: HTTP ' + txUtxoResponse.status)
 }
-const txUtxos = await txUtxoResponse.json() as {
-  inputs?: Array<{
-    tx_hash?: string
-    output_index?: number
-    collateral?: boolean
-    reference?: boolean
-  }>
-}
+const txUtxos = await txUtxoResponse.json()
 const economicInputs = (txUtxos.inputs ?? []).filter(
   (input) => input.collateral !== true && input.reference !== true,
 )
@@ -46,8 +39,9 @@ const inputRefs = economicInputs.map((input) => {
   if (
     typeof input.tx_hash !== 'string' ||
     !/^[0-9a-f]{64}$/i.test(input.tx_hash) ||
+    typeof input.output_index !== 'number' ||
     !Number.isSafeInteger(input.output_index) ||
-    (input.output_index as number) < 0
+    input.output_index < 0
   ) {
     throw new Error('Yaci smoke transaction contains a malformed consumed input reference')
   }
