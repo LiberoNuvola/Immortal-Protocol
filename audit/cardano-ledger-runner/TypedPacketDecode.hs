@@ -65,6 +65,16 @@ decodeYaciSystemStart bytes = do
           case parseTimeM True defaultTimeLocale "%Y-%m-%dT%H:%M:%S%QZ" (Text.unpack raw) of
             Just startTime -> Right (SystemStart startTime)
             Nothing -> Left "INVALID_OGMIOS_SYSTEM_START"
+      | schema == "IMMORTAL-P2.8-YACI-SYSTEM-START-RAW-v0.2-CONWAY" -> do
+          raw <- textAt root ["startTimeRaw"]
+          seconds <- parseInteger "startTimeRaw" raw
+          genesis <- objectAt root ["genesisResponse"]
+          genesisStart <- integerValueAt genesis "system_start"
+          if seconds < 0
+            then Left "INVALID_SYSTEM_START"
+            else if seconds /= genesisStart
+              then Left "YACI_SYSTEM_START_MISMATCH"
+              else Right (SystemStart (posixSecondsToUTCTime (fromInteger seconds)))
     _ -> do
       raw <- textAt root ["startTimeRaw"]
       seconds <- parseInteger "startTimeRaw" raw
@@ -98,23 +108,19 @@ decodeYaciEpochInfo bytes = do
                       (slotLengthFromMillisec slotMillis)
     _ -> do
       genesis <- objectAt root ["genesisResponse"]
-      yaciInfo <- textAt root ["yaciDevkitInfo"]
       genesisEpochSize <- integerValueAt genesis "epoch_length"
-      exactEpochSize <- parseLabeledInteger "Epoch Length" yaciInfo
+      slotSeconds <- decimalValueAt genesis "slot_length"
       if genesisEpochSize <= 0 || genesisEpochSize > 18446744073709551615
         then Left "INVALID_EPOCH_LENGTH"
-        else if exactEpochSize /= genesisEpochSize
-          then Left "YACI_EPOCH_LENGTH_MISMATCH"
-          else do
-            slotSeconds <- parseLabeledDecimal "Slot Length" yaciInfo
-            slotMillis <- parseMilliseconds "Slot Length" slotSeconds
-            if slotMillis <= 0
-              then Left "INVALID_SLOT_LENGTH"
-              else
-                Right $
-                  fixedEpochInfo
-                    (EpochSize (fromInteger genesisEpochSize))
-                    (slotLengthFromMillisec slotMillis)
+        else do
+          slotMillis <- decimalMilliseconds "slot_length" slotSeconds
+          if slotMillis <= 0
+            then Left "INVALID_SLOT_LENGTH"
+            else
+              Right $
+                fixedEpochInfo
+                  (EpochSize (fromInteger genesisEpochSize))
+                  (slotLengthFromMillisec slotMillis)
 
 parseLabeledInteger :: Text.Text -> Text.Text -> Either String Integer
 parseLabeledInteger label content = do
