@@ -94,6 +94,10 @@ export function assertYaciCollateralDisjointness(
     }
   }
 
+  if (collateral.size === 0) {
+    throw new Error(label + ': Yaci transaction UTxO response contains no collateral inputs for a Plutus transaction')
+  }
+
   for (const referenceId of collateral) {
     if (spending.has(referenceId) || reference.has(referenceId)) {
       throw new Error(label + ': collateral input overlaps spending/reference input: ' + referenceId)
