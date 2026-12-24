@@ -15,7 +15,10 @@ const load = (path) => {
   return { type: 'PlutusV2', script: x.cborHex }
 }
 
-const refData = (u) => new Constr(0, [u.txHash, BigInt(u.outputIndex)])
+const refData = (u) => new Constr(0, [
+  new Constr(0, [u.txHash]),
+  BigInt(u.outputIndex),
+])
 
 async function main() {
   const projectId = (process.env.BLOCKFROST_PROJECT_ID ?? process.env.VITE_BLOCKFROST_PROJECT_ID ?? '').trim()
