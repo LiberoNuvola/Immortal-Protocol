@@ -65,12 +65,15 @@ test('captures the admin response digest and writes parser-compatible evidence',
     })
 
     const timing = await readFile(path.join(evidenceDir, 'yaci-devkit-info.txt'), 'utf8')
+    const rawResponse = await readFile(path.join(evidenceDir, 'yaci-cluster-info-raw.json'))
     const source = JSON.parse(await readFile(path.join(evidenceDir, 'yaci-cluster-info-source.json'), 'utf8'))
 
     assert.equal(result.status, 'YACI_CLUSTER_TIMING_CAPTURED')
     assert.equal(timing, formatYaciTimingInfo(validInfo))
     assert.equal(source.source.rawResponseSha256, expectedDigest)
     assert.equal(source.source.rawResponseBytes, rawBody.length)
+    assert.deepEqual(rawResponse, rawBody)
+    assert.equal(source.source.rawResponseFile, 'yaci-cluster-info-raw.json')
     assert.equal(source.capturedAt, fixedTime.toISOString())
     assert.equal(source.clusterInfo.slotLength, 0.2)
     assert.equal(source.clusterInfo.startTime, 1790000000)
