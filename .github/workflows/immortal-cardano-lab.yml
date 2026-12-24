@@ -35,6 +35,9 @@ jobs:
       - name: Install project dependencies
         run: npm install --no-audit --no-fund
 
+      - name: Test Yaci collateral evidence guard
+        run: npx vitest run audit/cardano-integration/assert-yaci-collateral-disjointness.test.ts
+
       - name: Install isolated lab dependencies
         run: npm install --prefix audit/cardano-integration
 
@@ -295,9 +298,6 @@ jobs:
           writeFileSync('audit/yaci-evidence/yaci-store-observation.txt', observation)
           process.stdout.write(observation)
           NODE
-
-      - name: Test Yaci collateral evidence guard
-        run: node --import tsx/esm audit/cardano-integration/assert-yaci-collateral-disjointness.test.ts
 
       - name: Execute real Cardano ledger smoke transaction
         run: node audit/cardano-integration/ledger-smoke.mjs
