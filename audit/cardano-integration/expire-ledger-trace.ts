@@ -350,25 +350,33 @@ const expireBuilder = lucid
 // Keep evaluation on the authoritative Yaci/Ogmios provider, matching the
 // Reveal trace. The default local Aiken evaluator must not be used as a
 // substitute for the live ledger's transaction evaluation.
+const evaluationAttempts: Array<Record<string, unknown>> = []
 const originalFetch = globalThis.fetch
 globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-  const response = await originalFetch(input, init)
   const requestUrl = typeof input === 'string'
     ? input
     : input instanceof URL
       ? input.toString()
       : input.url
+  const response = await originalFetch(input, init)
   if (requestUrl.includes('/utils/txs/evaluate')) {
     const responseBody = await response.clone().text()
-    console.log(JSON.stringify({
+    const requestBody = typeof init?.body === 'string' ? JSON.parse(init.body) : null
+    const captured = {
       probe: 'YACI_TX_EVALUATION_HTTP',
       purpose: 'Expire',
       requestUrl: new URL(requestUrl).pathname,
       status: response.status,
       contentType: response.headers.get('content-type'),
-      bodyLength: responseBody.length,
-      bodyPreview: responseBody.slice(0, 2400),
-    }))
+      requestBody,
+      responseBody,
+    }
+    evaluationAttempts.push(captured)
+    writeFileSync(
+      'audit/yaci-evidence/expire-evaluation-attempts.json',
+      JSON.stringify(evaluationAttempts, null, 2),
+    )
+    console.log(JSON.stringify(captured))
   }
   return response
 }
@@ -377,6 +385,12 @@ try {
   expireTx = await expireBuilder.complete({ localUPLCEval: false })
 } finally {
   globalThis.fetch = originalFetch
+  if (evaluationAttempts.length > 0) {
+    writeFileSync(
+      'audit/yaci-evidence/expire-evaluation-attempts.json',
+      JSON.stringify(evaluationAttempts, null, 2),
+    )
+  }
 }
 
 let signedExpire: any = null
@@ -392,6 +406,12 @@ const txHash = submission.transactionRef
 if (!signedExpire) throw new Error('Adapter did not retain signed EXPIRE for replay evidence')
 const txCbor = signedExpire.toCBOR()
 await lucid.awaitTx(txHash)
+
+const txUtxoResponse = await fetch(API + '/txs/' + txHash + '/utxos')
+if (!txUtxoResponse.ok) {
+  throw new Error('Yaci EXPIRE tx/utxos query failed: HTTP ' + txUtxoResponse.status)
+}
+const txUtxos = await txUtxoResponse.json()
 
 const postPoolUtxos = await waitFor(
   () => lucid.utxosAt(scripts.b1PrizePoolAddress as string),
@@ -506,6 +526,12 @@ writeFileSync(
     bootstrapHash,
     transactionRef: txHash,
     txCbor,
+    submission,
+    evaluationEvidenceFile: 'expire-evaluation-attempts.json',
+    transactionUtxos: txUtxos,
+    collateralInputs: Array.isArray(txUtxos.inputs)
+      ? txUtxos.inputs.filter((input: any) => input.collateral === true)
+      : [],
     action: {
       actionClass: 'EXPIRE',
       priceUsdm: PRICE_USDM.toString(),
