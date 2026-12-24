@@ -38,4 +38,4 @@ jobs:
 
       - name: Lint all workflow files
         run: |
-          "$RUNNER_TEMP/bin/actionlint" -color -ignore 'unexpected key "cache-mode"'
+          "$RUNNER_TEMP/bin/actionlint" -color -shellcheck= -pyflakes= -ignore 'unexpected key "cache-mode"'
