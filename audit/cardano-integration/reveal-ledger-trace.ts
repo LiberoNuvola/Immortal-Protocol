@@ -241,7 +241,36 @@ if (!scripts.prizeAddress || !scripts.b1PrizePoolAddress) {
 }
 
 const issuedAt = BigInt(Date.now())
-const expiresAt = issuedAt + 3_600_000n
+
+// Yaci's local era forecast is finite. Keep this audit fixture's validity
+// upper bound inside the current epoch horizon instead of assuming a one-hour
+// forecast that Ogmios cannot convert to a slot (PastHorizon).
+const epochResponse = await fetch(API + '/epochs/latest')
+if (!epochResponse.ok) {
+  throw new Error('Yaci latest-epoch query failed: ' + epochResponse.status)
+}
+const latestEpoch = await epochResponse.json() as { epoch?: number; end_time?: number }
+const epochEndSeconds = Number(latestEpoch.end_time)
+if (!Number.isSafeInteger(epochEndSeconds) || epochEndSeconds <= 0) {
+  throw new Error('Yaci latest epoch is missing a valid end_time')
+}
+const safetyMarginMs = 120_000n
+const epochHorizonLimit = BigInt(epochEndSeconds) * 1000n - safetyMarginMs
+const requestedExpiresAt = issuedAt + 3_600_000n
+const expiresAt = requestedExpiresAt < epochHorizonLimit ? requestedExpiresAt : epochHorizonLimit
+if (expiresAt - issuedAt < 120_000n) {
+  throw new Error('Insufficient validity window before Yaci epoch horizon')
+}
+console.log(JSON.stringify({
+  validityWindow: {
+    epoch: latestEpoch.epoch ?? null,
+    issuedAt: Number(issuedAt),
+    requestedExpiresAt: Number(requestedExpiresAt),
+    epochEndTime: epochEndSeconds * 1000,
+    selectedExpiresAt: Number(expiresAt),
+    safetyMarginMs: Number(epochHorizonLimit - expiresAt) + Number(safetyMarginMs),
+  },
+}, null, 2))
 const playerSecret = fromHex('01'.repeat(32))
 
 const beaconValue = await deriveBeacon(
