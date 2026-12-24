@@ -529,24 +529,33 @@ const revealBuilder = await lucid
 // Capture the exact Yaci evaluation response. Lucid Evolution 0.6.5 expects
 // Blockfrost's { result: { EvaluationResult: ... } } envelope; do not fabricate
 // execution units when the local provider returns another shape.
+const evaluationAttempts: Array<Record<string, unknown>> = []
 const originalFetch = globalThis.fetch
 globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-  const response = await originalFetch(input, init)
   const requestUrl = typeof input === 'string'
     ? input
     : input instanceof URL
       ? input.toString()
       : input.url
+  const response = await originalFetch(input, init)
   if (requestUrl.includes('/utils/txs/evaluate')) {
     const responseBody = await response.clone().text()
-    console.log(JSON.stringify({
+    const requestBody = typeof init?.body === 'string' ? JSON.parse(init.body) : null
+    const captured = {
       probe: 'YACI_TX_EVALUATION_HTTP',
+      purpose: 'Reveal',
       requestUrl: new URL(requestUrl).pathname,
       status: response.status,
       contentType: response.headers.get('content-type'),
-      bodyLength: responseBody.length,
-      bodyPreview: responseBody.slice(0, 2400),
-    }))
+      requestBody,
+      responseBody,
+    }
+    evaluationAttempts.push(captured)
+    writeFileSync(
+      'audit/yaci-evidence/reveal-evaluation-attempts.json',
+      JSON.stringify(evaluationAttempts, null, 2),
+    )
+    console.log(JSON.stringify(captured))
   }
   return response
 }
@@ -555,6 +564,12 @@ try {
   reveal = await revealBuilder.complete({ localUPLCEval: false })
 } finally {
   globalThis.fetch = originalFetch
+  if (evaluationAttempts.length > 0) {
+    writeFileSync(
+      'audit/yaci-evidence/reveal-evaluation-attempts.json',
+      JSON.stringify(evaluationAttempts, null, 2),
+    )
+  }
 }
 
 let signedReveal: any = null
