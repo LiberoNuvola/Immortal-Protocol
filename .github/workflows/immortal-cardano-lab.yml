@@ -143,22 +143,61 @@ jobs:
       - name: Test Yaci evaluation response capture
         run: node --test audit/cardano-integration/capture-yaci-evaluation-http.node.mjs
 
-      - name: Download Ogmios binary
+      - name: Download and install Ogmios binary
         timeout-minutes: 15
-        # Download returns from the command but Spring Shell remains interactive.
-        # Feed the explicit exit command so the npm launcher can terminate cleanly.
         run: |
           set -euo pipefail
-          # Run the one-shot command, then enter the interactive runner so stdin can deliver "exit".
-          { sleep 2; printf 'exit\n'; } | yaci-devkit --interactive download --component ogmios
+          archive="$RUNNER_TEMP/ogmios-v6.14.0.2-x86_64-linux.tar.gz"
+          target="$HOME/.yaci-cli/components/ogmios"
+          mkdir -p "$target"
+          curl --fail --location --show-error --retry 3 --retry-all-errors \
+            --connect-timeout 30 \
+            "https://github.com/IntersectMBO/ogmios/releases/download/v6.14.0.2/ogmios-v6.14.0.2-x86_64-linux.tar.gz" \
+            --output "$archive"
+          echo "525d677724ec4a27b6839db4abc40edaa7ef6c2a3c61f2c15ce210d3f1041a23  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$target"
+          test -x "$target/bin/ogmios"
+          "$target/bin/ogmios" --version | tee audit/yaci-evidence/ogmios-version.txt
 
-      - name: Download Yaci Store binary
+      - name: Download and install Yaci Store native binaries
         timeout-minutes: 120
-        # Close the Spring Shell after the download command completes.
         run: |
           set -euo pipefail
-          # Spring Shell only consumes stdin after the non-interactive command returns.
-          { sleep 2; printf 'exit\n'; } | yaci-devkit --interactive download --component yaci-store
+          store_home="$HOME/.yaci-cli/components/store"
+          mkdir -p "$store_home"
+
+          for variant in n2c all; do
+            case "$variant" in
+              n2c)
+                digest="d16ea8e6508aa02bab443179be2bf72fbd3303c50ec2a50800e897f7462a57e4"
+                ;;
+              all)
+                digest="3c94c892c1e895cb032f4209a5a68714dd6e0fcd43b8675f6fa51d8c7b801d78"
+                ;;
+            esac
+
+            archive="$RUNNER_TEMP/yaci-store-2.0.1-devkit-linux-x64-$variant.zip"
+            extract_dir="$RUNNER_TEMP/yaci-store-$variant"
+            url="https://github.com/bloxbean/yaci-store/releases/download/rel-native-2.0.1-devkit/yaci-store-2.0.1-devkit-linux-x64-$variant.zip"
+
+            curl --fail --location --show-error --retry 3 --retry-all-errors \
+              --connect-timeout 30 "$url" --output "$archive"
+            echo "$digest  $archive" | sha256sum --check
+
+            rm -rf "$extract_dir"
+            mkdir -p "$extract_dir"
+            unzip -q "$archive" -d "$extract_dir"
+            binary="$(find "$extract_dir" -type f -name yaci-store -print -quit)"
+            test -n "$binary"
+            install -m 0755 "$binary" "$store_home/yaci-store-$variant"
+            test -x "$store_home/yaci-store-$variant"
+            "$store_home/yaci-store-$variant" --version || true
+          done
+
+          {
+            sha256sum "$store_home/yaci-store-n2c"
+            sha256sum "$store_home/yaci-store-all"
+          } | tee audit/yaci-evidence/yaci-store-binary-hashes.txt
 
       - name: Start isolated Cardano devnet with Ogmios enabled
         run: |
