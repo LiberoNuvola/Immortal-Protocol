@@ -348,27 +348,84 @@ const fundBuilder = lucid
 // trace. The default local Aiken evaluator is not evidence of Yaci ledger
 // evaluation and previously failed here before any ledger submission.
 // Capture the exact Yaci response; never invent or reuse execution budgets.
+// Ogmios supports an additional UTxO set for evaluation when the node's
+// current ledger view cannot resolve an input yet. Supply the exact Oracle
+// reference output already read from Yaci Store; do not synthesize its datum,
+// address, value, or reference. If Ogmios already knows this output, it must
+// continue to use its ledger copy.
+const oraclePolicy = testPolicyId
+const oracleTokenName = ORACLE_STATE_TOKEN_NAME_HEX
+const oracleValue: Record<string, Record<string, number>> = {
+  ada: { lovelace: Number(oracleRef.assets.lovelace ?? 0n) },
+}
+for (const [unit, quantity] of Object.entries(oracleRef.assets)) {
+  if (unit === 'lovelace') continue
+  const policyId = unit.slice(0, 56)
+  const tokenName = unit.slice(56)
+  if (!policyId || !tokenName) throw new Error('Malformed Oracle reference asset unit')
+  oracleValue[policyId] ??= {}
+  oracleValue[policyId][tokenName] = Number(quantity)
+}
+if (oracleValue[oraclePolicy]?.[oracleTokenName] !== 1) {
+  throw new Error('Oracle additional-UTxO fixture does not contain exactly one authenticated state token')
+}
+if (typeof oracleRef.datum !== 'string' || oracleRef.datum.length === 0) {
+  throw new Error('Oracle reference UTxO has no inline datum CBOR')
+}
+const additionalOracleUtxo = [[
+  {
+    transaction: { id: oracleRef.txHash },
+    output: { index: oracleRef.outputIndex },
+  },
+  {
+    address: oracleRef.address,
+    value: oracleValue,
+    datum: oracleRef.datum,
+  },
+]]
+
+const evaluationAttempts: Array<Record<string, unknown>> = []
 const originalFetch = globalThis.fetch
 globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-  const response = await originalFetch(input, init)
   const requestUrl = typeof input === 'string'
     ? input
     : input instanceof URL
       ? input.toString()
       : input.url
+  let outgoingInit = init
+  let requestJson: Record<string, unknown> | null = null
+  if (requestUrl.includes('/utils/txs/evaluate') && typeof init?.body === 'string') {
+    requestJson = JSON.parse(init.body) as Record<string, unknown>
+    requestJson.additionalUtxoSet = additionalOracleUtxo
+    outgoingInit = { ...init, body: JSON.stringify(requestJson) }
+  }
+  const response = await originalFetch(input, outgoingInit)
   if (requestUrl.includes('/utils/txs/evaluate')) {
     const responseBody = await response.clone().text()
-    const requestBody = typeof init?.body === 'string' ? init.body : null
+    const captured = {
+      probe: 'YACI_TX_EVALUATION_HTTP',
+      purpose: 'FundTreasury',
+      requestUrl: new URL(requestUrl).pathname,
+      status: response.status,
+      contentType: response.headers.get('content-type'),
+      requestBody: requestJson,
+      responseBody,
+    }
+    evaluationAttempts.push(captured)
+    writeFileSync(
+      'audit/yaci-evidence/fund-treasury-evaluation-attempts.json',
+      JSON.stringify(evaluationAttempts, null, 2),
+    )
     console.log(JSON.stringify({
       probe: 'YACI_TX_EVALUATION_HTTP',
       purpose: 'FundTreasury',
       requestUrl: new URL(requestUrl).pathname,
       status: response.status,
       contentType: response.headers.get('content-type'),
-      requestBodyLength: requestBody?.length ?? null,
-      requestBodyPreview: requestBody?.slice(0, 5000) ?? null,
-      bodyLength: responseBody.length,
-      bodyPreview: responseBody.slice(0, 2400),
+      requestBodyKeys: requestJson ? Object.keys(requestJson) : null,
+      additionalUtxoReference: ref(oracleRef),
+      additionalUtxoDatumCbor: oracleRef.datum,
+      responseBody,
     }))
   }
   return response
@@ -378,6 +435,12 @@ try {
   fund = await fundBuilder.complete({ localUPLCEval: false })
 } finally {
   globalThis.fetch = originalFetch
+  if (evaluationAttempts.length > 0) {
+    writeFileSync(
+      'audit/yaci-evidence/fund-treasury-evaluation-attempts.json',
+      JSON.stringify(evaluationAttempts, null, 2),
+    )
+  }
 }
 
 const signed = await fund.sign.withWallet().complete()
