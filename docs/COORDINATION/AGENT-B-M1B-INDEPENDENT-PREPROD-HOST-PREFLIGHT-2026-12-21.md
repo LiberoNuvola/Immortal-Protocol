@@ -110,12 +110,14 @@ The pull-request event runs only the pure contract test suite on a GitHub-hosted
 
 Before the host job can run, the workflow applies additional runner-side least-privilege controls:
 
-- The seven `M1B_*` path, digest and backend inputs are scoped only to the single host-measurement step. They are not job-wide environment variables and are not passed to checkout, Node setup, the report-boundary assertion, evidence-preservation or artifact-upload steps.
+- The six sensitive host paths and out-of-band digests are **GitHub Environment secrets**, not `workflow_dispatch` inputs. They are therefore absent from the dispatch event payload. The workflow dispatch surface exposes only the non-sensitive `cardano_backend` choice.
+- The job is bound to the GitHub Environment `m1b-independent-cardano-preprod`. Configure that Environment with required reviewers and restrict deployment branches to `main` before using it. Store the following six values as Environment secrets: `M1B_RESTORE_ROOT`, `M1B_HOST_ATTESTATION_PATH`, `M1B_MITHRIL_CLIENT_DEB_PATH`, `M1B_MITHRIL_CLIENT_DEB_SHA256_OUT_OF_BAND`, `M1B_MITHRIL_VKEY_PATH`, and `M1B_MITHRIL_VKEY_SHA256_OUT_OF_BAND`.
+- Those six secrets are mapped only into the single host-measurement step; they are not job-wide and are not supplied to checkout, Node setup, the report-boundary assertion, evidence-preservation or artifact-upload steps. The non-sensitive backend choice is mapped separately from the dispatch input.
 - Both checkout steps use `persist-credentials: false`; the workflow does not leave the read-only `GITHUB_TOKEN` in the local Git configuration.
-- Every external action is pinned to a full immutable commit SHA: `actions/checkout` v4.4.0 (`11d5960a326750d5838078e36cf38b85af677262`), `actions/setup-node` v4.4.0 (`49933ea5288caeca8642d1e84afbd3f7d85689`), and `actions/upload-artifact` v7.0.1 (`043fb46d1a93c77aae656e7c1c64a875d1fc6a0a`). The version labels are comments only; GitHub resolves the commit SHA.
+- Every external action is pinned to a full immutable commit SHA: `actions/checkout` v4.4.0 (`11d5960a326750d5838078e36cf38b85af677262`), `actions/setup-node` v4.4.0 (`49933ea5288caeca8642d1e84afbd3f7d6820020`), and `actions/upload-artifact` v7.0.1 (`043fb46d1a93c77aae656e7c1c64a875d1fc6a0a`). The version labels are comments only; GitHub resolves the commit SHA.
 - The artifact action uses the Node 24 runtime. The dedicated self-hosted runner must therefore be current enough to support Node 24 action execution before it is registered for this workflow.
 
-The host-input environment is present only while the preflight program reads the operator-provided external files. The following report-boundary assertion runs in a separate step without those inputs. The workflow continues to upload only the non-identifying report files, not the original attestation, key, package or database.
+The secret-backed host-input environment is present only while the preflight program reads the operator-provided external files. The following report-boundary assertion runs in a separate step without those secrets. The workflow continues to upload only the non-identifying report files, not the original attestation, key, package or database.
 
 Register the actual independent Linux host as a self-hosted GitHub Actions runner with all labels:
 
@@ -134,7 +136,7 @@ Then manually dispatch from `main`:
 
 `.github/workflows/m1-b-independent-preprod-host-preflight.yml`
 
-Supply the absolute restore directory, private attestation path, external Mithril `.deb` and VKey paths, both separately approved out-of-band SHA-256 digests, and the backend choice. The workflow has no `push` trigger and does not provision infrastructure or execute a restore. The workflow is intentionally unavailable for execution from the current topic branch until its reviewed changes are merged to `main`.
+Before dispatch, create/configure the GitHub Environment `m1b-independent-cardano-preprod`, add the six Environment secrets listed above, require a human reviewer, and restrict allowed deployment branches to `main`. Store the absolute restore directory, private attestation path, external Mithril `.deb` and VKey paths, and both separately approved out-of-band SHA-256 digests in those secrets. The manual dispatch form now asks only for the non-sensitive backend choice; the paths and digests are not embedded in the event payload. The workflow has no `push` trigger and does not provision infrastructure or execute a restore. The workflow is intentionally unavailable for execution from the current topic branch until its reviewed changes are merged to `main`.
 
 ## 5. Meaning of the result
 
