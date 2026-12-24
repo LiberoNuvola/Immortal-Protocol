@@ -1,7 +1,8 @@
 # Agent B — M1-B independent Preprod host preflight
 
 **Date:** 2026-12-21  
-**Branch:** `work/immortal-green-closure`  
+**Branch:** `agent-b/m1b-preflight-package-provenance-2026-12-22`  
+**Pull request:** [Immortal-Protocol #60](https://github.com/LiberoNuvola/Immortal-Protocol/pull/60)  
 **Classification:** HOST CAPACITY + EXTERNAL ATTESTATION PRESENCE CHECK; NOT A RESTORE; NOT SOURCE AUTHORITY  
 **Status before execution on a qualifying external host:** `NOT_RUN`
 
@@ -59,12 +60,12 @@ The workflow also requires the pinned Mithril `.deb` hash (`d2235cfcb7fa349ded7f
 
 ### 3.1 Installed Mithril executable provenance
 
-The preflight validates the retained `.deb` SHA-256 against both the pinned release digest and the independently supplied out-of-band digest **before** invoking Debian package tools. It then uses Debian package tooling on the host:
+The preflight reads the source `.deb` once and validates its SHA-256 against both the pinned release digest and the independently supplied out-of-band digest **before** invoking Debian package tools. It then writes those exact bytes into a fresh private temporary directory (`mkdtemp`, mode `0700`) as an exclusively created (`wx`) file with mode `0600`, and re-hashes that snapshot. All `dpkg-deb` metadata inspection and extraction operate on this same verified snapshot; the mutable external pathname is never reopened for package inspection. The snapshot directory is removed in a `finally` block. This closes the pathname time-of-check/time-of-use gap between digest validation and package-tool reads; it does not establish host independence or source authority. It then uses Debian package tooling on the host:
 
-1. `dpkg-deb` reads the retained package's `Package`, `Version`, and `Architecture` control fields.
+1. `dpkg-deb` reads the verified private snapshot's `Package`, `Version`, and `Architecture` control fields.
 2. `dpkg-query` requires the same package name to be installed with status `install ok installed`, and exact matching version and architecture. The package architecture must be `amd64`.
 3. `dpkg-query --search` must report that package as the owner of the resolved executable selected through `PATH` (or `MITHRIL_CLIENT_BIN`).
-4. `dpkg-deb --extract` extracts the authenticated package into a fresh temporary directory. The resolved installed executable must match the extracted package executable byte-for-byte by SHA-256. The temporary directory is removed in a `finally` block.
+4. `dpkg-deb --extract` extracts the same verified private snapshot into a fresh temporary directory. The resolved installed executable must match the extracted package executable byte-for-byte by SHA-256. Both temporary directories are removed in `finally` blocks.
 5. Only after package ownership and payload equality pass does the preflight execute the selected `mithril-client --version` command. The CLI version token must exactly equal `0.14.5+bf2724d`; suffix lookalikes are rejected.
 
 This closes the previous gap where a matching `.deb` could sit beside an unrelated or replaced executable. It establishes binary identity with the retained package, not host independence, package-manager history, dependency provenance, or source authority. `dpkg-deb` and `dpkg-query` must be available on the host.
