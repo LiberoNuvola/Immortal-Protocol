@@ -19,7 +19,7 @@ on:
 jobs:
   devnet-integration:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 180
     steps:
       - name: Checkout exact workflow head
         uses: actions/checkout@v4
@@ -143,10 +143,13 @@ jobs:
       - name: Test Yaci evaluation response capture
         run: node --test audit/cardano-integration/capture-yaci-evaluation-http.node.mjs
 
-      - name: Prepare Yaci Store and Ogmios binaries
-        run: |
-          yaci-devkit download --component ogmios
-          yaci-devkit download --component yaci-store
+      - name: Download Ogmios binary
+        timeout-minutes: 15
+        run: yaci-devkit download --component ogmios
+
+      - name: Download Yaci Store binary
+        timeout-minutes: 120
+        run: yaci-devkit download --component yaci-store
 
       - name: Start isolated Cardano devnet with Ogmios enabled
         run: |
