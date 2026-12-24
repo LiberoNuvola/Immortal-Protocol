@@ -149,9 +149,11 @@ if (!positiveCollateral || BigInt(positiveCollateral.assets?.lovelace ?? 0n) !==
   throw new Error('V3 independent positive-transaction collateral UTxO is missing or has an unexpected value')
 }
 
+const fundingInputRef = utxoRef(fundingInput)
 const seedCandidates = observedUtxos.filter(
   (u) =>
     !consumedBySmoke.has(utxoRef(u)) &&
+    utxoRef(u) !== fundingInputRef &&
     !fundingRoleRefs.has(utxoRef(u)),
 )
 if (seedCandidates.length === 0) {
