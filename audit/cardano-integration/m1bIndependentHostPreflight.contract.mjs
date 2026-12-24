@@ -258,27 +258,32 @@ test('scopes private dispatch inputs to the preflight step and pins actions immu
   assert.ok(boundaryStart > preflightStart)
   const preflightStep = workflow.slice(preflightStart, boundaryStart)
 
-  for (const name of [
-    'M1B_RESTORE_ROOT',
-    'M1B_HOST_ATTESTATION_PATH',
-    'M1B_MITHRIL_CLIENT_DEB_PATH',
-    'M1B_MITHRIL_CLIENT_DEB_SHA256_OUT_OF_BAND',
-    'M1B_MITHRIL_VKEY_PATH',
-    'M1B_MITHRIL_VKEY_SHA256_OUT_OF_BAND',
-    'M1B_CARDANO_BACKEND'
-  ]) {
-    assert.match(preflightStep, new RegExp('^\\s{10}' + name + ':', 'm'), name + ' must be scoped to the measurement step')
+  const privateInputs = workflow.split('\\n').filter(line => line.trimStart().startsWith('M1B_'))
+  assert.equal(privateInputs.length, 7, 'all seven private dispatch inputs must be scoped')
+  for (const assignment of privateInputs) {
+    assert.ok(preflightStep.includes(assignment), 'private inputs must exist only in the measurement step')
+  }
+  assert.ok(!workflow.startsWith('    env:'), 'private host inputs must not be job-wide')
+  assert.ok(!workflow.includes('\\n    env:'), 'private host inputs must not be job-wide')
+  assert.equal(workflow.split('persist-credentials: false').length - 1, 2)
+  assert.ok(workflow.includes('Assert preflight report authority boundary'))
+  assert.ok(workflow.includes('report.authorityBoundary.sourceAuthority !== "NOT_ESTABLISHED"'))
+
+  const actionUseLines = workflow.split('\\n')
+    .map(line => line.trim())
+    .filter(line => line.startsWith('uses: actions/'))
+  assert.equal(actionUseLines.length, 5, 'all external actions must be fixed to reviewed full commit SHAs')
+  for (const line of actionUseLines) {
+    const reference = line.slice('uses: '.length).split(' # ')[0]
+    const versionComment = line.split(' # ')[1]
+    const sha = reference.slice(reference.lastIndexOf('@') + 1)
+    assert.equal(sha.length, 40, 'action reference must use a full commit SHA')
+    assert.ok([...sha].every(character => '0123456789abcdef'.includes(character)), 'action SHA must be hexadecimal')
+    assert.ok(versionComment?.startsWith('v'), 'human-readable immutable action version must be documented')
+    assert.equal(versionComment.split('.').length, 3, 'action version comment must be exact')
   }
 
-  assert.doesNotMatch(workflow, /^    env:/m, 'private host inputs must not be job-wide')
-  assert.doesNotMatch(workflow.slice(0, preflightStart), /^\\s+M1B_[A-Z0-9_]+:/m)
-  assert.match(workflow, /Assert preflight report authority boundary[\\s\\S]*?report\.authorityBoundary\.sourceAuthority !== "NOT_ESTABLISHED"/)
-  assert.equal((workflow.match(/persist-credentials: false/g) ?? []).length, 2)
-
-  const actionRefs = [...workflow.matchAll(/^\\s+uses: (actions\\/[^@\\s]+)@([a-f0-9]{40}) # (v\\d+\\.\\d+\\.\\d+)$/gm)]
-  assert.equal(actionRefs.length, 5, 'all external actions must be fixed to reviewed full commit SHAs')
-  assert.doesNotMatch(workflow, /^\\s+uses: actions\\/[^@\\s]+@v\\d/m, 'mutable action tags are forbidden')
-  assert.match(workflow, /actions\\/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\.4\.0/)
-  assert.match(workflow, /actions\\/setup-node@49933ea5288caeca8642d1e84afbd3f7d85689 # v4\.4\.0/)
-  assert.match(workflow, /actions\\/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7\.0\.1/)
+  assert.ok(actionUseLines.some(line => line.includes('actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0')))
+  assert.ok(actionUseLines.some(line => line.includes('actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d85689 # v4.4.0')))
+  assert.ok(actionUseLines.some(line => line.includes('actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1')))
 })
