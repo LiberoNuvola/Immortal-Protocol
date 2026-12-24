@@ -1,0 +1,72 @@
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: npm
+    directory: "/relayer"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:15"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+
+  - package-ecosystem: npm
+    directory: "/blockfrost-proxy"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:30"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+
+  - package-ecosystem: npm
+    directory: "/poc/materios-grandpa"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:45"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+
+  - package-ecosystem: npm
+    directory: "/poc/materios-checkpoint"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+
+  - package-ecosystem: npm
+    directory: "/audit/cardano-integration"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:15"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:30"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 10

@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+reviews:
+  profile: assertive
+  path_instructions:
+    - path: "PRE-RICH/onchain/**"
+      instructions: |
+        Treat on-chain validator code as protocol-critical. Review datum and redeemer constructor indexes, field order, serialized Data ABI, parameter application, script hashes, Plutus version compatibility, and transaction execution limits. Do not recommend semantic validator changes without identifying the affected invariant and the exact tests that prove the change. Clearly distinguish test-harness compatibility changes from validator logic changes.
+
+    - path: "Adapter/CARDANO/**"
+      instructions: |
+        Treat ledger observations and economic admission as authority boundaries. Check the provenance of every observation, exact UTxO references, source-set completeness claims, replay behavior, and whether values are read from the ledger or inferred from indexes or external services. Flag any path that treats an unsigned provider response as a cryptographic proof.
+
+    - path: "audit/cardano-integration/**"
+      instructions: |
+        Separate transaction construction, local evaluation, submission, ledger confirmation, and post-state observation. Do not describe a transaction as accepted unless the trace waits for confirmation and observes the expected resulting UTxOs. Flag validity intervals that exceed the active era horizon, fabricated execution budgets, synthetic economic values presented as production valuations, and missing replay-negative evidence.
+
+    - path: ".github/workflows/**"
+      instructions: |
+        Review least-privilege token permissions, untrusted pull-request inputs, secret exposure, action pinning to full commit SHAs, cache poisoning, artifact provenance, and log redaction. Avoid recommending write permissions unless the specific step requires them. Check that fork pull requests do not receive write-capable credentials.
+
+    - path: "audit/**"
+      instructions: |
+        Treat audit evidence as an evidence packet, not as an assertion. Check that evidence identifies its environment, source revision, transaction reference, consumed and produced UTxOs, and exact verification method. Keep local devnet evidence distinct from Preprod and production evidence.
