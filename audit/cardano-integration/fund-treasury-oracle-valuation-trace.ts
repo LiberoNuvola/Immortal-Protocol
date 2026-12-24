@@ -309,6 +309,24 @@ assertExecutableLiquidityMatchesAuthenticatedPool(
   preLiquidity,
 )
 
+console.log(JSON.stringify({
+  probe: 'ORACLE_REFERENCE_UTXO',
+  reference: ref(oracleRef),
+  address: oracleRef.address,
+  assets: Object.fromEntries(
+    Object.entries(oracleRef.assets).map(([unit, quantity]) => [unit, quantity.toString()]),
+  ),
+  expectedStateUnit: oracleStateUnit,
+  expectedStateQuantity: String(oracleRef.assets[oracleStateUnit] ?? 0n),
+  datum: oracleRef.datum ?? null,
+  expectedDatum: Data.to(oracleDatum),
+  datumHash: oracleRef.datumHash ?? null,
+  expectedPolicyId: testPolicyId,
+  expectedTokenNameHex: ORACLE_STATE_TOKEN_NAME_HEX,
+  expectedPublisher: keyHash,
+  expectedTimestamp: now.toString(),
+}, null, 2))
+
 const fundBuilder = lucid
   .newTx()
   .collectFrom([poolInput], Data.to(c(0)))
@@ -340,12 +358,15 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       : input.url
   if (requestUrl.includes('/utils/txs/evaluate')) {
     const responseBody = await response.clone().text()
+    const requestBody = typeof init?.body === 'string' ? init.body : null
     console.log(JSON.stringify({
       probe: 'YACI_TX_EVALUATION_HTTP',
       purpose: 'FundTreasury',
       requestUrl: new URL(requestUrl).pathname,
       status: response.status,
       contentType: response.headers.get('content-type'),
+      requestBodyLength: requestBody?.length ?? null,
+      requestBodyPreview: requestBody?.slice(0, 5000) ?? null,
       bodyLength: responseBody.length,
       bodyPreview: responseBody.slice(0, 2400),
     }))
