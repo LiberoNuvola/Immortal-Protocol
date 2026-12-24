@@ -184,6 +184,9 @@ A fully reconstructed independent node is an independent computational reference
 ## 8. Repository validation record — 2026-12-24
 
 - Agent B branch: `agent-b/m1b-preflight-package-provenance-2026-12-22`; review vehicle: [PR #60](https://github.com/LiberoNuvola/Immortal-Protocol/pull/60).
-- M1-B PR workflow run [#6](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51511390378): **14/14 contract tests passed, 0 failed, 0 skipped**.
+- M1-B PR workflow run [#8](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51511517117): **14/14 contract tests passed, 0 failed, 0 skipped**.
+- After runner-boundary hardening, M1-B PR workflow run [#13](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51513107872): **15/15 contract tests passed, 0 failed, 0 skipped**. The added test checks that private M1B inputs exist only on the measurement step, checkout credential persistence is disabled, and all external actions are pinned to full commit SHAs.
+- Run #11 failed before checkout because the setup-node pin contained a malformed SHA; corrected the reference and reran successfully as #13.
 - The independent-host measurement job was skipped because this was a pull-request run. No external host was measured, no restore was started, and no source-authority or operator-independence claim is made.
+- The workflow now scopes private host path/digest/backend inputs to the measurement step only, disables checkout credential persistence, and pins checkout v4.4.0, setup-node v4.4.0 and upload-artifact v7.0.1 to immutable commit SHAs. The dedicated self-hosted runner must support the Node 24 runtime used by upload-artifact v7.
 - The contract suite covers the pinned Mithril package snapshot and confirms that the exact restore filesystem is write-probed before free capacity is reported. These are software-contract results, not host qualification evidence.
