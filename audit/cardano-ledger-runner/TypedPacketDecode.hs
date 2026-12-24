@@ -65,7 +65,7 @@ decodeYaciSystemStart bytes = do
           case parseTimeM True defaultTimeLocale "%Y-%m-%dT%H:%M:%S%QZ" (Text.unpack raw) of
             Just startTime -> Right (SystemStart startTime)
             Nothing -> Left "INVALID_OGMIOS_SYSTEM_START"
-      | schema == "IMMORTAL-P2.8-YACI-SYSTEM-START-RAW-v0.2-CONWAY" -> do
+      | schema == "IMMORTAL-P2.8-YACI-SYSTEM-START-RAW-v0.3-CONWAY" -> do
           raw <- textAt root ["startTimeRaw"]
           seconds <- parseInteger "startTimeRaw" raw
           genesis <- objectAt root ["genesisResponse"]
@@ -106,6 +106,41 @@ decodeYaciEpochInfo bytes = do
                     fixedEpochInfo
                       (EpochSize (fromInteger epochSize))
                       (slotLengthFromMillisec slotMillis)
+      | schema == "IMMORTAL-P2.8-YACI-EPOCH-RAW-v0.3-CONWAY" -> do
+          genesis <- objectAt root ["genesisResponse"]
+          clusterInfo <- objectAt root ["clusterInfoResponse"]
+          genesisEpochSize <- integerValueAt genesis "epoch_length"
+          slotSeconds <- decimalValueAt clusterInfo "slotLength"
+          if genesisEpochSize <= 0 || genesisEpochSize > 18446744073709551615
+            then Left "INVALID_EPOCH_LENGTH"
+            else do
+              slotMillis <- decimalMilliseconds "slotLength" slotSeconds
+              if slotMillis <= 0
+                then Left "INVALID_SLOT_LENGTH"
+                else
+                  Right $
+                    fixedEpochInfo
+                      (EpochSize (fromInteger genesisEpochSize))
+                      (slotLengthFromMillisec slotMillis)
+      | schema == "IMMORTAL-P2.8-YACI-EPOCH-RAW-v0.2-CONWAY" -> do
+          genesis <- objectAt root ["genesisResponse"]
+          yaciInfo <- textAt root ["yaciDevkitInfo"]
+          genesisEpochSize <- integerValueAt genesis "epoch_length"
+          exactEpochSize <- parseLabeledInteger "Epoch Length" yaciInfo
+          if genesisEpochSize <= 0 || genesisEpochSize > 18446744073709551615
+            then Left "INVALID_EPOCH_LENGTH"
+            else if exactEpochSize /= genesisEpochSize
+              then Left "YACI_EPOCH_LENGTH_MISMATCH"
+              else do
+                slotSeconds <- parseLabeledDecimal "Slot Length" yaciInfo
+                slotMillis <- decimalMilliseconds "Slot Length" slotSeconds
+                if slotMillis <= 0
+                  then Left "INVALID_SLOT_LENGTH"
+                  else
+                    Right $
+                      fixedEpochInfo
+                        (EpochSize (fromInteger genesisEpochSize))
+                        (slotLengthFromMillisec slotMillis)
     _ -> do
       genesis <- objectAt root ["genesisResponse"]
       genesisEpochSize <- integerValueAt genesis "epoch_length"
