@@ -311,6 +311,36 @@ jobs:
       - name: Execute real FundTreasury canonical Oracle valuation trace
         run: node --import tsx/esm audit/cardano-integration/fund-treasury-oracle-valuation-trace.ts
 
+      - name: Wait for safely expired EXPIRE fixture window
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs'
+
+          const genesisPath = `${process.env.HOME}/.yaci-cli/local-clusters/default/node/genesis/shelley-genesis.json`
+          const genesis = JSON.parse(readFileSync(genesisPath, 'utf8'))
+          const systemStart = Date.parse(String(genesis.systemStart ?? ''))
+          if (!Number.isSafeInteger(systemStart)) {
+            throw new Error('Cannot establish EXPIRE fixture age: invalid Shelley systemStart')
+          }
+
+          // expire-ledger-trace clamps issuedAt to systemStart + 60s when the
+          // devnet is young, then requires expiresAt (systemStart + 6m) to be
+          // strictly older than now - 60s. Wait beyond the exact 7-minute edge.
+          const minimumReadyAt = systemStart + 7 * 60_000 + 1_000
+          while (Date.now() < minimumReadyAt) {
+            const remainingMs = minimumReadyAt - Date.now()
+            console.log(`EXPIRE fixture age gate: waiting ${Math.ceil(remainingMs / 1000)}s`)
+            await new Promise((resolve) => setTimeout(resolve, Math.min(remainingMs, 1000)))
+          }
+
+          console.log(JSON.stringify({
+            result: 'EXPIRE_FIXTURE_AGE_READY',
+            systemStart: new Date(systemStart).toISOString(),
+            readyAt: new Date(minimumReadyAt).toISOString(),
+            observedAt: new Date().toISOString(),
+          }, null, 2))
+          NODE
+
       - name: Execute real economic Expire transition trace
         run: node --import tsx/esm audit/cardano-integration/expire-ledger-trace.ts
 
