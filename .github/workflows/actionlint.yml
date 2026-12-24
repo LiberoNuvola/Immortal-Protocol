@@ -37,4 +37,5 @@ jobs:
           GOBIN="$RUNNER_TEMP/bin" go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 
       - name: Lint all workflow files
-        run: "$RUNNER_TEMP/bin/actionlint" -color -ignore 'unexpected key "cache-mode"'
+        run: |
+          "$RUNNER_TEMP/bin/actionlint" -color -ignore 'unexpected key "cache-mode"'
