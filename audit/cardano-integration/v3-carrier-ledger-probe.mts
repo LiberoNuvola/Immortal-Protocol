@@ -95,35 +95,35 @@ const fundingTxUtxos = await fundingUtxoResponse.json() as {
   }>
 }
 const fundingOutputs = fundingTxUtxos.outputs ?? []
-const uniquePureAdaOutputRef = (lovelace: bigint, label: string): string => {
+const pureAdaOutputRefs = (
+  lovelace: bigint,
+  expectedCount: number,
+  label: string,
+): string[] => {
   const matches = fundingOutputs.filter((output) =>
     Array.isArray(output.amount) &&
     output.amount.length === 1 &&
     output.amount[0].unit === 'lovelace' &&
     BigInt(output.amount[0].quantity) === lovelace,
   )
-  if (matches.length !== 1) {
-    throw new Error(`V3 funding did not create exactly one ${label} output of ${lovelace} lovelace; found ${matches.length}`)
+  if (matches.length !== expectedCount) {
+    throw new Error(`V3 funding expected ${expectedCount} ${label} output(s) of ${lovelace} lovelace; found ${matches.length}`)
   }
-  const output = matches[0]
-  if (
-    typeof output.tx_hash !== 'string' ||
-    !/^[0-9a-f]{64}$/i.test(output.tx_hash) ||
-    !Number.isSafeInteger(output.output_index) ||
-    output.output_index < 0
-  ) {
-    throw new Error(`V3 funding produced a malformed ${label} output reference`)
-  }
-  return output.tx_hash.toLowerCase() + '#' + output.output_index
+  return matches.map((output) => {
+    if (
+      typeof output.tx_hash !== 'string' ||
+      !/^[0-9a-f]{64}$/i.test(output.tx_hash) ||
+      !Number.isSafeInteger(output.output_index) ||
+      output.output_index < 0
+    ) {
+      throw new Error(`V3 funding produced a malformed ${label} output reference`)
+    }
+    return output.tx_hash.toLowerCase() + '#' + output.output_index
+  })
 }
 
-const alternateSeedRef = uniquePureAdaOutputRef(10_000_000n, 'alternate seed')
-const collateralRefs = [
-  uniquePureAdaOutputRef(7_000_000n, 'negative collateral 1'),
-  uniquePureAdaOutputRef(7_000_000n, 'negative collateral 2'),
-  uniquePureAdaOutputRef(7_000_000n, 'negative collateral 3'),
-  uniquePureAdaOutputRef(7_000_000n, 'positive collateral'),
-]
+const [alternateSeedRef] = pureAdaOutputRefs(10_000_000n, 1, 'alternate seed')
+const collateralRefs = pureAdaOutputRefs(7_000_000n, 4, 'collateral')
 const fundingRoleRefs = new Set([alternateSeedRef, ...collateralRefs])
 if (fundingRoleRefs.size !== 5) {
   throw new Error('V3 role-specific funding outputs are not independent')
