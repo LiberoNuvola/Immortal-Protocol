@@ -330,7 +330,7 @@ const preStateFingerprint = hashJson({
   poolDatum: poolUtxo.datum,
 })
 
-const expireTx = await lucid
+const expireBuilder = lucid
   .newTx()
   .collectFrom([prizeUtxo], Data.to(c(3)))
   .attach.SpendingValidator(scripts.prizeValidator as Script)
@@ -346,7 +346,38 @@ const expireTx = await lucid
   )
   .addSigner(address)
   .validFrom(Number(expiresAt))
-  .complete()
+
+// Keep evaluation on the authoritative Yaci/Ogmios provider, matching the
+// Reveal trace. The default local Aiken evaluator must not be used as a
+// substitute for the live ledger's transaction evaluation.
+const originalFetch = globalThis.fetch
+globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  const response = await originalFetch(input, init)
+  const requestUrl = typeof input === 'string'
+    ? input
+    : input instanceof URL
+      ? input.toString()
+      : input.url
+  if (requestUrl.includes('/utils/txs/evaluate')) {
+    const responseBody = await response.clone().text()
+    console.log(JSON.stringify({
+      probe: 'YACI_TX_EVALUATION_HTTP',
+      purpose: 'Expire',
+      requestUrl: new URL(requestUrl).pathname,
+      status: response.status,
+      contentType: response.headers.get('content-type'),
+      bodyLength: responseBody.length,
+      bodyPreview: responseBody.slice(0, 2400),
+    }))
+  }
+  return response
+}
+let expireTx: any
+try {
+  expireTx = await expireBuilder.complete({ localUPLCEval: false })
+} finally {
+  globalThis.fetch = originalFetch
+}
 
 let signedExpire: any = null
 const executionAdapter = createCardanoExecutionAdapter({
