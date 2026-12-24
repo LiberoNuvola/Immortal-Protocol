@@ -165,6 +165,39 @@ jobs:
             exit 1
           fi
 
+          # Swagger readiness only proves that Spring Boot is listening.
+          # The CLI startup download command runs concurrently with the admin API,
+          # so do not call /devnet/create until every required binary is actually installed.
+          components_ready=0
+          for i in $(seq 1 1200); do
+            if [[ -x "$HOME/.yaci-cli/cardano-node/bin/cardano-node" &&
+                  -x "$HOME/.yaci-cli/cardano-node/bin/cardano-cli" &&
+                  -x "$HOME/.yaci-cli/cardano-node/bin/cardano-submit-api" &&
+                  -x "$HOME/.yaci-cli/components/store/yaci-store-n2c" &&
+                  -x "$HOME/.yaci-cli/components/ogmios/bin/ogmios" ]]; then
+              echo "YACI_REQUIRED_COMPONENTS_READY=1" | tee audit/yaci-evidence/components-ready.txt
+              components_ready=1
+              break
+            fi
+            if (( i % 60 == 0 )); then
+              echo "Waiting for Yaci component downloads to finish (${i}s elapsed)."
+            fi
+            sleep 1
+          done
+          if [[ "$components_ready" != "1" ]]; then
+            echo "Yaci required binaries did not become ready before the 20-minute deadline."
+            for f in \
+              "$HOME/.yaci-cli/cardano-node/bin/cardano-node" \
+              "$HOME/.yaci-cli/cardano-node/bin/cardano-cli" \
+              "$HOME/.yaci-cli/cardano-node/bin/cardano-submit-api" \
+              "$HOME/.yaci-cli/components/store/yaci-store-n2c" \
+              "$HOME/.yaci-cli/components/ogmios/bin/ogmios"; do
+              [[ -x "$f" ]] && echo "READY $f" || echo "MISSING $f"
+            done
+            tail -n 160 audit/yaci-evidence/yaci.log || true
+            exit 1
+          fi
+
           cat > audit/yaci-evidence/devnet-create-request.json <<'JSON'
           {
             "genesisProperties": {
@@ -192,7 +225,7 @@ jobs:
           }
 
           evaluator_ready=0
-          for i in $(seq 1 90); do
+          for i in $(seq 1 180); do
             if grep -Fq "Yaci Store tx evaluator mode: ogmios" audit/yaci-evidence/yaci.log; then
               evaluator_ready=1
               break
