@@ -7,6 +7,8 @@ updates:
       interval: weekly
       day: monday
       time: "04:00"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
 
   - package-ecosystem: npm
@@ -15,6 +17,8 @@ updates:
       interval: weekly
       day: monday
       time: "04:15"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
 
   - package-ecosystem: npm
@@ -23,6 +27,8 @@ updates:
       interval: weekly
       day: monday
       time: "04:30"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
 
   - package-ecosystem: npm
@@ -31,6 +37,8 @@ updates:
       interval: weekly
       day: monday
       time: "04:45"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
 
   - package-ecosystem: npm
@@ -39,6 +47,8 @@ updates:
       interval: weekly
       day: monday
       time: "05:00"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
 
   - package-ecosystem: npm
@@ -47,6 +57,8 @@ updates:
       interval: weekly
       day: monday
       time: "05:15"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
 
   - package-ecosystem: github-actions
@@ -55,4 +67,6 @@ updates:
       interval: weekly
       day: monday
       time: "05:30"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 10
