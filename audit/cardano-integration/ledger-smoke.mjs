@@ -19,9 +19,9 @@ if (utxos.length === 0 || balance <= 0n) {
 
 const tx = await lucid
   .newTx()
-  // Keep a distinct fee-capable wallet output for the V3 unconsumed-seed negative twin.
-// The probe needs an alternate input of at least 2 ADA, separate from its configured seed.
-.pay.ToAddress(address, { lovelace: 3_000_000n })
+  // Reserve a distinct 5 ADA output for the V3 unconsumed-seed negative twin.
+  // Its 2 ADA token output must still leave room for the execution budget and change.
+  .pay.ToAddress(address, { lovelace: 5_000_000n })
   .complete()
 
 const signed = await tx.sign.withWallet().complete()
