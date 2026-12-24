@@ -35,11 +35,18 @@ jobs:
       - name: Install project dependencies
         run: npm install --no-audit --no-fund
 
+      - name: Test Yaci input-class and reference-script evidence guards
+        run: >-
+          npx vitest run
+          audit/cardano-integration/assert-yaci-collateral-disjointness.test.ts
+          audit/cardano-integration/select-yaci-reference-script-utxo.test.ts
+
       - name: Install isolated lab dependencies
         run: npm install --prefix audit/cardano-integration
 
       - name: Setup Haskell for fresh validator artifacts
         uses: haskell-actions/setup@v2
+        timeout-minutes: 15
         with:
           ghc-version: '9.6.7'
           cabal-version: '3.12.1.0'
@@ -137,11 +144,109 @@ jobs:
       - name: Install pinned Yaci DevKit
         run: npm install -g @bloxbean/yaci-devkit@0.12.0-beta5
 
-      - name: Start isolated Cardano devnet
+      - name: Download isolated Cardano devnet components
         run: |
           mkdir -p audit/yaci-evidence
-          nohup yaci-devkit up --enable-yaci-store > audit/yaci-evidence/yaci.log 2>&1 &
+          # Download only. `up` also starts the default devnet/Yano before
+          # the admin API applies the intended Ogmios + Yaci Store configuration.
+          # The Spring Boot admin API remains available after this command.
+          nohup yaci-devkit download --component node ogmios yaci-store yano > audit/yaci-evidence/yaci.log 2>&1 &
           echo $! > audit/yaci-evidence/yaci.pid
+
+      - name: Create devnet with Ogmios-backed Yaci Store
+        run: |
+          set -Eeuo pipefail
+          admin="http://localhost:10000/local-cluster/api/admin"
+          ready=0
+          for i in $(seq 1 90); do
+            if curl --fail --silent --output /dev/null http://localhost:10000/swagger-ui.html; then
+              echo "YACI_ADMIN_API_READY=1" | tee audit/yaci-evidence/admin-api-ready.txt
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != "1" ]]; then
+            echo "Yaci DevKit admin API did not become ready."
+            echo "Yaci startup details retained for sanitized post-run evidence."
+            exit 1
+          fi
+
+          # Swagger readiness only proves that Spring Boot is listening.
+          # The CLI startup download command runs concurrently with the admin API,
+          # so do not call /devnet/create until every required binary is actually installed.
+          components_ready=0
+          for i in $(seq 1 1200); do
+            if [[ -x "$HOME/.yaci-cli/cardano-node/bin/cardano-node" &&
+                  -x "$HOME/.yaci-cli/cardano-node/bin/cardano-cli" &&
+                  -x "$HOME/.yaci-cli/cardano-node/bin/cardano-submit-api" &&
+                  -x "$HOME/.yaci-cli/components/store/yaci-store-n2c" &&
+                  -x "$HOME/.yaci-cli/components/ogmios/bin/ogmios" &&
+                  -x "$HOME/.yaci-cli/components/yano/yano" ]]; then
+              echo "YACI_REQUIRED_COMPONENTS_READY=1" | tee audit/yaci-evidence/components-ready.txt
+              components_ready=1
+              break
+            fi
+            if (( i % 60 == 0 )); then
+              echo "Waiting for Yaci component downloads to finish (${i}s elapsed)."
+            fi
+            sleep 1
+          done
+          if [[ "$components_ready" != "1" ]]; then
+            echo "Yaci required binaries did not become ready before the 20-minute deadline."
+            for f in \
+              "$HOME/.yaci-cli/cardano-node/bin/cardano-node" \
+              "$HOME/.yaci-cli/cardano-node/bin/cardano-cli" \
+              "$HOME/.yaci-cli/cardano-node/bin/cardano-submit-api" \
+              "$HOME/.yaci-cli/components/store/yaci-store-n2c" \
+              "$HOME/.yaci-cli/components/ogmios/bin/ogmios" \
+              "$HOME/.yaci-cli/components/yano/yano"; do
+              [[ -x "$f" ]] && echo "READY $f" || echo "MISSING $f"
+            done
+            echo "Yaci startup details retained for sanitized post-run evidence."
+            exit 1
+          fi
+
+          cat > audit/yaci-evidence/devnet-create-request.json <<'JSON'
+          {
+            "genesisProperties": {
+              "epochLength": "600",
+              "blockTime": "1",
+              "slotLength": "1"
+            },
+            "enableMultiNode": false,
+            "multiNodeStakeRatioFactor": 5,
+            "enableYaciStore": true,
+            "enableOgmios": true,
+            "enableKupomios": false
+          }
+          JSON
+
+          response="$(curl --fail --silent --show-error \
+            -X POST "$admin/devnet/create" \
+            -H "Content-Type: application/json" \
+            --data-binary @audit/yaci-evidence/devnet-create-request.json)"
+          echo "$response" | tee audit/yaci-evidence/devnet-create-response.txt
+          [[ "$response" == "true" ]] || {
+            echo "Yaci DevKit failed to create Ogmios-backed devnet."
+            echo "Yaci startup details retained for sanitized post-run evidence."
+            exit 1
+          }
+
+          evaluator_ready=0
+          for i in $(seq 1 180); do
+            if grep -Fq "Yaci Store tx evaluator mode: ogmios" audit/yaci-evidence/yaci.log; then
+              evaluator_ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$evaluator_ready" != "1" ]]; then
+            echo "Yaci Store did not select the Ogmios evaluator."
+            echo "Yaci startup details retained for sanitized post-run evidence."
+            exit 1
+          fi
+          echo "YACI_TX_EVALUATOR=ogmios" | tee audit/yaci-evidence/tx-evaluator-mode.txt
 
       - name: Wait for Yaci Store
         run: |
@@ -153,7 +258,7 @@ jobs:
             sleep 2
           done
           echo "YACI_STORE_READY=0" | tee audit/yaci-evidence/bootstrap.txt
-          tail -300 audit/yaci-evidence/yaci.log || true
+          echo "Yaci startup log retained for sanitized post-run evidence."
           exit 1
 
       - name: Derive funded CI test wallet
@@ -174,9 +279,29 @@ jobs:
             echo "run_id=$GITHUB_RUN_ID"
             echo "test_address=${{ steps.wallet.outputs.address }}"
           } | tee audit/yaci-evidence/manifest.txt
-      - name: Record Yaci cluster timing/configuration
+      - name: Record Yaci Store endpoint state without restarting the CLI
         run: |
-          yaci-devkit info | tee audit/yaci-evidence/yaci-devkit-info.txt
+          set -Eeuo pipefail
+          node --input-type=module <<'NODE'
+          import { createHash } from 'node:crypto'
+          import { readFileSync, writeFileSync } from 'node:fs'
+
+          const evidencePath = 'audit/yaci-evidence/epoch-latest.json'
+          const bytes = readFileSync(evidencePath)
+          JSON.parse(bytes.toString('utf8'))
+
+          const observation = [
+            'mode=standalone-yaci-devkit',
+            'store_endpoint=http://localhost:8080/api/v1/epochs/latest',
+            'json_valid=true',
+            `response_bytes=${bytes.length}`,
+            `response_sha256=${createHash('sha256').update(bytes).digest('hex')}`,
+            `captured_at=${new Date().toISOString()}`
+          ].join('\n') + '\n'
+
+          writeFileSync('audit/yaci-evidence/yaci-store-observation.txt', observation)
+          process.stdout.write(observation)
+          NODE
 
       - name: Execute real Cardano ledger smoke transaction
         run: node audit/cardano-integration/ledger-smoke.mjs
@@ -192,6 +317,36 @@ jobs:
 
       - name: Execute real FundTreasury canonical Oracle valuation trace
         run: node --import tsx/esm audit/cardano-integration/fund-treasury-oracle-valuation-trace.ts
+
+      - name: Wait for safely expired EXPIRE fixture window
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs'
+
+          const genesisPath = `${process.env.HOME}/.yaci-cli/local-clusters/default/node/genesis/shelley-genesis.json`
+          const genesis = JSON.parse(readFileSync(genesisPath, 'utf8'))
+          const systemStart = Date.parse(String(genesis.systemStart ?? ''))
+          if (!Number.isSafeInteger(systemStart)) {
+            throw new Error('Cannot establish EXPIRE fixture age: invalid Shelley systemStart')
+          }
+
+          // expire-ledger-trace clamps issuedAt to systemStart + 60s when the
+          // devnet is young, then requires expiresAt (systemStart + 6m) to be
+          // strictly older than now - 60s. Wait beyond the exact 7-minute edge.
+          const minimumReadyAt = systemStart + 7 * 60_000 + 1_000
+          while (Date.now() < minimumReadyAt) {
+            const remainingMs = minimumReadyAt - Date.now()
+            console.log(`EXPIRE fixture age gate: waiting ${Math.ceil(remainingMs / 1000)}s`)
+            await new Promise((resolve) => setTimeout(resolve, Math.min(remainingMs, 1000)))
+          }
+
+          console.log(JSON.stringify({
+            result: 'EXPIRE_FIXTURE_AGE_READY',
+            systemStart: new Date(systemStart).toISOString(),
+            readyAt: new Date(minimumReadyAt).toISOString(),
+            observedAt: new Date().toISOString(),
+          }, null, 2))
+          NODE
 
       - name: Execute real economic Expire transition trace
         run: node --import tsx/esm audit/cardano-integration/expire-ledger-trace.ts
@@ -225,14 +380,96 @@ jobs:
         if: always()
         run: cat audit/yaci-evidence/resource-audit.json 2>/dev/null || true
 
-      - name: Preserve devnet evidence and logs
+      - name: Preserve devnet evidence and redact Yaci credentials
+        id: preserve-yaci-log
         if: always()
         run: |
+          set -Eeuo pipefail
+          mkdir -p audit/yaci-evidence
           curl --fail --silent http://localhost:8080/api/v1/epochs/latest > audit/yaci-evidence/epoch-latest-final.json || true
+          node --input-type=module <<'NODE'
+          import { createHash } from 'node:crypto'
+          import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync } from 'node:fs'
+
+          const logPath = 'audit/yaci-evidence/yaci.log'
+          const rawLogPath = `/tmp/yaci-${process.env.GITHUB_RUN_ID ?? 'run'}.log.raw`
+          const reportPath = 'audit/yaci-evidence/yaci-log-redaction.txt'
+
+          if (!existsSync(logPath)) {
+            writeFileSync(reportPath, 'schema=yaci-log-redaction-v1\nlog_present=false\n')
+            process.stdout.write('YACI_LOG_REDACTION=skipped; reason=log_missing\n')
+            process.exit(0)
+          }
+
+          // Freeze the writer-owned inode outside the artifact directory. Any
+          // late Yaci writes stay on the unlinked/raw inode, never on the sanitized
+          // pathname that the artifact uploader reads.
+          if (existsSync(rawLogPath)) unlinkSync(rawLogPath)
+          renameSync(logPath, rawLogPath)
+          const original = readFileSync(rawLogPath)
+          const originalSha256 = createHash('sha256').update(original).digest('hex')
+          // Remove ANSI CSI formatting first so labels and values cannot be split by color codes.
+          let log = original.toString('utf8').replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
+          let redactedFields = 0
+          let redactedKeyTokens = 0
+
+          log = log.replace(
+            /^([^\r\n]*\b(?:Payment Key|Staking Key|Payment Signing Key|Staking Signing Key|Private Key|Secret Key|Mnemonic|Seed Phrase|Root XPrv)\s*[:=]\s*).+$/gim,
+            (_match, prefix) => {
+              redactedFields += 1
+              return prefix + '[REDACTED]'
+            },
+          )
+
+          log = log.replace(
+            /\b(?:ed25519e_sk|ed25519_sk|xprv)[A-Za-z0-9]{20,}\b/g,
+            () => {
+              redactedKeyTokens += 1
+              return '[REDACTED-KEY]'
+            },
+          )
+
+          log = log.replace(
+            /("(?:paymentSigningKey|stakeSigningKey|privateKey|secretKey|mnemonic|seed)"\s*:\s*")[^"]*(")/gi,
+            (_match, prefix, suffix) => {
+              redactedFields += 1
+              return prefix + '[REDACTED]' + suffix
+            },
+          )
+
+          // Fail closed if any recognized credential shape survives sanitization.
+          const residualNamedField = /^[^\r\n]*\b(?:Payment Key|Staking Key|Payment Signing Key|Staking Signing Key|Private Key|Secret Key|Mnemonic|Seed Phrase|Root XPrv)\s*[:=](?![ \t]*\[REDACTED\][ \t]*$)[ \t]*.+$/gim
+          const residualKeyToken = /\b(?:ed25519e_sk|ed25519_sk|xprv)[A-Za-z0-9]{20,}\b/g
+          const residualJsonSecret = /"(?:paymentSigningKey|stakeSigningKey|privateKey|secretKey|mnemonic|seed)"[ \t]*:[ \t]*"(?!\[REDACTED\]")[^"]+"/gi
+          if (residualNamedField.test(log) || residualKeyToken.test(log) || residualJsonSecret.test(log)) {
+            throw new Error('Yaci log redaction postcondition failed; refusing evidence upload')
+          }
+
+          writeFileSync(logPath, log)
+          unlinkSync(rawLogPath)
+          writeFileSync(
+            reportPath,
+            [
+              'schema=yaci-log-redaction-v1',
+              'log_present=true',
+              'original_sha256=' + originalSha256,
+              'redacted_named_fields=' + redactedFields,
+              'redacted_key_tokens=' + redactedKeyTokens,
+              'artifact_log_is_redacted=true',
+              '',
+            ].join('\n'),
+          )
+
+          process.stdout.write(
+            'YACI_LOG_REDACTION=complete; named_fields=' + redactedFields +
+            '; key_tokens=' + redactedKeyTokens +
+            '; original_sha256=' + originalSha256 + '\n',
+          )
+          NODE
           tail -500 audit/yaci-evidence/yaci.log || true
 
       - name: Upload laboratory evidence
-        if: always()
+        if: always() && steps.preserve-yaci-log.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: immortal-cardano-lab-evidence

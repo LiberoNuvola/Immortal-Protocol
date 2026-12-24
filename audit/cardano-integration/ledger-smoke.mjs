@@ -19,13 +19,39 @@ if (utxos.length === 0 || balance <= 0n) {
 
 const tx = await lucid
   .newTx()
-  .pay.ToAddress(address, { lovelace: 1_000_000n })
+  // Reserve a distinct 5 ADA output for the V3 unconsumed-seed negative twin.
+  // Its 2 ADA token output must still leave room for the execution budget and change.
+  .pay.ToAddress(address, { lovelace: 5_000_000n })
   .complete()
 
 const signed = await tx.sign.withWallet().complete()
 const txCbor = signed.toCBOR()
 const txHash = await signed.submit()
 await lucid.awaitTx(txHash)
+
+const txUtxoResponse = await fetch('http://127.0.0.1:8080/api/v1/txs/' + txHash + '/utxos')
+if (!txUtxoResponse.ok) {
+  throw new Error('Yaci smoke tx/utxos query failed: HTTP ' + txUtxoResponse.status)
+}
+const txUtxos = await txUtxoResponse.json()
+const economicInputs = (txUtxos.inputs ?? []).filter(
+  (input) => input.collateral !== true && input.reference !== true,
+)
+const inputRefs = economicInputs.map((input) => {
+  if (
+    typeof input.tx_hash !== 'string' ||
+    !/^[0-9a-f]{64}$/i.test(input.tx_hash) ||
+    typeof input.output_index !== 'number' ||
+    !Number.isSafeInteger(input.output_index) ||
+    input.output_index < 0
+  ) {
+    throw new Error('Yaci smoke transaction contains a malformed consumed input reference')
+  }
+  return input.tx_hash.toLowerCase() + '#' + input.output_index
+})
+if (inputRefs.length === 0 || new Set(inputRefs).size !== inputRefs.length) {
+  throw new Error('Yaci smoke transaction did not provide a unique non-empty consumed input set')
+}
 
 writeFileSync('audit/yaci-evidence/ledger-smoke.json', JSON.stringify({
   purpose: 'real-local-cardano-ledger-smoke',
@@ -34,6 +60,8 @@ writeFileSync('audit/yaci-evidence/ledger-smoke.json', JSON.stringify({
   inputBalance: balance.toString(),
   txHash,
   txCbor,
+  inputRefs,
+  txUtxos,
 }, null, 2))
 
 console.log(JSON.stringify({ address, txHash, txCbor }, null, 2))

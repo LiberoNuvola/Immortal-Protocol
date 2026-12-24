@@ -55,6 +55,7 @@ canonicalEvidence =
   [ "tx.cbor"
   , "utxo.json"
   , "pparams.json"
+  , "genesis.json"
   , "epoch-info.json"
   , "system-start.json"
   , "manifest.json"
@@ -74,6 +75,7 @@ hashedEvidence =
   [ "tx.cbor"
   , "utxo.json"
   , "pparams.json"
+  , "genesis.json"
   , "epoch-info.json"
   , "system-start.json"
   ]

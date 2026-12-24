@@ -17,13 +17,17 @@ import {
   Lucid,
   Blockfrost,
   getAddressDetails,
-  nativeScriptFromJson,
+  scriptFromNative,
+  validatorToScriptHash,
+  mintingPolicyToId,
+  validatorToAddress,
   type Script,
   type UTxO,
-} from 'lucid-cardano'
+} from '@lucid-evolution/lucid'
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 
+import { assertYaciCollateralDisjointness } from './assert-yaci-collateral-disjointness'
 import { buildScriptsFromLucid } from '../../src/loadValidator'
 import { createCardanoExecutionAdapter } from '../../Adapter/CARDANO/runtime/CardanoExecutionAdapter'
 import {
@@ -33,14 +37,12 @@ import {
 import { defaultPrizeTable } from '../../src/gameRules'
 
 const API = 'http://127.0.0.1:8080/api/v1'
-const SEED =
-  'test test test test test test test test test test test test test test test test test test test test test test test test test sauce'
 
 const PRICE_USDM = 100n
 const TOTAL_LIQUIDITY_USDM = 100_000n
 const TICKET_NAME_HEX = '52462d5245414c2d455850495245'
 const ORACLE_STATE_POLICY_ID = '00'.repeat(28)
-const ORACLE_STATE_TOKEN_NAME_HEX = ''
+const ORACLE_STATE_TOKEN_NAME_HEX = '4f5241434c45' // ORACLE
 const MAINCHAIN_REF = new Uint8Array(32)
 const GAME_VERSION = new TextEncoder().encode('V1')
 
@@ -58,11 +60,16 @@ function ref(u: UTxO): string {
   return u.txHash + '#' + u.outputIndex
 }
 
-function nativePolicy(lucid: any, keyHash: string): Script {
-  return nativeScriptFromJson({
+type NativeScript = { type: 'sig'; keyHash: string } | {
+  type: 'all'
+  scripts: NativeScript[]
+}
+
+function nativePolicy(keyHash: string): Script {
+  return scriptFromNative({
     type: 'all',
     scripts: [{ type: 'sig', keyHash }],
-  } as any)
+  } as NativeScript)
 }
 
 function datumFields(utxo: UTxO): any[] {
@@ -160,19 +167,45 @@ const wallet = JSON.parse(
   readFileSync('/tmp/immortal-yaci-test-wallet.json', 'utf8'),
 )
 
-const lucid = await Lucid.new(
-  new Blockfrost(API, ''),
-  'Preprod',
-)
-lucid.selectWalletFromSeed(SEED)
+const provider = new Blockfrost(API, '')
+const clusterResponse = await fetch('http://127.0.0.1:10000/local-cluster/api/admin/devnet')
+if (!clusterResponse.ok) {
+  throw new Error('Yaci cluster-info query failed: ' + clusterResponse.status)
+}
+const clusterInfo = await clusterResponse.json() as { slotLength?: number }
+const genesisPath = `${process.env.HOME}/.yaci-cli/local-clusters/default/node/genesis/shelley-genesis.json`
+const shelleyGenesis = JSON.parse(readFileSync(genesisPath, 'utf8')) as { systemStart?: string }
+const zeroTime = Date.parse(String(shelleyGenesis.systemStart ?? ''))
+const slotLengthMs = Number(clusterInfo.slotLength) * 1000
+if (!Number.isSafeInteger(zeroTime) || !Number.isFinite(slotLengthMs) || slotLengthMs <= 0) {
+  throw new Error('Invalid Yaci slot mapping: systemStart or slotLength is missing')
+}
+const slotConfig = { zeroTime, zeroSlot: 0, slotLength: slotLengthMs }
+const lucid = await Lucid(provider, 'Custom', { slotConfig })
 
-const address = await lucid.wallet.address()
+if (typeof wallet.seed !== 'string' || typeof wallet.address !== 'string') {
+  throw new Error('test wallet file is missing its seed or expected address')
+}
+lucid.selectWallet.fromSeed(wallet.seed)
+
+const address = await lucid.wallet().address()
+if (address !== wallet.address) {
+  throw new Error('local test wallet address does not match the generated wallet manifest')
+}
 const details = getAddressDetails(address)
 const keyHash = details.paymentCredential?.hash
 if (!keyHash) throw new Error('test wallet has no payment key hash')
 
-const testPolicy = nativePolicy(lucid, keyHash)
-const testPolicyId = typeof lucid.utils.mintingPolicyToId === 'function' ? lucid.utils.mintingPolicyToId(testPolicy) : lucid.utils.validatorToScriptHash(testPolicy)
+const testPolicy = nativePolicy(keyHash)
+const testPolicyId = mintingPolicyToId(testPolicy)
+const lucidCompat = {
+  ...lucid,
+  utils: {
+    validatorToScriptHash,
+    mintingPolicyToId,
+    validatorToAddress: (script: Script) => validatorToAddress('Preprod', script),
+  },
+}
 const poolTokenNameHex = '504f4f4c'
 const liquidityTokenNameHex = '5553444d'
 const poolUnit = testPolicyId + poolTokenNameHex
@@ -180,7 +213,7 @@ const liquidityUnit = testPolicyId + liquidityTokenNameHex
 const ticketUnit = testPolicyId + TICKET_NAME_HEX
 
 const scripts = buildScriptsFromLucid(
-  lucid,
+  lucidCompat,
   defaultPrizeTable,
   keyHash,
   ORACLE_STATE_POLICY_ID,
@@ -194,8 +227,21 @@ if (!scripts.prizeAddress || !scripts.b1PrizePoolAddress) {
 }
 
 const now = BigInt(Date.now())
-const issuedAt = now - 7_200_000n
-const expiresAt = now - 3_600_000n
+const earliestIssuedAt = BigInt(zeroTime) + 60_000n
+const candidateIssuedAt = now - 600_000n
+const issuedAt = candidateIssuedAt > earliestIssuedAt ? candidateIssuedAt : earliestIssuedAt
+const expiresAt = issuedAt + 300_000n
+if (expiresAt >= now - 60_000n) {
+  throw new Error('Insufficient elapsed Yaci devnet time for a safely expired fixture')
+}
+console.log(JSON.stringify({
+  expirationWindow: {
+    systemStart: shelleyGenesis.systemStart,
+    issuedAt: Number(issuedAt),
+    expiresAt: Number(expiresAt),
+    now: Number(now),
+  },
+}, null, 2))
 
 const prePrizeDatum = prizeDatum(
   testPolicyId,
@@ -230,26 +276,26 @@ const bootstrap = await lucid
     },
     Data.void(),
   )
-  .attachMintingPolicy(testPolicy)
-  .payToContract(
+  .attach.MintingPolicy(testPolicy)
+  .pay.ToContract(
     scripts.b1PrizePoolAddress,
-    { inline: Data.to(prePoolDatum) },
+    { kind: 'inline', value: Data.to(prePoolDatum) },
     {
       lovelace: 5_000_000n,
       [poolUnit]: 1n,
       [liquidityUnit]: TOTAL_LIQUIDITY_USDM,
     },
   )
-  .payToContract(
+  .pay.ToContract(
     scripts.prizeAddress,
-    { inline: Data.to(prePrizeDatum) },
+    { kind: 'inline', value: Data.to(prePrizeDatum) },
     { lovelace: 3_000_000n },
   )
-  .payToAddress(address, { [ticketUnit]: 1n })
+  .pay.ToAddress(address, { [ticketUnit]: 1n })
   .addSigner(address)
   .complete()
 
-const bootstrapSigned = await bootstrap.sign().complete()
+const bootstrapSigned = await bootstrap.sign.withWallet().complete()
 const bootstrapHash = await bootstrapSigned.submit()
 await lucid.awaitTx(bootstrapHash)
 
@@ -285,37 +331,96 @@ const preStateFingerprint = hashJson({
   poolDatum: poolUtxo.datum,
 })
 
-const expireTx = await lucid
+const expireBuilder = lucid
   .newTx()
-  .collectFrom([prizeUtxo], c(3))
-  .attachSpendingValidator(scripts.prizeValidator as Script)
-  .collectFrom([poolUtxo], c(4))
-  .attachSpendingValidator(scripts.b1PrizePool as Script)
-  .payToAddress(address, {
+  .collectFrom([prizeUtxo], Data.to(c(3)))
+  .attach.SpendingValidator(scripts.prizeValidator as Script)
+  .collectFrom([poolUtxo], Data.to(c(4)))
+  .attach.SpendingValidator(scripts.b1PrizePool as Script)
+  .pay.ToAddress(address, {
     lovelace: prizeUtxo.assets.lovelace ?? 0n,
   })
-  .payToContract(
+  .pay.ToContract(
     scripts.b1PrizePoolAddress as string,
-    { inline: Data.to(postPoolDatum) },
+    { kind: 'inline', value: Data.to(postPoolDatum) },
     poolUtxo.assets,
   )
   .addSigner(address)
   .validFrom(Number(expiresAt))
-  .complete()
+
+// Keep evaluation on the authoritative Yaci/Ogmios provider, matching the
+// Reveal trace. The default local Aiken evaluator must not be used as a
+// substitute for the live ledger's transaction evaluation.
+const evaluationAttempts: Array<Record<string, unknown>> = []
+const originalFetch = globalThis.fetch
+globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  const requestUrl = typeof input === 'string'
+    ? input
+    : input instanceof URL
+      ? input.toString()
+      : input.url
+  const response = await originalFetch(input, init)
+  if (requestUrl.includes('/utils/txs/evaluate')) {
+    const responseBody = await response.clone().text()
+    const requestBody = typeof init?.body === 'string' ? JSON.parse(init.body) : null
+    const captured = {
+      probe: 'YACI_TX_EVALUATION_HTTP',
+      purpose: 'Expire',
+      requestUrl: new URL(requestUrl).pathname,
+      status: response.status,
+      contentType: response.headers.get('content-type'),
+      requestBody,
+      responseBody,
+    }
+    evaluationAttempts.push(captured)
+    writeFileSync(
+      'audit/yaci-evidence/expire-evaluation-attempts.json',
+      JSON.stringify(evaluationAttempts, null, 2),
+    )
+    console.log(JSON.stringify(captured))
+  }
+  return response
+}
+let expireTx: any
+try {
+  expireTx = await expireBuilder.complete({ localUPLCEval: false })
+} finally {
+  globalThis.fetch = originalFetch
+  if (evaluationAttempts.length > 0) {
+    writeFileSync(
+      'audit/yaci-evidence/expire-evaluation-attempts.json',
+      JSON.stringify(evaluationAttempts, null, 2),
+    )
+  }
+}
 
 let signedExpire: any = null
 const executionAdapter = createCardanoExecutionAdapter({
   signTx: async (tx: unknown) => {
-    signedExpire = await lucid.signTx(tx as any)
+    signedExpire = await (tx as any).sign.withWallet().complete()
     return signedExpire
   },
-  submitTx: async (signedTx: unknown) => lucid.submitTx(signedTx as any),
+  submitTx: async (signedTx: unknown) => (signedTx as any).submit(),
 })
-const submission = await executionAdapter.submit(expireTx)
+const submission = await executionAdapter.submitInfrastructure(expireTx)
 const txHash = submission.transactionRef
 if (!signedExpire) throw new Error('Adapter did not retain signed EXPIRE for replay evidence')
 const txCbor = signedExpire.toCBOR()
 await lucid.awaitTx(txHash)
+
+const txUtxoResponse = await fetch(API + '/txs/' + txHash)
+if (!txUtxoResponse.ok) {
+  throw new Error('Yaci EXPIRE transaction-details query failed: HTTP ' + txUtxoResponse.status)
+}
+const txUtxos = await txUtxoResponse.json()
+const inputSeparation = assertYaciCollateralDisjointness(
+  txUtxos,
+  {
+    spending: [ref(prizeUtxo), ref(poolUtxo)],
+    reference: [],
+  },
+  'EXPIRE',
+)
 
 const postPoolUtxos = await waitFor(
   () => lucid.utxosAt(scripts.b1PrizePoolAddress as string),
@@ -411,10 +516,16 @@ assertCanonicalTransitionBinding(canonicalEvidence, {
 let replayRejected = false
 let replayError = ''
 try {
-  await lucid.submitTx(signedExpire)
+  await signedExpire.submit()
 } catch (error) {
-  replayRejected = true
   replayError = error instanceof Error ? error.message : String(error)
+  const providerErrorCode = (error as any)?.data?.code ?? (error as any)?.code
+  const providerMessage = error instanceof Error ? error.message : String(error)
+  const yaciSpentInputs = /All inputs are spent\. Transaction has probably already been included/i.test(providerMessage)
+  if (providerErrorCode !== 'BadInputsUTxO' && !yaciSpentInputs) {
+    throw new Error('EXPIRE replay gate failed: a Cardano spent-input rejection was not demonstrated', { cause: error })
+  }
+  replayRejected = true
 }
 if (!replayRejected) {
   throw new Error('stale/duplicate EXPIRE submission was unexpectedly accepted')
@@ -427,6 +538,11 @@ writeFileSync(
     bootstrapHash,
     transactionRef: txHash,
     txCbor,
+    submission,
+    evaluationEvidenceFile: 'expire-evaluation-attempts.json',
+    transactionUtxos: txUtxos,
+    inputSeparation,
+    collateralInputs: inputSeparation.collateralReferences,
     action: {
       actionClass: 'EXPIRE',
       priceUsdm: PRICE_USDM.toString(),

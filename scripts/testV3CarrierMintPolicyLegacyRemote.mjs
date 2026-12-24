@@ -15,7 +15,10 @@ const load = (path) => {
   return { type: 'PlutusV2', script: x.cborHex }
 }
 
-const refData = (u) => new Constr(0, [u.txHash, BigInt(u.outputIndex)])
+const refData = (u) => new Constr(0, [
+  new Constr(0, [u.txHash]),
+  BigInt(u.outputIndex),
+])
 
 async function main() {
   const projectId = (process.env.BLOCKFROST_PROJECT_ID ?? process.env.VITE_BLOCKFROST_PROJECT_ID ?? '').trim()
@@ -36,7 +39,7 @@ async function main() {
   const factory = load('plutus/out/v3EconomicStateCarrierMintPolicy.plutus.json')
   const policy = {
     type: 'PlutusV2',
-    script: applyParamsToScript(factory.script, [refData(seed), new Constr(0, [tokenNameHex])]),
+    script: applyParamsToScript(factory.script, [refData(seed), tokenNameHex]),
   }
   const policyId = lucid.utils.mintingPolicyToId(policy)
   const unit = policyId + tokenNameHex

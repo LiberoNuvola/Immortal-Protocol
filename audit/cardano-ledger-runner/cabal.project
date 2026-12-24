@@ -16,7 +16,9 @@ benchmarks: False
 source-repository-package
   type: git
   location: https://github.com/IntersectMBO/cardano-base
-  tag: 60827efde9e1790895039a8891f4bd06bf996401
+  -- Keep the DSIGNAlgorithm FixedSizeCodec contract aligned with
+  -- cardano-crypto-leios at the same cardano-base snapshot.
+  tag: 8c9ca80ce9b57e5e1f4f9509042245187f4ba5e9
   subdir:
     cardano-crypto-class
 
