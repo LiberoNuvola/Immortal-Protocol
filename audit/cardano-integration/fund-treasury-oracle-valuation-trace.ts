@@ -309,7 +309,7 @@ assertExecutableLiquidityMatchesAuthenticatedPool(
   preLiquidity,
 )
 
-const fund = await lucid
+const fundBuilder = lucid
   .newTx()
   .collectFrom([poolInput], Data.to(c(0)))
   .attach.SpendingValidator(scripts.b1PrizePool as Script)
@@ -325,7 +325,39 @@ const fund = await lucid
   .addSigner(address)
   .validFrom(Number(now))
   .validTo(Number(expiresAt))
-  .complete()
+
+// Use the same authoritative provider-evaluation path as the real Reveal
+// trace. The default local Aiken evaluator is not evidence of Yaci ledger
+// evaluation and previously failed here before any ledger submission.
+// Capture the exact Yaci response; never invent or reuse execution budgets.
+const originalFetch = globalThis.fetch
+globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  const response = await originalFetch(input, init)
+  const requestUrl = typeof input === 'string'
+    ? input
+    : input instanceof URL
+      ? input.toString()
+      : input.url
+  if (requestUrl.includes('/utils/txs/evaluate')) {
+    const responseBody = await response.clone().text()
+    console.log(JSON.stringify({
+      probe: 'YACI_TX_EVALUATION_HTTP',
+      purpose: 'FundTreasury',
+      requestUrl: new URL(requestUrl).pathname,
+      status: response.status,
+      contentType: response.headers.get('content-type'),
+      bodyLength: responseBody.length,
+      bodyPreview: responseBody.slice(0, 2400),
+    }))
+  }
+  return response
+}
+let fund: any
+try {
+  fund = await fundBuilder.complete({ localUPLCEval: false })
+} finally {
+  globalThis.fetch = originalFetch
+}
 
 const signed = await fund.sign.withWallet().complete()
 const txCbor = signed.toCBOR()
