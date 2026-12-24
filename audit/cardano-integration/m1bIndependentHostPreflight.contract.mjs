@@ -200,3 +200,33 @@ test('reads installed Debian package fields independently without fragile delimi
   assert.ok(source.includes("'dpkg-query-installed-architecture'"))
   assert.doesNotMatch(source, /dpkg-query-installed-package'\)\.split\(/)
 })
+
+
+test('pins one private snapshot of the verified Mithril package for metadata and extraction', () => {
+  const source = readFileSync(new URL('./m1bIndependentHostPreflight.mjs', import.meta.url), 'utf8')
+  const packageInspection = source.slice(source.indexOf('function inspectMithrilClientPackage'))
+  const snapshotWrite = packageInspection.indexOf("writeFileSync(packageSnapshotPath, debBytes, { flag: 'wx', mode: 0o600 })")
+  const snapshotDigest = packageInspection.indexOf('sha256(readFileSync(packageSnapshotPath))')
+  const packageMetadata = packageInspection.indexOf("runRequiredCommand('dpkg-deb', ['--field', packageSnapshotPath, field]")
+  const packageExtraction = packageInspection.indexOf("runRequiredCommand('dpkg-deb', ['--extract', packageSnapshotPath, temporaryRoot]")
+  const snapshotCleanup = packageInspection.indexOf("rmSync(packageSnapshotRoot, { recursive: true, force: true })")
+
+  assert.ok(snapshotWrite >= 0, 'the verified package bytes must be copied into an exclusively-created private file')
+  assert.ok(snapshotDigest > snapshotWrite, 'the copied package must be re-hashed before package tooling')
+  assert.ok(packageMetadata > snapshotDigest, 'dpkg-deb metadata must be read from the verified snapshot')
+  assert.ok(packageExtraction > packageMetadata, 'dpkg-deb extraction must use the same verified snapshot')
+  assert.ok(snapshotCleanup > packageExtraction, 'the private snapshot must be removed after inspection')
+
+  const collect = source.slice(source.indexOf('export function collectM1BIndependentHostPreflight'))
+  const originalRead = collect.indexOf('const mithrilClientDebBytes = readFileSync(mithrilDebFile.resolved)')
+  const originalDigest = collect.indexOf('const mithrilClientDebSha256 = sha256(mithrilClientDebBytes)')
+  const digestGate = collect.indexOf('M1B_PREFLIGHT_MITHRIL_DEB_DIGEST_MISMATCH')
+  const snapshotInspection = collect.indexOf('inspectMithrilClientPackage(mithrilClientDebBytes, mithrilClientDebSha256, mithrilExecutable)')
+
+  assert.ok(originalRead >= 0)
+  assert.ok(originalDigest > originalRead)
+  assert.ok(digestGate > originalDigest, 'the pinned and out-of-band digest gate must precede package inspection')
+  assert.ok(snapshotInspection > digestGate)
+  assert.doesNotMatch(packageInspection, /--field', debPath|--extract', debPath/,
+    'dpkg-deb must not re-open the mutable external pathname')
+})
