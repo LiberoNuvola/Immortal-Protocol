@@ -139,7 +139,7 @@ const expectedTimingText = [
   '[💡 Start Time] ' + String(exactTiming.startTime),
   '[💡 Epoch Length] ' + String(exactTiming.epochLength),
   '',
-].join('\\n')
+].join('\n')
 if (yaciInfo !== expectedTimingText) {
   throw new Error('Yaci DevKit timing compatibility rendering mismatch')
 }
