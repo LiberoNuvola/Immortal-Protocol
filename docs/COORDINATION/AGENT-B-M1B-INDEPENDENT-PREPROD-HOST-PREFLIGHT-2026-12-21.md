@@ -108,6 +108,15 @@ Set mode `0600` on the attestation file. Do not add it, the external Genesis Ver
 
 The pull-request event runs only the pure contract test suite on a GitHub-hosted runner. Its job has no access to the independent host, private attestation files, or restore filesystem. The independent-host job remains guarded by both `workflow_dispatch` and `github.ref == 'refs/heads/main'`; it is skipped on pull requests. This lets reviewers obtain test evidence before merging without exposing the independent host to topic-branch code.
 
+Before the host job can run, the workflow applies additional runner-side least-privilege controls:
+
+- The seven `M1B_*` path, digest and backend inputs are scoped only to the single host-measurement step. They are not job-wide environment variables and are not passed to checkout, Node setup, the report-boundary assertion, evidence-preservation or artifact-upload steps.
+- Both checkout steps use `persist-credentials: false`; the workflow does not leave the read-only `GITHUB_TOKEN` in the local Git configuration.
+- Every external action is pinned to a full immutable commit SHA: `actions/checkout` v4.4.0 (`11d5960a326750d5838078e36cf38b85af677262`), `actions/setup-node` v4.4.0 (`49933ea5288caeca8642d1e84afbd3f7d85689`), and `actions/upload-artifact` v7.0.1 (`043fb46d1a93c77aae656e7c1c64a875d1fc6a0a`). The version labels are comments only; GitHub resolves the commit SHA.
+- The artifact action uses the Node 24 runtime. The dedicated self-hosted runner must therefore be current enough to support Node 24 action execution before it is registered for this workflow.
+
+The host-input environment is present only while the preflight program reads the operator-provided external files. The following report-boundary assertion runs in a separate step without those inputs. The workflow continues to upload only the non-identifying report files, not the original attestation, key, package or database.
+
 Register the actual independent Linux host as a self-hosted GitHub Actions runner with all labels:
 
 - `self-hosted`
