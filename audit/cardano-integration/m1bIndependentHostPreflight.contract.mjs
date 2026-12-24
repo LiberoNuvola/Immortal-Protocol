@@ -249,3 +249,36 @@ test('probes write access on the exact restore filesystem before measuring capac
   assert.ok(helper.includes("rmSync(probeDirectory, { recursive: true, force: true })"))
   assert.ok(helper.includes("M1B_PREFLIGHT_RESTORE_ROOT_NOT_WRITABLE"))
 })
+
+test('scopes private dispatch inputs to the preflight step and pins actions immutably', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/m1-b-independent-preprod-host-preflight.yml', import.meta.url), 'utf8')
+  const preflightStart = workflow.indexOf('      - name: Measure host and validate out-of-repository evidence')
+  const boundaryStart = workflow.indexOf('      - name: Assert preflight report authority boundary')
+  assert.ok(preflightStart >= 0)
+  assert.ok(boundaryStart > preflightStart)
+  const preflightStep = workflow.slice(preflightStart, boundaryStart)
+
+  for (const name of [
+    'M1B_RESTORE_ROOT',
+    'M1B_HOST_ATTESTATION_PATH',
+    'M1B_MITHRIL_CLIENT_DEB_PATH',
+    'M1B_MITHRIL_CLIENT_DEB_SHA256_OUT_OF_BAND',
+    'M1B_MITHRIL_VKEY_PATH',
+    'M1B_MITHRIL_VKEY_SHA256_OUT_OF_BAND',
+    'M1B_CARDANO_BACKEND'
+  ]) {
+    assert.match(preflightStep, new RegExp('^\\s{10}' + name + ':', 'm'), name + ' must be scoped to the measurement step')
+  }
+
+  assert.doesNotMatch(workflow, /^    env:/m, 'private host inputs must not be job-wide')
+  assert.doesNotMatch(workflow.slice(0, preflightStart), /^\\s+M1B_[A-Z0-9_]+:/m)
+  assert.match(workflow, /Assert preflight report authority boundary[\\s\\S]*?report\.authorityBoundary\.sourceAuthority !== "NOT_ESTABLISHED"/)
+  assert.equal((workflow.match(/persist-credentials: false/g) ?? []).length, 2)
+
+  const actionRefs = [...workflow.matchAll(/^\\s+uses: (actions\\/[^@\\s]+)@([a-f0-9]{40}) # (v\\d+\\.\\d+\\.\\d+)$/gm)]
+  assert.equal(actionRefs.length, 5, 'all external actions must be fixed to reviewed full commit SHAs')
+  assert.doesNotMatch(workflow, /^\\s+uses: actions\\/[^@\\s]+@v\\d/m, 'mutable action tags are forbidden')
+  assert.match(workflow, /actions\\/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\.4\.0/)
+  assert.match(workflow, /actions\\/setup-node@49933ea5288caeca8642d1e84afbd3f7d85689 # v4\.4\.0/)
+  assert.match(workflow, /actions\\/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7\.0\.1/)
+})
