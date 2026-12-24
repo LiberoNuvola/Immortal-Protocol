@@ -121,6 +121,21 @@ for (const field of ['system_start', 'epoch_length', 'slot_length']) {
   if (!Number.isSafeInteger(genesis[field]) || genesis[field] <= 0) throw new Error('Yaci /genesis has invalid ' + field)
 }
 
+// Yaci Store /genesis rounds fractional slot lengths up to an integer.
+// The DevKit admin endpoint exposes the exact cluster slotLength in seconds.
+const clusterInfoEndpoint = 'http://127.0.0.1:10000/local-cluster/api/admin/devnet'
+const clusterInfoResponse = await fetch(clusterInfoEndpoint)
+if (!clusterInfoResponse.ok) {
+  throw new Error('Yaci cluster-info endpoint failed: HTTP ' + clusterInfoResponse.status)
+}
+const clusterInfoBytes = Buffer.from(await clusterInfoResponse.arrayBuffer())
+const clusterInfo = JSON.parse(clusterInfoBytes.toString('utf8'))
+const exactSlotLengthSeconds = String(clusterInfo.slotLength ?? '')
+const exactSlotLength = Number(exactSlotLengthSeconds)
+if (!Number.isFinite(exactSlotLength) || exactSlotLength <= 0) {
+  throw new Error('Yaci cluster-info response has invalid exact slotLength')
+}
+
 const utxoResponse = await fetch(API + '/txs/' + txHash + '/utxos')
 if (!utxoResponse.ok) throw new Error('Yaci /txs/{hash}/utxos failed: HTTP ' + utxoResponse.status)
 const utxos = await utxoResponse.json()
@@ -168,22 +183,25 @@ await writeFile(
 await writeFile(
   EVIDENCE_DIR + '/epoch-info.json',
   JSON.stringify({
-    schema: 'IMMORTAL-P2.8-YACI-EPOCH-RAW-v0.2-CONWAY',
+    schema: 'IMMORTAL-P2.8-YACI-EPOCH-RAW-v0.3-CONWAY',
     source: {
       endpoint: '/epochs/latest',
       apiBase: API,
       genesisFile: 'genesis.json',
+      exactSlotLengthEndpoint: clusterInfoEndpoint,
     },
     latestEpochResponse: JSON.parse(epochLatest.toString('utf8')),
     genesisResponse: genesis,
-    sourceOfTruth: 'Yaci Store /genesis structured response: system_start, epoch_length, and slot_length',
+    clusterInfoResponse: clusterInfo,
+    exactSlotLengthSeconds,
+    sourceOfTruth: 'Yaci Store /genesis supplies epoch_length; Yaci DevKit admin /local-cluster/api/admin/devnet supplies exact fractional slotLength in seconds',
   }, null, 2) + '\n',
 )
 
 await writeFile(
   EVIDENCE_DIR + '/system-start.json',
   JSON.stringify({
-    schema: 'IMMORTAL-P2.8-YACI-SYSTEM-START-RAW-v0.2-CONWAY',
+    schema: 'IMMORTAL-P2.8-YACI-SYSTEM-START-RAW-v0.3-CONWAY',
     source: {
       endpoint: '/genesis',
       apiBase: API,
@@ -200,7 +218,7 @@ const hashes = {}
 for (const file of files) hashes[file] = sha256(await readFile(EVIDENCE_DIR + '/' + file))
 
 const manifest = {
-  schema: 'IMMORTAL-P2.8-B.2-CONWAY-ledger-evidence-v0.2',
+  schema: 'IMMORTAL-P2.8-B.2-CONWAY-ledger-evidence-v0.3',
   status: 'raw-yaci-context-materialized',
   network: 'local-yaci-devnet',
   era: 'Conway',
@@ -218,6 +236,7 @@ const manifest = {
     transaction_utxos_endpoint: API + '/txs/' + txHash + '/utxos',
     protocol_parameters_file: 'reveal-protocol-parameters.json',
     genesis_file: 'genesis.json',
+    exact_slot_length_endpoint: clusterInfoEndpoint,
     epoch_file: 'epoch-latest.json',
   },
   acquired_at: new Date().toISOString(),
@@ -227,7 +246,7 @@ const manifest = {
     transaction: 'copied byte-for-byte from reveal-tx.cbor',
     protocol_parameters: 'copied byte-for-byte from reveal-protocol-parameters.json',
     utxo: 'fetched directly from Yaci Store for transactionRef; consumed input references cross-checked against Reveal trace',
-    epoch_info: 'raw Yaci epoch/timing provenance; typed EpochInfo is constructed by the native runner',
+    epoch_info: 'genesis epoch_length plus exact fractional slotLength from the Yaci DevKit admin endpoint; typed EpochInfo is constructed by the native runner',
     system_start: 'raw Yaci genesis timing provenance; typed SystemStart is constructed by the native runner',
   },
   policy: {
