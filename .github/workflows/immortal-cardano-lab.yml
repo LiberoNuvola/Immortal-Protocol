@@ -296,6 +296,9 @@ jobs:
           process.stdout.write(observation)
           NODE
 
+      - name: Test Yaci collateral evidence guard
+        run: node --import tsx/esm audit/cardano-integration/assert-yaci-collateral-disjointness.test.ts
+
       - name: Execute real Cardano ledger smoke transaction
         run: node audit/cardano-integration/ledger-smoke.mjs
 
