@@ -19,7 +19,7 @@ on:
 jobs:
   devnet-integration:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 180
     steps:
       - name: Checkout exact workflow head
         uses: actions/checkout@v4
@@ -137,23 +137,176 @@ jobs:
       - name: Install pinned Yaci DevKit
         run: npm install -g @bloxbean/yaci-devkit@0.12.0-beta5
 
-      - name: Start isolated Cardano devnet
+      - name: Test Yaci cluster timing evidence capture
+        run: node --test audit/cardano-integration/record-yaci-cluster-info.node.mjs
+
+      - name: Test Yaci evaluation response capture
+        run: node --test audit/cardano-integration/capture-yaci-evaluation-http.node.mjs
+
+      - name: Test Yaci evidence secret redaction
+        run: node --test audit/cardano-integration/sanitize-yaci-logs.node.mjs
+
+      - name: Download and install Ogmios binary
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/ogmios-v6.14.0.2-x86_64-linux.tar.gz"
+          target="$HOME/.yaci-cli/components/ogmios"
+          mkdir -p "$target"
+          curl --fail --location --show-error --retry 3 --retry-all-errors \
+            --connect-timeout 30 \
+            "https://github.com/IntersectMBO/ogmios/releases/download/v6.14.0.2/ogmios-v6.14.0.2-x86_64-linux.tar.gz" \
+            --output "$archive"
+          echo "525d677724ec4a27b6839db4abc40edaa7ef6c2a3c61f2c15ce210d3f1041a23  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$target"
+          test -x "$target/bin/ogmios"
+          "$target/bin/ogmios" --version | tee audit/yaci-evidence/ogmios-version.txt
+
+      - name: Download and install Yaci Store native binaries
+        timeout-minutes: 120
+        run: |
+          set -euo pipefail
+          store_home="$HOME/.yaci-cli/components/store"
+          mkdir -p "$store_home"
+
+          for variant in n2c all; do
+            case "$variant" in
+              n2c)
+                digest="d16ea8e6508aa02bab443179be2bf72fbd3303c50ec2a50800e897f7462a57e4"
+                ;;
+              all)
+                digest="3c94c892c1e895cb032f4209a5a68714dd6e0fcd43b8675f6fa51d8c7b801d78"
+                ;;
+            esac
+
+            archive="$RUNNER_TEMP/yaci-store-2.0.1-devkit-linux-x64-$variant.zip"
+            extract_dir="$RUNNER_TEMP/yaci-store-$variant"
+            url="https://github.com/bloxbean/yaci-store/releases/download/rel-native-2.0.1-devkit/yaci-store-2.0.1-devkit-linux-x64-$variant.zip"
+
+            curl --fail --location --show-error --retry 3 --retry-all-errors \
+              --connect-timeout 30 "$url" --output "$archive"
+            echo "$digest  $archive" | sha256sum --check
+
+            rm -rf "$extract_dir"
+            mkdir -p "$extract_dir"
+            unzip -q "$archive" -d "$extract_dir"
+            binary="$(find "$extract_dir" -type f -name yaci-store -print -quit)"
+            test -n "$binary"
+            install -m 0755 "$binary" "$store_home/yaci-store-$variant"
+            test -x "$store_home/yaci-store-$variant"
+            file "$store_home/yaci-store-$variant"
+          done
+
+          {
+            sha256sum "$store_home/yaci-store-n2c"
+            sha256sum "$store_home/yaci-store-all"
+          } | tee audit/yaci-evidence/yaci-store-binary-hashes.txt
+
+      - name: Start isolated Cardano devnet with Ogmios enabled
         run: |
           mkdir -p audit/yaci-evidence
-          nohup yaci-devkit up --enable-yaci-store > audit/yaci-evidence/yaci.log 2>&1 &
+          # The pinned 0.12.0-beta5 bundle sets yaci_store_enabled=true by default.
+          # ClusterStarted therefore auto-starts Yaci Store unless this is overridden.
+          # Disable that listener during node bootstrap; the Admin API enables and starts
+          # Yaci Store exactly once after Ogmios has passed its HTTP health check.
+          nohup env OGMIOS_ENABLED=true YACI_STORE_ENABLED=false yaci-devkit up > audit/yaci-evidence/yaci.log 2>&1 &
           echo $! > audit/yaci-evidence/yaci.pid
 
-      - name: Wait for Yaci Store
+      - name: Wait for initialized devnet and healthy Ogmios
         run: |
+          initialized=0
           for i in $(seq 1 90); do
-            if curl --fail --silent http://localhost:8080/api/v1/epochs/latest > audit/yaci-evidence/epoch-latest.json; then
-              echo "YACI_STORE_READY=1" | tee audit/yaci-evidence/bootstrap.txt
-              exit 0
+            status="$(curl --fail --silent http://localhost:10000/local-cluster/api/admin/devnet/status 2>/dev/null | tr -d '"\r\n' || true)"
+            if [ "$status" = "initialized" ]; then
+              initialized=1
+              break
             fi
             sleep 2
           done
-          echo "YACI_STORE_READY=0" | tee audit/yaci-evidence/bootstrap.txt
-          tail -300 audit/yaci-evidence/yaci.log || true
+          if [ "$initialized" -ne 1 ]; then
+            echo "DEVNET_INITIALIZED=0" | tee audit/yaci-evidence/bootstrap.txt
+            echo "YACI_LOG_RETAINED_FOR_SANITIZED_EVIDENCE=yaci.log"
+            exit 1
+          fi
+
+          ogmios_ready=0
+          for i in $(seq 1 90); do
+            if curl --fail --silent http://localhost:1337/health > audit/yaci-evidence/ogmios-health.json; then
+              ogmios_ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ogmios_ready" -ne 1 ]; then
+            echo "OGMIOS_READY=0" | tee audit/yaci-evidence/bootstrap.txt
+            echo "YACI_LOG_RETAINED_FOR_SANITIZED_EVIDENCE=yaci.log"
+            exit 1
+          fi
+
+          {
+            echo "DEVNET_INITIALIZED=1"
+            echo "OGMIOS_READY=1"
+            echo "OGMIOS_HEALTH_URL=http://localhost:1337/health"
+          } | tee audit/yaci-evidence/bootstrap.txt
+
+      - name: Start Yaci Store only after Ogmios readiness
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error \
+            -X POST http://localhost:10000/local-cluster/api/admin/yaci-store/start \
+            --output audit/yaci-evidence/yaci-store-start-response.txt
+          grep -Fq "Yaci Store started successfully" audit/yaci-evidence/yaci-store-start-response.txt
+
+          # YaciStoreConfigBuilder writes this exact evaluator mode before spawning
+          # the native process. The live process environment is checked below as well.
+          store_config="$HOME/.yaci-cli/components/store/config/application.properties"
+          if ! grep -Fxq "store.submit.tx-evaluator-mode=ogmios" "$store_config"; then
+            echo "YACI_TX_EVALUATOR_CONFIG=ogmios NOT CONFIRMED"
+            exit 1
+          fi
+          echo "YACI_STORE_START_REQUEST_ACCEPTED=1" | tee -a audit/yaci-evidence/bootstrap.txt
+          echo "YACI_TX_EVALUATOR_CONFIG=ogmios" | tee -a audit/yaci-evidence/bootstrap.txt
+
+      - name: Wait for Yaci Store and verify the live evaluator process
+        run: |
+          set -euo pipefail
+          store_config="$HOME/.yaci-cli/components/store/config/application.properties"
+
+          for i in $(seq 1 90); do
+            if curl --fail --silent http://localhost:8080/api/v1/epochs/latest > audit/yaci-evidence/epoch-latest.json; then
+              if ! grep -Fxq "store.submit.tx-evaluator-mode=ogmios" "$store_config"; then
+                sleep 2
+                continue
+              fi
+
+              listener_rows="$(ss -H -ltnp 'sport = :8080' 2>/dev/null || true)"
+              mapfile -t listener_pids < <(printf '%s\n' "$listener_rows" | grep -oE 'pid=[0-9]+' | cut -d= -f2 | sort -u)
+              if [ "${#listener_pids[@]}" -eq 1 ]; then
+                store_pid="${listener_pids[0]}"
+                if [ -r "/proc/$store_pid/cmdline" ] && [ -r "/proc/$store_pid/environ" ]; then
+                  store_cmdline="$(tr '\0' ' ' < "/proc/$store_pid/cmdline")"
+                  store_env_mode="$(tr '\0' '\n' < "/proc/$store_pid/environ" | grep -E '^STORE_SUBMIT_TX_EVALUATOR_MODE=' | cut -d= -f2- || true)"
+
+                  if [[ "$store_cmdline" == *"yaci-store-n2c"* && "$store_env_mode" == "ogmios" ]]; then
+                    printf '%s\n' "$listener_rows" > audit/yaci-evidence/yaci-store-listener.txt
+                    {
+                      echo "YACI_STORE_READY=1"
+                      echo "YACI_STORE_LISTENER_PID=$store_pid"
+                      echo "YACI_STORE_PROCESS=yaci-store-n2c"
+                      echo "YACI_TX_EVALUATOR_MODE=ogmios"
+                    } | tee -a audit/yaci-evidence/bootstrap.txt
+                    exit 0
+                  fi
+                fi
+              fi
+            fi
+            sleep 2
+          done
+
+          echo "YACI_STORE_READY=0" | tee -a audit/yaci-evidence/bootstrap.txt
+          ss -H -ltnp 'sport = :8080' > audit/yaci-evidence/yaci-store-listener-diagnostic.txt 2>&1 || true
+          store_config="$HOME/.yaci-cli/components/store/config/application.properties"
+          grep -E '^store.submit.tx-evaluator-mode=' "$store_config" > audit/yaci-evidence/yaci-store-evaluator-config.txt 2>/dev/null || true
           exit 1
 
       - name: Derive funded CI test wallet
@@ -174,9 +327,8 @@ jobs:
             echo "run_id=$GITHUB_RUN_ID"
             echo "test_address=${{ steps.wallet.outputs.address }}"
           } | tee audit/yaci-evidence/manifest.txt
-      - name: Record Yaci cluster timing/configuration
-        run: |
-          yaci-devkit info | tee audit/yaci-evidence/yaci-devkit-info.txt
+      - name: Record Yaci cluster timing from non-invasive admin API
+        run: node audit/cardano-integration/record-yaci-cluster-info.mjs audit/yaci-evidence
 
       - name: Execute real Cardano ledger smoke transaction
         run: node audit/cardano-integration/ledger-smoke.mjs
@@ -185,7 +337,7 @@ jobs:
         run: node --import tsx/esm audit/cardano-integration/evolution-cost-model-probe.ts
 
       - name: Execute V3 carrier against native Cardano ledger
-        run: node --import tsx/esm audit/cardano-integration/v3-carrier-ledger-probe.mts
+        run: node --import tsx/esm --import ./audit/cardano-integration/capture-yaci-evaluation-http.preload.mjs audit/cardano-integration/v3-carrier-ledger-probe.mts
 
       - name: Execute real economic Reveal transition trace
         run: node --import tsx/esm audit/cardano-integration/reveal-ledger-trace.ts
@@ -226,13 +378,25 @@ jobs:
         run: cat audit/yaci-evidence/resource-audit.json 2>/dev/null || true
 
       - name: Preserve devnet evidence and logs
+        id: preserve-evidence
         if: always()
         run: |
+          set -euo pipefail
+          mkdir -p audit/yaci-evidence
           curl --fail --silent http://localhost:8080/api/v1/epochs/latest > audit/yaci-evidence/epoch-latest-final.json || true
-          tail -500 audit/yaci-evidence/yaci.log || true
+
+          store_log="$HOME/.yaci-cli/components/store/logs/yaci-store.log"
+          if [ -f "$store_log" ]; then
+            cp "$store_log" audit/yaci-evidence/yaci-store.log
+          fi
+
+          # Never upload or print raw Yaci logs: the DevKit can emit wallet mnemonics
+          # and payment/staking private keys during local devnet bootstrap.
+          node audit/cardano-integration/sanitize-yaci-logs.mjs audit/yaci-evidence
+          tail -500 audit/yaci-evidence/yaci.log 2>/dev/null || true
 
       - name: Upload laboratory evidence
-        if: always()
+        if: always() && steps.preserve-evidence.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: immortal-cardano-lab-evidence
