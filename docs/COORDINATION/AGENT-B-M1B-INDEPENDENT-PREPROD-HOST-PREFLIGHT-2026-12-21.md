@@ -171,3 +171,10 @@ A fully reconstructed independent node is an independent computational reference
 - No Whole-UTxO source authority is claimed or promoted.
 - No Aiken/Plutus validator, V3, Reveal semantics, PRE-RICH rule, economic constant, or 500× multiplier is modified.
 - M1-A's previously passed evidence is not reopened or weakened.
+
+## 8. Repository validation record — 2026-12-24
+
+- Agent B branch: `agent-b/m1b-preflight-package-provenance-2026-12-22`; review vehicle: [PR #60](https://github.com/LiberoNuvola/Immortal-Protocol/pull/60).
+- M1-B PR workflow run [#6](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51511390378): **14/14 contract tests passed, 0 failed, 0 skipped**.
+- The independent-host measurement job was skipped because this was a pull-request run. No external host was measured, no restore was started, and no source-authority or operator-independence claim is made.
+- The contract suite covers the pinned Mithril package snapshot and confirms that the exact restore filesystem is write-probed before free capacity is reported. These are software-contract results, not host qualification evidence.
