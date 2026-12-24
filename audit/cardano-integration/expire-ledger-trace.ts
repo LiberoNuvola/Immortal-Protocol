@@ -27,6 +27,7 @@ import {
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 
+import { assertYaciCollateralDisjointness } from './assert-yaci-collateral-disjointness'
 import { buildScriptsFromLucid } from '../../src/loadValidator'
 import { createCardanoExecutionAdapter } from '../../Adapter/CARDANO/runtime/CardanoExecutionAdapter'
 import {
@@ -412,6 +413,14 @@ if (!txUtxoResponse.ok) {
   throw new Error('Yaci EXPIRE tx/utxos query failed: HTTP ' + txUtxoResponse.status)
 }
 const txUtxos = await txUtxoResponse.json()
+const inputSeparation = assertYaciCollateralDisjointness(
+  txUtxos,
+  {
+    spending: [ref(prizeUtxo), ref(poolUtxo)],
+    reference: [],
+  },
+  'EXPIRE',
+)
 
 const postPoolUtxos = await waitFor(
   () => lucid.utxosAt(scripts.b1PrizePoolAddress as string),
@@ -530,9 +539,8 @@ writeFileSync(
     submission,
     evaluationEvidenceFile: 'expire-evaluation-attempts.json',
     transactionUtxos: txUtxos,
-    collateralInputs: Array.isArray(txUtxos.inputs)
-      ? txUtxos.inputs.filter((input: any) => input.collateral === true)
-      : [],
+    inputSeparation,
+    collateralInputs: inputSeparation.collateralReferences,
     action: {
       actionClass: 'EXPIRE',
       priceUsdm: PRICE_USDM.toString(),
