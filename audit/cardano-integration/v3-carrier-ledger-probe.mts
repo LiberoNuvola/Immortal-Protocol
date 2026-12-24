@@ -50,21 +50,132 @@ if (
 const consumedBySmoke = new Set(smoke.inputRefs.map((ref) => ref.toLowerCase()))
 
 const initialUtxos = await lucid.wallet().getUtxos()
-let utxos = initialUtxos.filter(
+const utxosBeforeFunding = initialUtxos.filter(
   (u) => !consumedBySmoke.has(`${u.txHash.toLowerCase()}#${u.outputIndex}`),
 )
-for (let attempt = 0; attempt < 30 && utxos.length === 0; attempt += 1) {
-  const observed = await lucid.wallet().getUtxos()
-  utxos = observed.filter(
-    (u) => !consumedBySmoke.has(`${u.txHash.toLowerCase()}#${u.outputIndex}`),
-  )
-  if (utxos.length === 0) await new Promise((resolve) => setTimeout(resolve, 1000))
-}
-if (utxos.length === 0) {
+if (utxosBeforeFunding.length === 0) {
   throw new Error('V3 ledger probe wallet has no UTxO outside the smoke transaction consumed-input set')
 }
 
-const seed = utxos[0]
+// Create independent, role-specific UTxOs. A failed Plutus transaction consumes
+// its collateral, so every negative twin needs its own collateral UTxO. The
+// configured seed and the negative-twin spending input must never be collateral.
+const fundingInput = utxosBeforeFunding.reduce((largest, current) =>
+  BigInt(current.assets?.lovelace ?? 0n) > BigInt(largest.assets?.lovelace ?? 0n)
+    ? current
+    : largest,
+)
+if (BigInt(fundingInput.assets?.lovelace ?? 0n) < 50_000_000n) {
+  throw new Error('V3 probe funding input is unexpectedly small; refusing to build role-specific UTxOs')
+}
+
+const fundingTxBuilder = lucid
+  .newTx()
+  .collectFrom([fundingInput])
+  .pay.ToAddress(address, { lovelace: 10_000_000n }) // independent negative-twin spending input
+  .pay.ToAddress(address, { lovelace: 7_000_000n })  // negative twin 1 collateral
+  .pay.ToAddress(address, { lovelace: 7_000_000n })  // negative twin 2 collateral
+  .pay.ToAddress(address, { lovelace: 7_000_000n })  // negative twin 3 collateral
+  .pay.ToAddress(address, { lovelace: 7_000_000n })  // positive transaction collateral
+
+const fundingSigned = await fundingTxBuilder.complete()
+  .then((tx) => tx.sign.withWallet().complete())
+const fundingTxHash = await fundingSigned.submit()
+await lucid.awaitTx(fundingTxHash)
+
+const fundingUtxoResponse = await fetch(`${API}/txs/${fundingTxHash}/utxos`)
+if (!fundingUtxoResponse.ok) {
+  throw new Error('V3 role-specific funding tx/utxos query failed: HTTP ' + fundingUtxoResponse.status)
+}
+const fundingTxUtxos = await fundingUtxoResponse.json() as {
+  outputs?: Array<{
+    tx_hash: string
+    output_index: number
+    amount?: Array<{ unit: string; quantity: string }>
+  }>
+}
+const fundingOutputs = fundingTxUtxos.outputs ?? []
+const uniquePureAdaOutputRef = (lovelace: bigint, label: string): string => {
+  const matches = fundingOutputs.filter((output) =>
+    Array.isArray(output.amount) &&
+    output.amount.length === 1 &&
+    output.amount[0].unit === 'lovelace' &&
+    BigInt(output.amount[0].quantity) === lovelace,
+  )
+  if (matches.length !== 1) {
+    throw new Error(`V3 funding did not create exactly one ${label} output of ${lovelace} lovelace; found ${matches.length}`)
+  }
+  const output = matches[0]
+  if (
+    typeof output.tx_hash !== 'string' ||
+    !/^[0-9a-f]{64}$/i.test(output.tx_hash) ||
+    !Number.isSafeInteger(output.output_index) ||
+    output.output_index < 0
+  ) {
+    throw new Error(`V3 funding produced a malformed ${label} output reference`)
+  }
+  return output.tx_hash.toLowerCase() + '#' + output.output_index
+}
+
+const alternateSeedRef = uniquePureAdaOutputRef(10_000_000n, 'alternate seed')
+const collateralRefs = [
+  uniquePureAdaOutputRef(7_000_000n, 'negative collateral 1'),
+  uniquePureAdaOutputRef(7_000_000n, 'negative collateral 2'),
+  uniquePureAdaOutputRef(7_000_000n, 'negative collateral 3'),
+  uniquePureAdaOutputRef(7_000_000n, 'positive collateral'),
+]
+const fundingRoleRefs = new Set([alternateSeedRef, ...collateralRefs])
+if (fundingRoleRefs.size !== 5) {
+  throw new Error('V3 role-specific funding outputs are not independent')
+}
+
+const observedUtxos = await lucid.wallet().getUtxos()
+const utxoRef = (u: { txHash: string; outputIndex: number }) =>
+  `${u.txHash.toLowerCase()}#${u.outputIndex}`
+const byRef = new Map(observedUtxos.map((u) => [utxoRef(u), u]))
+const alternateSeed = byRef.get(alternateSeedRef)
+if (!alternateSeed || BigInt(alternateSeed.assets?.lovelace ?? 0n) < 10_000_000n) {
+  throw new Error('V3 independent negative-twin spending UTxO is missing or underfunded')
+}
+const negativeCollateralUtxos = collateralRefs.slice(0, 3).map((ref) => {
+  const utxo = byRef.get(ref)
+  if (!utxo || BigInt(utxo.assets?.lovelace ?? 0n) !== 7_000_000n) {
+    throw new Error('V3 independent negative-twin collateral UTxO is missing or has an unexpected value: ' + ref)
+  }
+  return utxo
+})
+const positiveCollateral = byRef.get(collateralRefs[3])
+if (!positiveCollateral || BigInt(positiveCollateral.assets?.lovelace ?? 0n) !== 7_000_000n) {
+  throw new Error('V3 independent positive-transaction collateral UTxO is missing or has an unexpected value')
+}
+
+const seedCandidates = observedUtxos.filter(
+  (u) =>
+    !consumedBySmoke.has(utxoRef(u)) &&
+    !fundingRoleRefs.has(utxoRef(u)),
+)
+if (seedCandidates.length === 0) {
+  throw new Error('V3 ledger probe has no seed UTxO separate from all spending and collateral fixtures')
+}
+const seed = seedCandidates.reduce((largest, current) =>
+  BigInt(current.assets?.lovelace ?? 0n) > BigInt(largest.assets?.lovelace ?? 0n)
+    ? current
+    : largest,
+)
+if (BigInt(seed.assets?.lovelace ?? 0n) < 2_000_000n) {
+  throw new Error('V3 configured seed UTxO is unexpectedly small')
+}
+
+console.log(JSON.stringify({
+  result: 'V3_ROLE_SPECIFIC_FUNDING_READY',
+  fundingTxHash,
+  seedRef: utxoRef(seed),
+  alternateSeedRef,
+  alternateSeedLovelace: String(alternateSeed.assets?.lovelace ?? 0n),
+  negativeCollateralRefs: collateralRefs.slice(0, 3),
+  positiveCollateralRef: collateralRefs[3],
+}, null, 2))
+
 const artifact = JSON.parse(
   readFileSync('plutus/out/v3EconomicStateCarrierMintPolicy.plutus.json', 'utf8'),
 )
@@ -81,27 +192,6 @@ const policy: Script = {
 }
 const policyId = mintingPolicyToId(policy)
 const unit = policyId + TOKEN_NAME_HEX
-
-const tx = await lucid
-  .newTx()
-  .collectFrom([seed])
-  .mintAssets({ [unit]: 1n }, Data.void())
-  .attach.MintingPolicy(policy)
-  .pay.ToAddress(address, { lovelace: 2_000_000n, [unit]: 1n })
-  // Local evaluation supplies ex-units; the node's subsequent acceptance is authoritative.
-  .complete({ localUPLCEval: false })
-
-console.log(JSON.stringify({
-  result: 'V3_CARRIER_PROBE_PREPARED_FOR_LEDGER',
-  seedRef: seed.txHash + '#' + seed.outputIndex,
-  factoryScriptCborSha256: createHash('sha256').update(artifact.cborHex, 'hex').digest('hex'),
-  policyId,
-  unit,
-  parameterEncoding: {
-    seed: 'Constr(0, [Constr(0, [txHashBytes]), outputIndex])',
-    tokenName: 'Bytes(tokenNameBytes)',
-  },
-}, null, 2))
 
 const expectRejected = async (label: string, build: () => Promise<any>) => {
   // Construction and signing failures are harness failures, never ledger evidence.
@@ -129,15 +219,6 @@ const expectRejected = async (label: string, build: () => Promise<any>) => {
   throw new Error('Cardano ledger accepted invalid V3 carrier case: ' + label)
 }
 
-const seedRef = `${seed.txHash}#${seed.outputIndex}`
-const alternateSeed = utxos.find(
-  (u) =>
-    `${u.txHash}#${u.outputIndex}` !== seedRef &&
-    BigInt(u.assets?.lovelace ?? 0n) >= 2_000_000n,
-)
-if (!alternateSeed) {
-  throw new Error('V3 carrier probe cannot run the required unconsumed-seed negative case: no independent fee-capable alternate UTxO exists')
-}
 
 await expectRejected('unconsumed configured seed', () =>
   lucid
@@ -148,9 +229,7 @@ await expectRejected('unconsumed configured seed', () =>
     .pay.ToAddress(address, { lovelace: 2_000_000n, [unit]: 1n })
     .complete({
       localUPLCEval: false,
-      presetWalletInputs: utxos.filter(
-        (u) => `${u.txHash}#${u.outputIndex}` !== seedRef,
-      ),
+      presetWalletInputs: [negativeCollateralUtxos[0]],
     }),
 )
 
@@ -164,7 +243,10 @@ await expectRejected('wrong token name', () =>
     .mintAssets({ [wrongUnit]: 1n }, Data.void())
     .attach.MintingPolicy(policy)
     .pay.ToAddress(address, { lovelace: 2_000_000n, [wrongUnit]: 1n })
-    .complete({ localUPLCEval: false }),
+    .complete({
+      localUPLCEval: false,
+      presetWalletInputs: [negativeCollateralUtxos[1]],
+    }),
 )
 
 await expectRejected('wrong mint quantity', () =>
@@ -174,8 +256,34 @@ await expectRejected('wrong mint quantity', () =>
     .mintAssets({ [unit]: 2n }, Data.void())
     .attach.MintingPolicy(policy)
     .pay.ToAddress(address, { lovelace: 2_000_000n, [unit]: 2n })
-    .complete({ localUPLCEval: false }),
+    .complete({
+      localUPLCEval: false,
+      presetWalletInputs: [negativeCollateralUtxos[2]],
+    }),
 )
+
+const tx = await lucid
+  .newTx()
+  .collectFrom([seed])
+  .mintAssets({ [unit]: 1n }, Data.void())
+  .attach.MintingPolicy(policy)
+  .pay.ToAddress(address, { lovelace: 2_000_000n, [unit]: 1n })
+  .complete({
+    localUPLCEval: false,
+    presetWalletInputs: [positiveCollateral],
+  })
+
+console.log(JSON.stringify({
+  result: 'V3_CARRIER_PROBE_PREPARED_FOR_LEDGER',
+  seedRef: utxoRef(seed),
+  factoryScriptCborSha256: createHash('sha256').update(artifact.cborHex, 'hex').digest('hex'),
+  policyId,
+  unit,
+  parameterEncoding: {
+    seed: 'Constr(0, [Constr(0, [txHashBytes]), outputIndex])',
+    tokenName: 'Bytes(tokenNameBytes)',
+  },
+}, null, 2))
 
 const signed = await tx.sign.withWallet().complete()
 const txHash = await signed.submit()
