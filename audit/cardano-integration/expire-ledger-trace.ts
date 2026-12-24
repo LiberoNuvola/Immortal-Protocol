@@ -332,9 +332,9 @@ const preStateFingerprint = hashJson({
 
 const expireTx = await lucid
   .newTx()
-  .collectFrom([prizeUtxo], c(3))
+  .collectFrom([prizeUtxo], Data.to(c(3)))
   .attach.SpendingValidator(scripts.prizeValidator as Script)
-  .collectFrom([poolUtxo], c(4))
+  .collectFrom([poolUtxo], Data.to(c(4)))
   .attach.SpendingValidator(scripts.b1PrizePool as Script)
   .pay.ToAddress(address, {
     lovelace: prizeUtxo.assets.lovelace ?? 0n,
