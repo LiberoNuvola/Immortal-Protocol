@@ -258,14 +258,14 @@ test('keeps private host values in the protected GitHub Environment and pins act
   assert.ok(boundaryStart > preflightStart)
   const preflightStep = workflow.slice(preflightStart, boundaryStart)
 
-  const privateInputs = workflow.split('\\n').filter(line => line.trimStart().startsWith('M1B_'))
+  const privateInputs = workflow.split('\n').filter(line => line.trimStart().startsWith('M1B_'))
   assert.equal(privateInputs.length, 7, 'all seven runtime settings must be scoped to the measurement step')
   for (const assignment of privateInputs) {
     assert.ok(preflightStep.includes(assignment), 'runtime settings must exist only in the measurement step')
   }
 
   const dispatchStart = workflow.indexOf('  workflow_dispatch:')
-  const permissionsStart = workflow.indexOf('\\npermissions:')
+  const permissionsStart = workflow.indexOf('\npermissions:')
   const dispatchBlock = workflow.slice(dispatchStart, permissionsStart)
   for (const field of [
     'restore_root',
@@ -291,12 +291,12 @@ test('keeps private host values in the protected GitHub Environment and pins act
     assert.ok(preflightStep.includes(name + ': ${{ secrets.' + name + ' }}'), name + ' must be read from the protected Environment')
   }
   assert.ok(preflightStep.includes('M1B_CARDANO_BACKEND: ${{ inputs.cardano_backend }}'))
-  assert.ok(!workflow.includes('\\n    env:'), 'private host settings must not be job-wide')
+  assert.ok(!workflow.includes('\n    env:'), 'private host settings must not be job-wide')
   assert.equal(workflow.split('persist-credentials: false').length - 1, 2)
   assert.ok(workflow.includes('Assert preflight report authority boundary'))
   assert.ok(workflow.includes('report.authorityBoundary.sourceAuthority !== "NOT_ESTABLISHED"'))
 
-  const actionUseLines = workflow.split('\\n')
+  const actionUseLines = workflow.split('\n')
     .map(line => line.trim())
     .filter(line => line.startsWith('uses: actions/'))
   assert.equal(actionUseLines.length, 5, 'all external actions must be fixed to reviewed full commit SHAs')
