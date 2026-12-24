@@ -112,7 +112,7 @@ const expectRejected = async (label: string, build: () => Promise<any>) => {
     await lucid.awaitTx(invalidTxHash)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    if (!/ValidationTagMismatch[\\s\\S]*PlutusFailure|PlutusFailure[\\s\\S]*ValidationTagMismatch/i.test(message)) {
+    if (!/ValidationTagMismatch[\s\S]*PlutusFailure|PlutusFailure[\s\S]*ValidationTagMismatch/i.test(message)) {
       throw new Error(
         'V3 carrier negative twin did not demonstrate a Cardano Plutus ledger rejection (' + label + '): ' + message,
         { cause: error },
