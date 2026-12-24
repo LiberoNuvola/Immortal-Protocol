@@ -250,7 +250,7 @@ test('probes write access on the exact restore filesystem before measuring capac
   assert.ok(helper.includes("M1B_PREFLIGHT_RESTORE_ROOT_NOT_WRITABLE"))
 })
 
-test('scopes private dispatch inputs to the preflight step and pins actions immutably', () => {
+test('keeps private host values in the protected GitHub Environment and pins actions immutably', () => {
   const workflow = readFileSync(new URL('../../.github/workflows/m1-b-independent-preprod-host-preflight.yml', import.meta.url), 'utf8')
   const preflightStart = workflow.indexOf('      - name: Measure host and validate out-of-repository evidence')
   const boundaryStart = workflow.indexOf('      - name: Assert preflight report authority boundary')
@@ -258,18 +258,45 @@ test('scopes private dispatch inputs to the preflight step and pins actions immu
   assert.ok(boundaryStart > preflightStart)
   const preflightStep = workflow.slice(preflightStart, boundaryStart)
 
-  const privateInputs = workflow.split('\n').filter(line => line.trimStart().startsWith('M1B_'))
-  assert.equal(privateInputs.length, 7, 'all seven private dispatch inputs must be scoped')
+  const privateInputs = workflow.split('\\n').filter(line => line.trimStart().startsWith('M1B_'))
+  assert.equal(privateInputs.length, 7, 'all seven runtime settings must be scoped to the measurement step')
   for (const assignment of privateInputs) {
-    assert.ok(preflightStep.includes(assignment), 'private inputs must exist only in the measurement step')
+    assert.ok(preflightStep.includes(assignment), 'runtime settings must exist only in the measurement step')
   }
-  assert.ok(!workflow.startsWith('    env:'), 'private host inputs must not be job-wide')
-  assert.ok(!workflow.includes('\n    env:'), 'private host inputs must not be job-wide')
+
+  const dispatchStart = workflow.indexOf('  workflow_dispatch:')
+  const permissionsStart = workflow.indexOf('\\npermissions:')
+  const dispatchBlock = workflow.slice(dispatchStart, permissionsStart)
+  for (const field of [
+    'restore_root',
+    'host_attestation_path',
+    'mithril_client_deb_path',
+    'out_of_band_mithril_client_deb_sha256',
+    'mithril_vkey_path',
+    'out_of_band_genesis_vkey_sha256'
+  ]) {
+    assert.ok(!dispatchBlock.includes(field + ':'), field + ' must not be stored in the workflow_dispatch event payload')
+  }
+  assert.ok(dispatchBlock.includes('cardano_backend:'), 'only the non-sensitive backend choice remains a dispatch input')
+  assert.ok(workflow.includes('environment: m1b-independent-cardano-preprod'))
+
+  for (const name of [
+    'M1B_RESTORE_ROOT',
+    'M1B_HOST_ATTESTATION_PATH',
+    'M1B_MITHRIL_CLIENT_DEB_PATH',
+    'M1B_MITHRIL_CLIENT_DEB_SHA256_OUT_OF_BAND',
+    'M1B_MITHRIL_VKEY_PATH',
+    'M1B_MITHRIL_VKEY_SHA256_OUT_OF_BAND'
+  ]) {
+    assert.ok(preflightStep.includes(name + ': ${{ secrets.' + name + ' }}'), name + ' must be read from the protected Environment')
+  }
+  assert.ok(preflightStep.includes('M1B_CARDANO_BACKEND: ${{ inputs.cardano_backend }}'))
+  assert.ok(!workflow.includes('\\n    env:'), 'private host settings must not be job-wide')
   assert.equal(workflow.split('persist-credentials: false').length - 1, 2)
   assert.ok(workflow.includes('Assert preflight report authority boundary'))
   assert.ok(workflow.includes('report.authorityBoundary.sourceAuthority !== "NOT_ESTABLISHED"'))
 
-  const actionUseLines = workflow.split('\n')
+  const actionUseLines = workflow.split('\\n')
     .map(line => line.trim())
     .filter(line => line.startsWith('uses: actions/'))
   assert.equal(actionUseLines.length, 5, 'all external actions must be fixed to reviewed full commit SHAs')
