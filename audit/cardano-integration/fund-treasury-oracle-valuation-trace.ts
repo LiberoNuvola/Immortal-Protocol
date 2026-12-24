@@ -453,9 +453,15 @@ let duplicateSubmissionError = ''
 try {
   await signed.submit()
 } catch (error) {
-  duplicateSubmissionRejected = true
   duplicateSubmissionError =
     error instanceof Error ? error.message : String(error)
+  if (!/BadInputsUTxO|BadInputs.*UTxO/i.test(duplicateSubmissionError)) {
+    throw new Error(
+      'FundTreasury replay gate failed: a Cardano spent-input rejection was not demonstrated',
+      { cause: error },
+    )
+  }
+  duplicateSubmissionRejected = true
 }
 
 if (!duplicateSubmissionRejected) {
@@ -496,6 +502,15 @@ const evidence = {
   bootstrapHash,
   transactionRef: txHash,
   txCbor,
+  evaluationEvidenceFile: 'fund-treasury-evaluation-attempts.json',
+  submission: {
+    submitted: true,
+    confirmedByAwaitTx: true,
+  },
+  transactionUtxos: txUtxos,
+  collateralInputs: Array.isArray(txUtxos.inputs)
+    ? txUtxos.inputs.filter((input: any) => input.collateral === true)
+    : [],
   action: 'FundTreasury',
   preState: {
     poolRef,
