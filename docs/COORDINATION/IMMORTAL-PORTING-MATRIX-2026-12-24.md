@@ -2,7 +2,7 @@
 
 **Status:** candidate transfer register; no row is an automatic merge instruction.
 **Repository:** LiberoNuvola/Immortal-Protocol.
-**Destination shared lane snapshot:** work/immortal-green-closure @ 44333526e1f2774fac119f208e13d721df2bffab.
+**Destination source snapshot before the documentation-only PR #65 merge:** work/immortal-green-closure @ 44333526e1f2774fac119f208e13d721df2bffab. Current work HEAD after PR #65 is `16b7b1b52cf6a35219cedc24a2deef7f5823b475`; no technical source files were changed by that merge.
 **Source base used by PRs #59–#64:** main @ b6abdff453ce45c8ba8fbf4de425ced9b7825f32.
 **Matrix method:** for each path, the source commit shown is the most recent commit that touched that file in the source PR branch at the checked head. It is the exact source version to inspect/port, not necessarily the file's first-ever introduction commit. The matrix is file-by-file at the source head; it does not claim that every file has already been compared byte-for-byte with the current work branch.
 **Mandatory transfer rule:** before accepting any row, compare common ancestor/main source, PR source head and current destination file; inspect callers, imports, build outputs and path ownership; apply only the minimum patch; run the row's required tests on the new destination SHA. No merge, cherry-pick or bulk copy of an entire PR is approved.
