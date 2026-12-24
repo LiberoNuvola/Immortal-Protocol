@@ -10,30 +10,6 @@ on:
       - "audit/cardano-integration/m1bIndependentHostPreflight.contract.mjs"
   workflow_dispatch:
     inputs:
-      restore_root:
-        description: Absolute path to the dedicated restore filesystem directory on the independent host
-        required: true
-        type: string
-      host_attestation_path:
-        description: Absolute path to the private mode-0600 host/operator attestation JSON outside the checkout
-        required: true
-        type: string
-      mithril_client_deb_path:
-        description: Absolute path to the exact official Mithril .deb retained outside the checkout
-        required: true
-        type: string
-      out_of_band_mithril_client_deb_sha256:
-        description: SHA-256 from the independently approved Mithril package record
-        required: true
-        type: string
-      mithril_vkey_path:
-        description: Absolute path to the independently obtained release-preprod Genesis Verification Key outside the checkout
-        required: true
-        type: string
-      out_of_band_genesis_vkey_sha256:
-        description: SHA-256 from the independently approved out-of-band trust-anchor record
-        required: true
-        type: string
       cardano_backend:
         description: Cardano ledger backend selected for the independent node
         required: true
@@ -75,6 +51,7 @@ jobs:
   independent-host-preflight:
     name: Measure independent Linux host and validate external attestations
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    environment: m1b-independent-cardano-preprod
     runs-on: [self-hosted, linux, x64, m1b-independent-cardano-preprod]
     timeout-minutes: 15
     steps:
@@ -95,12 +72,12 @@ jobs:
 
       - name: Measure host and validate out-of-repository evidence
         env:
-          M1B_RESTORE_ROOT: ${{ inputs.restore_root }}
-          M1B_HOST_ATTESTATION_PATH: ${{ inputs.host_attestation_path }}
-          M1B_MITHRIL_CLIENT_DEB_PATH: ${{ inputs.mithril_client_deb_path }}
-          M1B_MITHRIL_CLIENT_DEB_SHA256_OUT_OF_BAND: ${{ inputs.out_of_band_mithril_client_deb_sha256 }}
-          M1B_MITHRIL_VKEY_PATH: ${{ inputs.mithril_vkey_path }}
-          M1B_MITHRIL_VKEY_SHA256_OUT_OF_BAND: ${{ inputs.out_of_band_genesis_vkey_sha256 }}
+          M1B_RESTORE_ROOT: ${{ secrets.M1B_RESTORE_ROOT }}
+          M1B_HOST_ATTESTATION_PATH: ${{ secrets.M1B_HOST_ATTESTATION_PATH }}
+          M1B_MITHRIL_CLIENT_DEB_PATH: ${{ secrets.M1B_MITHRIL_CLIENT_DEB_PATH }}
+          M1B_MITHRIL_CLIENT_DEB_SHA256_OUT_OF_BAND: ${{ secrets.M1B_MITHRIL_CLIENT_DEB_SHA256_OUT_OF_BAND }}
+          M1B_MITHRIL_VKEY_PATH: ${{ secrets.M1B_MITHRIL_VKEY_PATH }}
+          M1B_MITHRIL_VKEY_SHA256_OUT_OF_BAND: ${{ secrets.M1B_MITHRIL_VKEY_SHA256_OUT_OF_BAND }}
           M1B_CARDANO_BACKEND: ${{ inputs.cardano_backend }}
         shell: bash
         run: |
