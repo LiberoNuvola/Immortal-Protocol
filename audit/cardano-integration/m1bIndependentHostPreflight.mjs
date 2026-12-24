@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 export const M1B_INDEPENDENT_HOST_PROFILE = Object.freeze({
   cardanoNodeMinimum: '11.2.4',
   mithrilClientVersion: '0.14.5+bf2724d',
+  mithrilClientDebPackageName: 'mithril-client-cli',
   mithrilClientDebSha256: 'd2235cfcb7fa349ded7f33fafa26edf21b3ef735e7f359d87da63e8633424133',
   genesisVerificationKeySha256: '90da9b6ce771e659b7e3386205a33a4f322cf89d0cb2e00d0a4870a78dcb88df',
   minimumCpuCores: 2,
@@ -34,7 +35,7 @@ function inside(parent, candidate) {
 }
 
 function parseVersion(value, label) {
-  const match = String(value).match(/(?:^|\s)(\d+)\.(\d+)\.(\d+)(?:\s|$|[-+])/)
+  const match = String(value).match(/(?:^|\s)(\d+)\.(\d+)\.(\d+)(?:\s|$|\+)/)
   if (!match) fail('M1B_PREFLIGHT_VERSION_UNPARSEABLE:' + label)
   return match.slice(1).map(Number)
 }
@@ -44,6 +45,27 @@ function compareVersions(left, right) {
     if (left[index] !== right[index]) return left[index] - right[index]
   }
   return 0
+}
+
+function mithrilPackageIdentityMatchesDeb(input) {
+  const packageVersionPrefix = M1B_INDEPENDENT_HOST_PROFILE.mithrilClientVersion + '-'
+  const debPackageVersionMatchesCli = typeof input.packageVersion === 'string' &&
+    (input.packageVersion === M1B_INDEPENDENT_HOST_PROFILE.mithrilClientVersion ||
+      input.packageVersion.startsWith(packageVersionPrefix))
+  return input.packageName === M1B_INDEPENDENT_HOST_PROFILE.mithrilClientDebPackageName &&
+    input.installedPackageName === input.packageName &&
+    input.installedPackageStatus === 'install ok installed' &&
+    input.installedPackageVersion === input.packageVersion &&
+    input.packageArchitecture === 'amd64' &&
+    input.installedPackageArchitecture === input.packageArchitecture &&
+    debPackageVersionMatchesCli
+}
+
+export function isMithrilClientPackageProvenanceValid(input) {
+  return Boolean(input && typeof input === 'object' &&
+    mithrilPackageIdentityMatchesDeb(input) &&
+    input.binaryOwnedByPackage === true &&
+    input.binaryMatchesPackagePayload === true)
 }
 
 function addCheck(checks, id, passed, observed, requirement) {
@@ -113,18 +135,15 @@ export function evaluateM1BIndependentHostPreflight(input) {
   check('mithril_client_version', mithrilVersionMatch?.[1] === M1B_INDEPENDENT_HOST_PROFILE.mithrilClientVersion,
     input.mithrilClientVersion, 'Exact CLI version token ' + M1B_INDEPENDENT_HOST_PROFILE.mithrilClientVersion)
 
-  const packageVersionPrefix = M1B_INDEPENDENT_HOST_PROFILE.mithrilClientVersion + '-'
-  const debPackageVersionMatchesCli = typeof input.mithrilClientDebPackageVersion === 'string' &&
-    (input.mithrilClientDebPackageVersion === M1B_INDEPENDENT_HOST_PROFILE.mithrilClientVersion ||
-      input.mithrilClientDebPackageVersion.startsWith(packageVersionPrefix))
-  const installedPackageMatchesDeb = typeof input.mithrilClientDebPackageName === 'string' &&
-    input.mithrilClientDebPackageName.length > 0 &&
-    input.mithrilClientInstalledPackageName === input.mithrilClientDebPackageName &&
-    input.mithrilClientInstalledPackageStatus === 'install ok installed' &&
-    input.mithrilClientInstalledPackageVersion === input.mithrilClientDebPackageVersion &&
-    input.mithrilClientDebPackageArchitecture === 'amd64' &&
-    input.mithrilClientInstalledPackageArchitecture === input.mithrilClientDebPackageArchitecture &&
-    debPackageVersionMatchesCli
+  const installedPackageMatchesDeb = mithrilPackageIdentityMatchesDeb({
+    packageName: input.mithrilClientDebPackageName,
+    packageVersion: input.mithrilClientDebPackageVersion,
+    packageArchitecture: input.mithrilClientDebPackageArchitecture,
+    installedPackageName: input.mithrilClientInstalledPackageName,
+    installedPackageVersion: input.mithrilClientInstalledPackageVersion,
+    installedPackageArchitecture: input.mithrilClientInstalledPackageArchitecture,
+    installedPackageStatus: input.mithrilClientInstalledPackageStatus
+  })
   check('mithril_client_installed_package_matches_deb', installedPackageMatchesDeb,
     {
       debPackageName: input.mithrilClientDebPackageName,
@@ -147,7 +166,10 @@ export function evaluateM1BIndependentHostPreflight(input) {
 
   check('genesis_vkey_digest', input.genesisVkeySha256 === M1B_INDEPENDENT_HOST_PROFILE.genesisVerificationKeySha256 &&
     input.outOfBandGenesisVkeySha256 === M1B_INDEPENDENT_HOST_PROFILE.genesisVerificationKeySha256,
-    { observedSha256: input.genesisVkeySha256, separatelySuppliedSha256: input.outOfBandGenesisVkeySha256 },
+    {
+      observedSha256: input.genesisVkeySha256,
+      separatelySuppliedDigestMatchesPinned: input.outOfBandGenesisVkeySha256 === M1B_INDEPENDENT_HOST_PROFILE.genesisVerificationKeySha256
+    },
     'The VKey file SHA-256 and separately supplied out-of-band digest must both match the approved release-preprod key')
   check('genesis_vkey_outside_checkout', input.genesisVkeyOutsideCheckout === true,
     input.genesisVkeyOutsideCheckout, 'The independently obtained VKey file must resolve outside the repository checkout')
@@ -380,6 +402,14 @@ function inspectExternalFile(filePath, repoRoot, modePolicy) {
   return { resolved, mode: (linkInfo.mode & 0o777).toString(8).padStart(3, '0') }
 }
 
+export function parseM1BAttestationJson(attestationText) {
+  try {
+    return JSON.parse(attestationText)
+  } catch {
+    fail('M1B_PREFLIGHT_ATTESTATION_JSON_INVALID')
+  }
+}
+
 function validateAttestation(value) {
   const required = [
     'schema', 'hostId', 'providerOrPhysicalHost', 'regionOrSite', 'osImage',
@@ -454,13 +484,16 @@ export function collectM1BIndependentHostPreflight(env = process.env) {
   const outOfBandGenesisVkeySha256 = String(env.M1B_MITHRIL_VKEY_SHA256_OUT_OF_BAND || '').trim().toLowerCase()
   const attestationFile = inspectExternalFile(env.M1B_HOST_ATTESTATION_PATH || '', repoRoot, 'private')
   const attestationText = readFileSync(attestationFile.resolved, 'utf8')
-  const attestation = validateAttestation(JSON.parse(attestationText))
+  const attestation = validateAttestation(parseM1BAttestationJson(attestationText))
   const attestationStat = lstatSync(attestationFile.resolved)
   if (attestationStat.uid !== process.getuid()) fail('M1B_PREFLIGHT_ATTESTATION_OWNER_MISMATCH')
 
   const cardano = inspectExecutable(env.CARDANO_NODE_BIN || 'cardano-node', ['--version'])
   const mithrilExecutable = resolveExecutable(env.MITHRIL_CLIENT_BIN || 'mithril-client')
   const mithrilPackage = inspectMithrilClientPackage(mithrilClientDebBytes, mithrilClientDebSha256, mithrilExecutable)
+  if (!isMithrilClientPackageProvenanceValid(mithrilPackage)) {
+    fail('M1B_PREFLIGHT_MITHRIL_PACKAGE_PROVENANCE_REJECTED')
+  }
   const mithril = inspectExecutable(mithrilExecutable, ['--version'])
   const cpu = cpus()
   const frequencies = cpu.map(core => core.speed).filter(value => Number.isFinite(value) && value > 0)
@@ -526,11 +559,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     main()
   } catch (error) {
-    process.stderr.write(JSON.stringify({
-      status: 'BLOCKED',
-      code: error.code ?? 'M1B_PREFLIGHT_ERROR',
-      message: String(error.message ?? error).slice(0, 1000)
-    }, null, 2) + '\n')
+    const code = typeof error?.code === 'string' && /^M1B_PREFLIGHT_[A-Z0-9_:-]+$/.test(error.code)
+      ? error.code
+      : 'M1B_PREFLIGHT_ERROR'
+    process.stderr.write(JSON.stringify({ status: 'BLOCKED', code }, null, 2) + '\n')
     process.exitCode = 1
   }
 }

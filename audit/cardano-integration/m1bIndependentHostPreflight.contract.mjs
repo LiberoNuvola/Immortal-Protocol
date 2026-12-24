@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs'
 
 import {
   M1B_INDEPENDENT_HOST_PROFILE,
-  evaluateM1BIndependentHostPreflight
+  evaluateM1BIndependentHostPreflight,
+  isMithrilClientPackageProvenanceValid,
+  parseM1BAttestationJson
 } from './m1bIndependentHostPreflight.mjs'
 
 function validInput(overrides = {}) {
@@ -94,7 +96,8 @@ test('enforces CPU, 24 GB RAM, 300 GB free disk and Cardano node minimum', () =>
     [{ memoryBytes: 8 * 1024 ** 3, backend: 'OnDisk' }, 'memory_24gb'],
     [{ freeDiskBytes: 299_999_999_999 }, 'restore_disk_free'],
     [{ restoreFilesystemWritable: false }, 'restore_filesystem_writable'],
-    [{ cardanoNodeVersion: 'cardano-node 11.2.3' }, 'cardano_node_version']
+    [{ cardanoNodeVersion: 'cardano-node 11.2.3' }, 'cardano_node_version'],
+    [{ cardanoNodeVersion: 'cardano-node 11.2.4-rc1' }, 'cardano_node_version']
   ]
   for (const [override, blocker] of cases) {
     const report = evaluateM1BIndependentHostPreflight(validInput(override))
@@ -127,6 +130,61 @@ test('requires exact Mithril CLI token, installed package identity and executabl
 
   const wrongKey = evaluateM1BIndependentHostPreflight(validInput({ outOfBandGenesisVkeySha256: 'd'.repeat(64) }))
   assert.ok(wrongKey.blockers.includes('genesis_vkey_digest'))
+})
+
+test('rejects Mithril package provenance before executing the selected binary', () => {
+  const validPackage = {
+    packageName: 'mithril-client-cli',
+    packageVersion: '0.14.5+bf2724d-1',
+    packageArchitecture: 'amd64',
+    installedPackageName: 'mithril-client-cli',
+    installedPackageVersion: '0.14.5+bf2724d-1',
+    installedPackageArchitecture: 'amd64',
+    installedPackageStatus: 'install ok installed',
+    binaryOwnedByPackage: true,
+    binaryMatchesPackagePayload: true
+  }
+  assert.equal(isMithrilClientPackageProvenanceValid(validPackage), true)
+  for (const field of ['binaryOwnedByPackage', 'binaryMatchesPackagePayload']) {
+    assert.equal(isMithrilClientPackageProvenanceValid({ ...validPackage, [field]: false }), false)
+  }
+  assert.equal(isMithrilClientPackageProvenanceValid({
+    ...validPackage,
+    packageVersion: '0.14.4-1',
+    installedPackageVersion: '0.14.4-1'
+  }), false)
+  assert.equal(isMithrilClientPackageProvenanceValid({
+    ...validPackage,
+    installedPackageStatus: 'deinstall ok config-files'
+  }), false)
+
+  const source = readFileSync(new URL('./m1bIndependentHostPreflight.mjs', import.meta.url), 'utf8')
+  const collect = source.slice(source.indexOf('export function collectM1BIndependentHostPreflight'))
+  const provenanceGate = collect.indexOf('if (!isMithrilClientPackageProvenanceValid(mithrilPackage))')
+  const versionExecution = collect.indexOf("inspectExecutable(mithrilExecutable, ['--version'])")
+  assert.ok(provenanceGate >= 0)
+  assert.ok(versionExecution > provenanceGate, 'Mithril must not be executed before provenance is accepted')
+})
+
+test('malformed attestation JSON reports a fixed code without private source text', () => {
+  const privateMarker = 'PRIVATE-HOST-IDENTIFIER'
+  assert.throws(
+    () => parseM1BAttestationJson('{"hostId": ' + privateMarker + '}'),
+    error => error.code === 'M1B_PREFLIGHT_ATTESTATION_JSON_INVALID' &&
+      !String(error.message).includes(privateMarker)
+  )
+})
+
+test('blocked VKey digest reports do not disclose the supplied out-of-band value', () => {
+  const suppliedDigest = 'f'.repeat(64)
+  const report = evaluateM1BIndependentHostPreflight(validInput({
+    outOfBandGenesisVkeySha256: suppliedDigest
+  }))
+  const serialized = JSON.stringify(report)
+  assert.ok(report.blockers.includes('genesis_vkey_digest'))
+  assert.equal(serialized.includes(suppliedDigest), false)
+  const digestCheck = report.checks.find(item => item.id === 'genesis_vkey_digest')
+  assert.equal(digestCheck.observed.separatelySuppliedDigestMatchesPinned, false)
 })
 
 test('requires external host and operator identities to be distinct and independently reviewable', () => {
