@@ -140,6 +140,9 @@ jobs:
       - name: Test Yaci cluster timing evidence capture
         run: node --test audit/cardano-integration/record-yaci-cluster-info.node.mjs
 
+      - name: Test Yaci evaluation response capture
+        run: node --test audit/cardano-integration/capture-yaci-evaluation-http.node.mjs
+
       - name: Start isolated Cardano devnet
         run: |
           mkdir -p audit/yaci-evidence
@@ -187,7 +190,7 @@ jobs:
         run: node --import tsx/esm audit/cardano-integration/evolution-cost-model-probe.ts
 
       - name: Execute V3 carrier against native Cardano ledger
-        run: node --import tsx/esm audit/cardano-integration/v3-carrier-ledger-probe.mts
+        run: node --import tsx/esm --import ./audit/cardano-integration/capture-yaci-evaluation-http.preload.mjs audit/cardano-integration/v3-carrier-ledger-probe.mts
 
       - name: Execute real economic Reveal transition trace
         run: node --import tsx/esm audit/cardano-integration/reveal-ledger-trace.ts
