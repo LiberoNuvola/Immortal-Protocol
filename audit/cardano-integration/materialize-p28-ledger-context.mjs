@@ -113,6 +113,36 @@ if (!Number.isInteger(protocolMajor) || protocolMajor !== 11) {
 }
 const epochLatest = await requireFile(EVIDENCE_DIR + '/epoch-latest.json')
 const yaciInfo = (await requireFile(EVIDENCE_DIR + '/yaci-devkit-info.txt')).toString('utf8')
+const yaciTimingSource = await readJson(EVIDENCE_DIR + '/yaci-cluster-info-source.json')
+const yaciTimingRaw = await requireFile(EVIDENCE_DIR + '/yaci-cluster-info-raw.json')
+if (sha256(yaciTimingRaw) !== yaciTimingSource?.source?.rawResponseSha256) {
+  throw new Error('Yaci DevKit admin timing response SHA-256 mismatch')
+}
+const yaciTimingRawJson = JSON.parse(yaciTimingRaw.toString('utf8'))
+const exactTiming = {
+  startTime: yaciTimingRawJson.startTime,
+  epochLength: yaciTimingRawJson.epochLength,
+  slotLength: yaciTimingRawJson.slotLength,
+}
+if (!Number.isSafeInteger(exactTiming.startTime) || exactTiming.startTime < 0 ||
+    !Number.isSafeInteger(exactTiming.epochLength) || exactTiming.epochLength <= 0 ||
+    typeof exactTiming.slotLength !== 'number' || !Number.isFinite(exactTiming.slotLength) || exactTiming.slotLength <= 0) {
+  throw new Error('Yaci DevKit admin timing response has invalid exact timing fields')
+}
+for (const field of ['startTime', 'epochLength', 'slotLength']) {
+  if (yaciTimingSource?.clusterInfo?.[field] !== exactTiming[field]) {
+    throw new Error('Yaci DevKit timing source metadata mismatch: ' + field)
+  }
+}
+const expectedTimingText = [
+  '[💡 Slot Length] ' + String(exactTiming.slotLength) + ' sec',
+  '[💡 Start Time] ' + String(exactTiming.startTime),
+  '[💡 Epoch Length] ' + String(exactTiming.epochLength),
+  '',
+].join('\\n')
+if (yaciInfo !== expectedTimingText) {
+  throw new Error('Yaci DevKit timing compatibility rendering mismatch')
+}
 
 const genesisResponse = await fetch(API + '/genesis')
 if (!genesisResponse.ok) throw new Error('Yaci /genesis failed: HTTP ' + genesisResponse.status)
@@ -172,11 +202,14 @@ await writeFile(
       endpoint: '/epochs/latest',
       apiBase: API,
       yaciDevkitInfo: 'yaci-devkit-info.txt',
+      yaciDevkitInfoSource: 'yaci-cluster-info-source.json',
+      yaciDevkitInfoRawResponse: 'yaci-cluster-info-raw.json',
     },
     latestEpochResponse: JSON.parse(epochLatest.toString('utf8')),
     genesisResponse,
     yaciDevkitInfo,
-    sourceOfTruth: 'Yaci /genesis structured response + exact Slot Length from yaci-devkit info',
+    timingSourceEvidence: yaciTimingSource,
+    sourceOfTruth: 'Yaci /genesis structured response + exact ClusterInfo timing from the Yaci DevKit admin API; raw response and SHA-256 are retained in the evidence packet',
   }, null, 2) + '\n',
 )
 
@@ -188,14 +221,26 @@ await writeFile(
       endpoint: '/genesis',
       apiBase: API,
       yaciDevkitInfo: 'yaci-devkit-info.txt',
+      yaciDevkitInfoSource: 'yaci-cluster-info-source.json',
+      yaciDevkitInfoRawResponse: 'yaci-cluster-info-raw.json',
     },
     startTimeRaw: String(genesis.system_start),
     genesisSystemStart: genesis.system_start,
     rawInfo: yaciInfo,
+    timingSourceEvidence: yaciTimingSource,
   }, null, 2) + '\n',
 )
 
-const files = ['tx.cbor', 'utxo.json', 'pparams.json', 'epoch-info.json', 'system-start.json']
+const files = [
+  'tx.cbor',
+  'utxo.json',
+  'pparams.json',
+  'epoch-info.json',
+  'system-start.json',
+  'yaci-devkit-info.txt',
+  'yaci-cluster-info-source.json',
+  'yaci-cluster-info-raw.json',
+]
 const hashes = {}
 for (const file of files) hashes[file] = sha256(await readFile(EVIDENCE_DIR + '/' + file))
 
@@ -218,6 +263,9 @@ const manifest = {
     transaction_utxos_endpoint: API + '/txs/' + txHash + '/utxos',
     protocol_parameters_file: 'reveal-protocol-parameters.json',
     timing_file: 'yaci-devkit-info.txt',
+    timing_source_file: 'yaci-cluster-info-source.json',
+    timing_raw_response_file: 'yaci-cluster-info-raw.json',
+    timing_source_endpoint: yaciTimingSource?.source?.endpoint ?? null,
     epoch_file: 'epoch-latest.json',
   },
   acquired_at: new Date().toISOString(),
