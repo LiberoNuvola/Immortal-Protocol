@@ -43,7 +43,11 @@ function loadEnvelope(path, label) {
 }
 
 function txOutRefData(utxo) {
-  return new Constr(0, [utxo.txHash, BigInt(utxo.outputIndex)]);
+  // Plutus V2 TxOutRef serializes as TxOutRef(TxId(bytes), outputIndex).
+  return new Constr(0, [
+    new Constr(0, [utxo.txHash]),
+    BigInt(utxo.outputIndex),
+  ]);
 }
 
 function tokenNameData() {
