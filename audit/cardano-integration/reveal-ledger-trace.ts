@@ -678,7 +678,8 @@ try {
   await signedReveal.submit()
 } catch (error) {
   replayError = error instanceof Error ? error.message : String(error)
-  if (!/BadInputsUTxO|BadInputs.*UTxO/i.test(replayError)) {
+  const providerErrorCode = (error as any)?.data?.code ?? (error as any)?.code
+  if (providerErrorCode !== 'BadInputsUTxO') {
     throw new Error('Reveal replay gate failed: a Cardano spent-input rejection was not demonstrated', { cause: error })
   }
   replayRejected = true
