@@ -187,7 +187,7 @@ await writeFile(
     source: {
       endpoint: '/genesis',
       apiBase: API,
-      yaciDevkitInfo: 'yaci-devkit-info.txt',
+      genesisFile: 'genesis.json',
     },
     startTimeRaw: String(genesis.system_start),
     genesisSystemStart: genesis.system_start,
