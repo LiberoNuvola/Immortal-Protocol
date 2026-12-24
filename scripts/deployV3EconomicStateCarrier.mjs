@@ -47,7 +47,7 @@ function txOutRefData(utxo) {
 }
 
 function tokenNameData() {
-  return new Constr(0, [CARRIER_NAME_HEX]);
+  return CARRIER_NAME_HEX;
 }
 
 function boolData(value) {
