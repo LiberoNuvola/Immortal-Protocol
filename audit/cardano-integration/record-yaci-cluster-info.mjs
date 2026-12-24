@@ -108,6 +108,7 @@ export async function recordYaciClusterInfo({
   const timingText = formatYaciTimingInfo(captured.info)
   const timingFile = resolve(outputDir, 'yaci-devkit-info.txt')
   const sourceFile = resolve(outputDir, 'yaci-cluster-info-source.json')
+  const rawResponseFile = resolve(outputDir, 'yaci-cluster-info-raw.json')
 
   const sourceEvidence = {
     schema: 'IMMORTAL-YACI-CLUSTER-TIMING-SOURCE-v1',
@@ -118,6 +119,7 @@ export async function recordYaciClusterInfo({
       contentType: captured.contentType,
       rawResponseSha256: captured.rawBodySha256,
       rawResponseBytes: captured.rawBodyBytes,
+      rawResponseFile: 'yaci-cluster-info-raw.json',
     },
     capturedAt: now().toISOString(),
     clusterInfo: captured.info,
@@ -128,6 +130,7 @@ export async function recordYaciClusterInfo({
   }
 
   await writeFile(timingFile, timingText, 'utf8')
+  await writeFile(rawResponseFile, captured.rawBody)
   await writeFile(sourceFile, JSON.stringify(sourceEvidence, null, 2) + '\n', 'utf8')
 
   return {
@@ -136,6 +139,7 @@ export async function recordYaciClusterInfo({
     sourceResponseSha256: captured.rawBodySha256,
     timingFile: 'yaci-devkit-info.txt',
     sourceFile: 'yaci-cluster-info-source.json',
+    rawResponseFile: 'yaci-cluster-info-raw.json',
     startTime: captured.info.startTime,
     epochLength: captured.info.epochLength,
     slotLength: captured.info.slotLength,
