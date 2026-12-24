@@ -46,6 +46,7 @@ jobs:
 
       - name: Setup Haskell for fresh validator artifacts
         uses: haskell-actions/setup@v2
+        timeout-minutes: 15
         with:
           ghc-version: '9.6.7'
           cabal-version: '3.12.1.0'
