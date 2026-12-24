@@ -29,10 +29,10 @@ This baseline is now the active coordination reference through AGENTS.md. It doe
 
 Repository: LiberoNuvola/Immortal-Protocol.
 
-| Ref | Snapshot SHA | Purpose / verified state |
+| Ref | Verified integration point | Purpose / verified state |
 |---|---|---|
 | main | b6abdff453ce45c8ba8fbf4de425ced9b7825f32 | Protected curated release snapshot; no direct development |
-| work/immortal-green-closure | 16b7b1b52cf6a35219cedc24a2deef7f5823b475 | Shared A/B integration lane; current HEAD after documentation-only PR #65; one writer at a time; branch API reports not protected |
+| work/immortal-green-closure | PR #65 squash merge `16b7b1b52cf6a35219cedc24a2deef7f5823b475` | Shared A/B integration lane; later documentation-only activation commits may advance HEAD; refetch exact HEAD at each task start; one writer at a time; branch API reports not protected |
 | work/b3-materios-provenance-evidence | refresh exact SHA at task start | Agent C lane only |
 | docs/coordination-baseline-2026-12-24 | created from work SHA 44333526e1f2774fac119f208e13d721df2bffab | This documentation-only proposal; no technical code changes |
 
