@@ -90,6 +90,8 @@ export function evaluateM1BIndependentHostPreflight(input) {
     input.memoryBytes, '>= 24,000,000,000 bytes RAM. The upstream 8 GB OnDisk figure remains pending confirmation and is not accepted as a reduced threshold.')
   check('restore_disk_free', Number.isFinite(input.freeDiskBytes) && input.freeDiskBytes >= M1B_INDEPENDENT_HOST_PROFILE.minimumFreeDiskBytes,
     input.freeDiskBytes, '>= 300,000,000,000 bytes free on the filesystem that will hold the node database')
+  check('restore_filesystem_writable', input.restoreFilesystemWritable === true,
+    input.restoreFilesystemWritable, 'The runner identity must be able to create and remove files on the actual restore filesystem')
   if (Number.isFinite(input.freeDiskBytes) && input.freeDiskBytes < M1B_INDEPENDENT_HOST_PROFILE.recommendedFreeDiskBytes) {
     reviewItems.push({
       id: 'recommended_disk_headroom',
@@ -202,6 +204,7 @@ export function evaluateM1BIndependentHostPreflight(input) {
       minimumReportedCpuMHz: Number.isFinite(input.minimumCpuMHz) ? input.minimumCpuMHz : null,
       totalMemoryBytes: input.memoryBytes,
       restoreFilesystemFreeBytes: input.freeDiskBytes,
+      restoreFilesystemWritable: input.restoreFilesystemWritable === true,
       cardanoNodeVersion: input.cardanoNodeVersion,
       cardanoNodeBinarySha256: input.cardanoNodeBinarySha256,
       mithrilClientVersion: input.mithrilClientVersion,
@@ -400,6 +403,24 @@ function validateAttestation(value) {
   }
 }
 
+function probeRestoreFilesystemWritable(restoreRoot) {
+  let probeDirectory
+  try {
+    probeDirectory = mkdtempSync(path.join(restoreRoot, '.m1b-preflight-write-'))
+    writeFileSync(path.join(probeDirectory, 'write-probe'), 'm1b-preflight-write-probe', {
+      flag: 'wx',
+      mode: 0o600
+    })
+  } catch (error) {
+    fail('M1B_PREFLIGHT_RESTORE_ROOT_NOT_WRITABLE',
+      String(error.message ?? error))
+  } finally {
+    if (probeDirectory) rmSync(probeDirectory, { recursive: true, force: true })
+  }
+  return true
+}
+
+
 export function collectM1BIndependentHostPreflight(env = process.env) {
   if (process.platform !== 'linux') fail('M1B_PREFLIGHT_LINUX_REQUIRED')
   if (process.arch !== 'x64') fail('M1B_PREFLIGHT_X64_REQUIRED')
@@ -414,6 +435,7 @@ export function collectM1BIndependentHostPreflight(env = process.env) {
   }
   const restoreRoot = realpathSync(restoreRootInput)
   if (inside(repoRoot, restoreRoot)) fail('M1B_PREFLIGHT_RESTORE_ROOT_MUST_BE_OUTSIDE_CHECKOUT')
+  const restoreFilesystemWritable = probeRestoreFilesystemWritable(restoreRoot)
   const fsInfo = statfsSync(restoreRoot, { bigint: true })
   const freeDiskBytes = Number(fsInfo.bavail * fsInfo.bsize)
 
@@ -453,6 +475,7 @@ export function collectM1BIndependentHostPreflight(env = process.env) {
     minimumCpuMHz: frequencies.length === cpu.length ? Math.min(...frequencies) : null,
     memoryBytes: totalmem(),
     freeDiskBytes,
+    restoreFilesystemWritable,
     cardanoNodeVersion: cardano.version,
     cardanoNodeBinarySha256: cardano.sha256,
     mithrilClientVersion: mithril.version,
