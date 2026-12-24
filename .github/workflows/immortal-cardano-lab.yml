@@ -147,12 +147,12 @@ jobs:
         timeout-minutes: 15
         # Download returns from the command but Spring Shell remains interactive.
         # Feed the explicit exit command so the npm launcher can terminate cleanly.
-        run: printf 'exit\\n' | yaci-devkit download --component ogmios
+        run: printf 'exit\n' | yaci-devkit download --component ogmios
 
       - name: Download Yaci Store binary
         timeout-minutes: 120
         # Close the Spring Shell after the download command completes.
-        run: printf 'exit\\n' | yaci-devkit download --component yaci-store
+        run: printf 'exit\n' | yaci-devkit download --component yaci-store
 
       - name: Start isolated Cardano devnet with Ogmios enabled
         run: |
