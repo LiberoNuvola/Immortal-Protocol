@@ -222,7 +222,7 @@ jobs:
           echo "$response" | tee audit/yaci-evidence/devnet-create-response.txt
           [[ "$response" == "true" ]] || {
             echo "Yaci DevKit failed to create Ogmios-backed devnet."
-            tail -n 160 audit/yaci-evidence/yaci.log || true
+            echo "Yaci startup details retained for sanitized post-run evidence."
             exit 1
           }
 
