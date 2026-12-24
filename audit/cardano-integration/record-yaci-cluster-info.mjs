@@ -65,15 +65,35 @@ export async function recordYaciClusterInfo({
 
   let captured
   let lastError = 'YACI_ADMIN_CLUSTER_INFO_UNAVAILABLE'
+  const readinessEndpoint = endpoint.replace(/\\/?$/, '/status')
 
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
+      const readinessResponse = await fetchImpl(readinessEndpoint, {
+        headers: { accept: 'text/plain, application/json' },
+        signal: AbortSignal.timeout(requestTimeoutMs),
+      })
+
+      if (!readinessResponse.ok) {
+        lastError = 'YACI_ADMIN_READINESS_HTTP_' + readinessResponse.status
+      } else {
+        const readinessBody = (await readinessResponse.text()).trim()
+        const readinessStatus = readinessBody.replace(/^"(.*)"$/, '$1')
+        if (readinessStatus !== 'initialized') {
+          lastError = 'YACI_ADMIN_DEVNET_NOT_INITIALIZED'
+          if (attempt < attempts && retryDelayMs > 0) await sleep(retryDelayMs)
+          continue
+        }
+      }
+
       const response = await fetchImpl(endpoint, {
         headers: { accept: 'application/json' },
         signal: AbortSignal.timeout(requestTimeoutMs),
       })
 
-      if (!response.ok) {
+      if (!readinessResponse.ok) {
+        // Retry until the DevKit admin API is reachable.
+      } else if (!response.ok) {
         lastError = 'YACI_ADMIN_HTTP_' + response.status
       } else {
         const rawBody = Buffer.from(await response.arrayBuffer())
@@ -115,6 +135,8 @@ export async function recordYaciClusterInfo({
     source: {
       kind: 'Yaci DevKit admin API ClusterInfo GET',
       endpoint,
+      readinessEndpoint,
+      readinessStatus: 'initialized',
       httpStatus: captured.httpStatus,
       contentType: captured.contentType,
       rawResponseSha256: captured.rawBodySha256,
