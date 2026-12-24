@@ -65,7 +65,7 @@ export async function recordYaciClusterInfo({
 
   let captured
   let lastError = 'YACI_ADMIN_CLUSTER_INFO_UNAVAILABLE'
-  const readinessEndpoint = endpoint.replace(/\\/?$/, '/status')
+  const readinessEndpoint = endpoint.endsWith('/') ? endpoint + 'status' : endpoint + '/status'
 
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
@@ -76,14 +76,16 @@ export async function recordYaciClusterInfo({
 
       if (!readinessResponse.ok) {
         lastError = 'YACI_ADMIN_READINESS_HTTP_' + readinessResponse.status
-      } else {
-        const readinessBody = (await readinessResponse.text()).trim()
-        const readinessStatus = readinessBody.replace(/^"(.*)"$/, '$1')
-        if (readinessStatus !== 'initialized') {
-          lastError = 'YACI_ADMIN_DEVNET_NOT_INITIALIZED'
-          if (attempt < attempts && retryDelayMs > 0) await sleep(retryDelayMs)
-          continue
-        }
+        if (attempt < attempts && retryDelayMs > 0) await sleep(retryDelayMs)
+        continue
+      }
+
+      const readinessBody = (await readinessResponse.text()).trim()
+      const readinessStatus = readinessBody.replace(/^"(.*)"$/, '$1')
+      if (readinessStatus !== 'initialized') {
+        lastError = 'YACI_ADMIN_DEVNET_NOT_INITIALIZED'
+        if (attempt < attempts && retryDelayMs > 0) await sleep(retryDelayMs)
+        continue
       }
 
       const response = await fetchImpl(endpoint, {
@@ -91,9 +93,7 @@ export async function recordYaciClusterInfo({
         signal: AbortSignal.timeout(requestTimeoutMs),
       })
 
-      if (!readinessResponse.ok) {
-        // Retry until the DevKit admin API is reachable.
-      } else if (!response.ok) {
+      if (!response.ok) {
         lastError = 'YACI_ADMIN_HTTP_' + response.status
       } else {
         const rawBody = Buffer.from(await response.arrayBuffer())
@@ -107,6 +107,7 @@ export async function recordYaciClusterInfo({
         captured = {
           rawBodySha256: createHash('sha256').update(rawBody).digest('hex'),
           rawBodyBytes: rawBody.length,
+          rawBody,
           info: validateYaciClusterInfo(parsed),
           httpStatus: response.status,
           contentType: response.headers.get('content-type'),
