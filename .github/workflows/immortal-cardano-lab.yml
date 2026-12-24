@@ -191,7 +191,7 @@ jobs:
             test -n "$binary"
             install -m 0755 "$binary" "$store_home/yaci-store-$variant"
             test -x "$store_home/yaci-store-$variant"
-            "$store_home/yaci-store-$variant" --version || true
+            file "$store_home/yaci-store-$variant"
           done
 
           {
