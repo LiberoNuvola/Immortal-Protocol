@@ -49,12 +49,16 @@ if (
 }
 const consumedBySmoke = new Set(smoke.inputRefs.map((ref) => ref.toLowerCase()))
 
-let utxos: Awaited<ReturnType<typeof lucid.wallet.getUtxos>> = []
-for (let attempt = 0; attempt < 30; attempt += 1) {
+const initialUtxos = await lucid.wallet().getUtxos()
+let utxos = initialUtxos.filter(
+  (u) => !consumedBySmoke.has(`${u.txHash.toLowerCase()}#${u.outputIndex}`),
+)
+for (let attempt = 0; attempt < 30 && utxos.length === 0; attempt += 1) {
   const observed = await lucid.wallet().getUtxos()
-  utxos = observed.filter((u) => !consumedBySmoke.has(`${u.txHash.toLowerCase()}#${u.outputIndex}`))
-  if (utxos.length > 0) break
-  await new Promise((resolve) => setTimeout(resolve, 1000))
+  utxos = observed.filter(
+    (u) => !consumedBySmoke.has(`${u.txHash.toLowerCase()}#${u.outputIndex}`),
+  )
+  if (utxos.length === 0) await new Promise((resolve) => setTimeout(resolve, 1000))
 }
 if (utxos.length === 0) {
   throw new Error('V3 ledger probe wallet has no UTxO outside the smoke transaction consumed-input set')
