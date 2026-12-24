@@ -375,7 +375,7 @@ if (typeof oracleRef.datum !== 'string' || oracleRef.datum.length === 0) {
 const additionalOracleUtxo = [[
   {
     transaction: { id: oracleRef.txHash },
-    output: { index: oracleRef.outputIndex },
+    index: oracleRef.outputIndex,
   },
   {
     address: oracleRef.address,
