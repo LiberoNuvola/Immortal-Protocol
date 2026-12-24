@@ -680,7 +680,9 @@ try {
 } catch (error) {
   replayError = error instanceof Error ? error.message : String(error)
   const providerErrorCode = (error as any)?.data?.code ?? (error as any)?.code
-  if (providerErrorCode !== 'BadInputsUTxO') {
+  const providerMessage = error instanceof Error ? error.message : String(error)
+  const yaciSpentInputs = /All inputs are spent\. Transaction has probably already been included/i.test(providerMessage)
+  if (providerErrorCode !== 'BadInputsUTxO' && !yaciSpentInputs) {
     throw new Error('Reveal replay gate failed: a Cardano spent-input rejection was not demonstrated', { cause: error })
   }
   replayRejected = true
