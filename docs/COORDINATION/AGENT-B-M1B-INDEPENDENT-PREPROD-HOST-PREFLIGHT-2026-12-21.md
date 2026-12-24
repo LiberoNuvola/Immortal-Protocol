@@ -28,6 +28,7 @@ A successful preflight means only that measured host prerequisites and required 
 | CPU | At least 2 logical cores; at least 1.6 GHz where the OS reports a reliable frequency |
 | RAM | At least 24,000,000,000 bytes |
 | Free storage | At least 300,000,000,000 bytes on the actual restore filesystem; 350,000,000,000 bytes recommended |
+| Restore filesystem access | The runner user must be able to create and remove a private temporary file on the exact restore filesystem |
 | Cardano node | `cardano-node` >= `11.2.4` |
 | Mithril client | Exact CLI version token `0.14.5+bf2724d`; installed Debian package metadata must match the pinned `.deb`; `dpkg-query` must attribute the resolved executable to that package; installed executable bytes must match the executable extracted from that `.deb` |
 | Mithril Genesis Verification Key | Exact approved SHA-256, loaded from a path outside the repository checkout |
@@ -47,7 +48,7 @@ If the OS cannot report CPU frequency reliably, or a dynamic-clock sample is bel
 
 Prepare these files on the independent Linux host **before** dispatching the workflow:
 
-1. `M1B_RESTORE_ROOT`: an existing, real directory on the dedicated restore filesystem, outside the checkout. Do not place the node database under the Git working tree.
+1. `M1B_RESTORE_ROOT`: an existing, real directory on the dedicated restore filesystem, outside the checkout. The runner user must be able to create files there. Before reporting capacity, the preflight creates and removes a small private write probe on this exact filesystem. Do not place the node database under the Git working tree.
 2. `M1B_MITHRIL_CLIENT_DEB_PATH`: the official `mithril-client-cli_0.14.5+bf2724d-1_amd64.deb` retained outside the checkout. Its file hash must match the separately supplied out-of-band digest.
 3. `M1B_MITHRIL_VKEY_PATH`: the release-preprod Genesis Verification Key obtained independently from the official Mithril network configuration, outside the checkout. The file itself must not be group/world writable.
 4. `M1B_HOST_ATTESTATION_PATH`: a JSON file outside the checkout, owned by the runner user and chmod `0600`.
@@ -163,6 +164,7 @@ A fully reconstructed independent node is an independent computational reference
 ## 7. Non-effects
 
 - No restore or Cardano node startup is performed by this preflight.
+- A small private write-probe directory/file is created and removed under `M1B_RESTORE_ROOT` to verify write access; no database or ledger data is created.
 - No cloud provider, VM, paid instance, or new infrastructure is selected or provisioned.
 - No Preprod/Mainnet wallet, signing key, transaction, or ledger state is mutated.
 - No Mithril ancillary files are included.
