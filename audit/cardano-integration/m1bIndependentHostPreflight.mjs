@@ -294,58 +294,68 @@ function runRequiredCommand(command, args, label) {
   return (String(result.stdout ?? '') + String(result.stderr ?? '')).trim()
 }
 
-function inspectMithrilClientPackage(debPath, installedExecutable) {
-  const fields = ['Package', 'Version', 'Architecture']
-  const debMetadata = Object.fromEntries(fields.map(field => [
-    field,
-    runRequiredCommand('dpkg-deb', ['--field', debPath, field], 'dpkg-deb-' + field)
-  ]))
-  const packageName = debMetadata.Package
-  const packageVersion = debMetadata.Version
-  const packageArchitecture = debMetadata.Architecture
-  if (!packageName || !packageVersion || !packageArchitecture) {
-    fail('M1B_PREFLIGHT_MITHRIL_DEB_CONTROL_METADATA_INVALID')
-  }
-  const dollar = String.fromCharCode(36)
-  const installedStatus = runRequiredCommand('dpkg-query', [
-    '--show', '--showformat=' + dollar + '{Status}', packageName
-  ], 'dpkg-query-installed-status')
-  const installedVersion = runRequiredCommand('dpkg-query', [
-    '--show', '--showformat=' + dollar + '{Version}', packageName
-  ], 'dpkg-query-installed-version')
-  const installedArchitecture = runRequiredCommand('dpkg-query', [
-    '--show', '--showformat=' + dollar + '{Architecture}', packageName
-  ], 'dpkg-query-installed-architecture')
-  const ownershipOutput = runRequiredCommand('dpkg-query', ['--search', installedExecutable], 'dpkg-query-binary-owner')
-  const owners = ownershipOutput.split(/\r?\n/).map(line => {
-    const match = /^([^:]+)(?::[^:]+)?:\s+/.exec(line)
-    return match?.[1]
-  }).filter(Boolean)
-
-  const temporaryRoot = mkdtempSync(path.join(tmpdir(), 'm1b-mithril-deb-'))
-  let binaryMatchesPackagePayload = false
+function inspectMithrilClientPackage(debBytes, expectedDebSha256, installedExecutable) {
+  const packageSnapshotRoot = mkdtempSync(path.join(tmpdir(), 'm1b-mithril-package-'))
+  const packageSnapshotPath = path.join(packageSnapshotRoot, 'mithril-client.deb')
+  let temporaryRoot
   try {
-    runRequiredCommand('dpkg-deb', ['--extract', debPath, temporaryRoot], 'dpkg-deb-extract')
+    // All dpkg-deb operations use this private snapshot, never the mutable external pathname.
+    writeFileSync(packageSnapshotPath, debBytes, { flag: 'wx', mode: 0o600 })
+    const snapshotSha256 = sha256(readFileSync(packageSnapshotPath))
+    if (snapshotSha256 !== expectedDebSha256) {
+      fail('M1B_PREFLIGHT_MITHRIL_DEB_SNAPSHOT_DIGEST_MISMATCH')
+    }
+
+    const fields = ['Package', 'Version', 'Architecture']
+    const debMetadata = Object.fromEntries(fields.map(field => [
+      field,
+      runRequiredCommand('dpkg-deb', ['--field', packageSnapshotPath, field], 'dpkg-deb-' + field)
+    ]))
+    const packageName = debMetadata.Package
+    const packageVersion = debMetadata.Version
+    const packageArchitecture = debMetadata.Architecture
+    if (!packageName || !packageVersion || !packageArchitecture) {
+      fail('M1B_PREFLIGHT_MITHRIL_DEB_CONTROL_METADATA_INVALID')
+    }
+    const dollar = String.fromCharCode(36)
+    const installedStatus = runRequiredCommand('dpkg-query', [
+      '--show', '--showformat=' + dollar + '{Status}', packageName
+    ], 'dpkg-query-installed-status')
+    const installedVersion = runRequiredCommand('dpkg-query', [
+      '--show', '--showformat=' + dollar + '{Version}', packageName
+    ], 'dpkg-query-installed-version')
+    const installedArchitecture = runRequiredCommand('dpkg-query', [
+      '--show', '--showformat=' + dollar + '{Architecture}', packageName
+    ], 'dpkg-query-installed-architecture')
+    const ownershipOutput = runRequiredCommand('dpkg-query', ['--search', installedExecutable], 'dpkg-query-binary-owner')
+    const owners = ownershipOutput.split(/\r?\n/).map(line => {
+      const match = /^([^:]+)(?::[^:]+)?:\s+/.exec(line)
+      return match?.[1]
+    }).filter(Boolean)
+
+    temporaryRoot = mkdtempSync(path.join(tmpdir(), 'm1b-mithril-deb-'))
+    runRequiredCommand('dpkg-deb', ['--extract', packageSnapshotPath, temporaryRoot], 'dpkg-deb-extract')
     const relativeExecutable = installedExecutable.replace(/^\/+/, '')
     const packageExecutable = path.join(temporaryRoot, relativeExecutable)
     if (!existsSync(packageExecutable)) fail('M1B_PREFLIGHT_MITHRIL_BINARY_MISSING_FROM_PINNED_DEB')
     const extractedExecutable = realpathSync(packageExecutable)
     if (!inside(temporaryRoot, extractedExecutable)) fail('M1B_PREFLIGHT_MITHRIL_DEB_EXECUTABLE_ESCAPES_EXTRACTION')
-    binaryMatchesPackagePayload = sha256(readFileSync(installedExecutable)) === sha256(readFileSync(extractedExecutable))
-  } finally {
-    rmSync(temporaryRoot, { recursive: true, force: true })
-  }
+    const binaryMatchesPackagePayload = sha256(readFileSync(installedExecutable)) === sha256(readFileSync(extractedExecutable))
 
-  return {
-    packageName,
-    packageVersion,
-    packageArchitecture,
-    installedPackageName: packageName,
-    installedPackageVersion: installedVersion,
-    installedPackageArchitecture: installedArchitecture,
-    installedPackageStatus: installedStatus,
-    binaryOwnedByPackage: owners.includes(packageName),
-    binaryMatchesPackagePayload
+    return {
+      packageName,
+      packageVersion,
+      packageArchitecture,
+      installedPackageName: packageName,
+      installedPackageVersion: installedVersion,
+      installedPackageArchitecture: installedArchitecture,
+      installedPackageStatus: installedStatus,
+      binaryOwnedByPackage: owners.includes(packageName),
+      binaryMatchesPackagePayload
+    }
+  } finally {
+    if (temporaryRoot) rmSync(temporaryRoot, { recursive: true, force: true })
+    rmSync(packageSnapshotRoot, { recursive: true, force: true })
   }
 }
 
@@ -408,7 +418,8 @@ export function collectM1BIndependentHostPreflight(env = process.env) {
   const freeDiskBytes = Number(fsInfo.bavail * fsInfo.bsize)
 
   const mithrilDebFile = inspectExternalFile(env.M1B_MITHRIL_CLIENT_DEB_PATH || '', repoRoot, 'nonwritable')
-  const mithrilClientDebSha256 = sha256(readFileSync(mithrilDebFile.resolved))
+  const mithrilClientDebBytes = readFileSync(mithrilDebFile.resolved)
+  const mithrilClientDebSha256 = sha256(mithrilClientDebBytes)
   const outOfBandMithrilClientDebSha256 = String(env.M1B_MITHRIL_CLIENT_DEB_SHA256_OUT_OF_BAND || '').trim().toLowerCase()
   if (mithrilClientDebSha256 !== M1B_INDEPENDENT_HOST_PROFILE.mithrilClientDebSha256 ||
       outOfBandMithrilClientDebSha256 !== M1B_INDEPENDENT_HOST_PROFILE.mithrilClientDebSha256) {
@@ -427,7 +438,7 @@ export function collectM1BIndependentHostPreflight(env = process.env) {
 
   const cardano = inspectExecutable(env.CARDANO_NODE_BIN || 'cardano-node', ['--version'])
   const mithrilExecutable = resolveExecutable(env.MITHRIL_CLIENT_BIN || 'mithril-client')
-  const mithrilPackage = inspectMithrilClientPackage(mithrilDebFile.resolved, mithrilExecutable)
+  const mithrilPackage = inspectMithrilClientPackage(mithrilClientDebBytes, mithrilClientDebSha256, mithrilExecutable)
   const mithril = inspectExecutable(mithrilExecutable, ['--version'])
   const cpu = cpus()
   const frequencies = cpu.map(core => core.speed).filter(value => Number.isFinite(value) && value > 0)
