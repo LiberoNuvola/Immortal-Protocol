@@ -60,7 +60,22 @@ describe('Yaci collateral evidence guard', () => {
     )).toThrow(/contains no collateral inputs/)
   })
 
-  it('rejects a UTxO repeated across input classes', () => {
+  it('rejects a UTxO repeated between spending and collateral input classes', () => {
+    expect(() => assertYaciCollateralDisjointness(
+      {
+        inputs: [{ tx_hash: spendingHash, output_index: 0 }],
+        reference_inputs: [{ tx_hash: referenceHash, output_index: 2 }],
+        collateral_inputs: [{ tx_hash: spendingHash, output_index: 0 }],
+      },
+      {
+        spending: [spendingHash + '#0'],
+        reference: [referenceHash + '#2'],
+      },
+      'TEST',
+    )).toThrow(/duplicated UTxO reference across Yaci input classes/)
+  })
+
+  it('rejects a UTxO repeated across spending and reference input classes', () => {
     expect(() => assertYaciCollateralDisjointness(
       {
         inputs: [{ tx_hash: spendingHash, output_index: 0 }],

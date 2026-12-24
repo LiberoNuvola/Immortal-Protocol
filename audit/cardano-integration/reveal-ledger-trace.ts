@@ -538,9 +538,93 @@ if (validatorToScriptHash((poolReferenceInput as any).scriptRef) !== expectedPoo
   throw new Error('B1PrizePool reference script hash mismatch')
 }
 
+// Lucid Evolution 0.6.5 chooses collateral from the full walletInputs
+// array after coin selection, without excluding inputs it has just selected
+// for spending. Keep the two roles disjoint by preparing two dedicated ADA
+// UTxOs: the fee input is explicitly collected, while presetWalletInputs
+// contains only the unspent collateral candidate and coin selection is off.
+const referenceScriptRefs = new Set([
+  ref(prizeReferenceUtxo),
+  ref(poolReferenceUtxo),
+])
+const fundingCandidates = (await lucid.utxosAt(address))
+  .filter((utxo) =>
+    !referenceScriptRefs.has(ref(utxo)) &&
+    !(utxo as any).scriptRef &&
+    Object.keys(utxo.assets).length === 1 &&
+    typeof utxo.assets.lovelace === 'bigint' &&
+    utxo.assets.lovelace >= 30_000_000n,
+  )
+  .sort((a, b) =>
+    a.assets.lovelace > b.assets.lovelace ? -1 :
+    a.assets.lovelace < b.assets.lovelace ? 1 : 0,
+  )
+const fundingSource = fundingCandidates[0]
+if (!fundingSource) {
+  throw new Error('REVEAL: no ADA-only wallet UTxO can fund isolated fee and collateral outputs')
+}
+
+const feeCollateralFundingTx = await lucid
+  .newTx()
+  .pay.ToAddress(address, { lovelace: 10_000_000n })
+  .pay.ToAddress(address, { lovelace: 7_000_000n })
+  .addSigner(address)
+  .complete({ presetWalletInputs: [fundingSource] })
+const feeCollateralFundingSigned = await feeCollateralFundingTx.sign.withWallet().complete()
+const feeCollateralFundingHash = await feeCollateralFundingSigned.submit()
+await lucid.awaitTx(feeCollateralFundingHash)
+
+const feeCollateralFundingUtxos = await waitFor(
+  () => lucid.utxosAt(address),
+  (utxos) =>
+    utxos.some((utxo) =>
+      utxo.txHash === feeCollateralFundingHash &&
+      utxo.assets.lovelace === 10_000_000n &&
+      Object.keys(utxo.assets).length === 1,
+    ) &&
+    utxos.some((utxo) =>
+      utxo.txHash === feeCollateralFundingHash &&
+      utxo.assets.lovelace === 7_000_000n &&
+      Object.keys(utxo.assets).length === 1,
+    ),
+  'isolated Reveal fee and collateral UTxOs',
+)
+const feeUtxo = feeCollateralFundingUtxos.find((utxo) =>
+  utxo.txHash === feeCollateralFundingHash &&
+  utxo.assets.lovelace === 10_000_000n &&
+  Object.keys(utxo.assets).length === 1,
+)
+const collateralUtxo = feeCollateralFundingUtxos.find((utxo) =>
+  utxo.txHash === feeCollateralFundingHash &&
+  utxo.assets.lovelace === 7_000_000n &&
+  Object.keys(utxo.assets).length === 1,
+)
+if (!feeUtxo || !collateralUtxo) {
+  throw new Error('REVEAL: isolated fee/collateral outputs were not materialized')
+}
+if (
+  ref(feeUtxo) === ref(collateralUtxo) ||
+  ref(feeUtxo) === ref(fundingSource) ||
+  ref(collateralUtxo) === ref(fundingSource) ||
+  referenceScriptRefs.has(ref(feeUtxo)) ||
+  referenceScriptRefs.has(ref(collateralUtxo))
+) {
+  throw new Error('REVEAL: isolated fee/collateral UTxO references are not disjoint')
+}
+console.log(JSON.stringify({
+  result: 'REVEAL_FEE_COLLATERAL_INPUTS_ISOLATED',
+  fundingSource: ref(fundingSource),
+  fundingTransaction: feeCollateralFundingHash,
+  feeInput: ref(feeUtxo),
+  feeInputLovelace: feeUtxo.assets.lovelace.toString(),
+  collateralInput: ref(collateralUtxo),
+  collateralInputLovelace: collateralUtxo.assets.lovelace.toString(),
+}, null, 2))
+
 const revealBuilder = await lucid
   .newTx()
   .readFrom([prizeReferenceInput, poolReferenceInput])
+  .collectFrom([feeUtxo])
   .collectFrom([prizeUtxo], Data.to(c(1, [toHex(playerSecret)])))
   .attach.SpendingValidator(scripts.prizeValidator as Script)
   .collectFrom([poolUtxo], Data.to(c(2, [PRICE_USDM])))
@@ -593,7 +677,11 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 }
 let reveal: any
 try {
-  reveal = await revealBuilder.complete({ localUPLCEval: false })
+  reveal = await revealBuilder.complete({
+    localUPLCEval: false,
+    coinSelection: false,
+    presetWalletInputs: [collateralUtxo],
+  })
 } finally {
   globalThis.fetch = originalFetch
   if (evaluationAttempts.length > 0) {
@@ -628,8 +716,10 @@ console.log(JSON.stringify({
   belowMaxTxSize: typeof protocolParameters.maxTxSize === 'number'
     ? txBytes <= protocolParameters.maxTxSize
     : null,
-  prizeReference: prizeReferenceHash + '#0',
-  poolReference: poolReferenceHash + '#0',
+  prizeReference: ref(prizeReferenceUtxo),
+  poolReference: ref(poolReferenceUtxo),
+  feeInput: ref(feeUtxo),
+  collateralInput: ref(collateralUtxo),
 }, null, 2))
 if (typeof protocolParameters.maxTxSize === 'number' && txBytes > protocolParameters.maxTxSize) {
   throw new Error(`Reveal transaction remains over maxTxSize: ${txBytes} > ${protocolParameters.maxTxSize}`)
@@ -676,6 +766,9 @@ const actionFingerprint = hashJson({
   row2Tier,
   prizeTier,
   resultHex: toHex(expectedResult),
+  feeInputReference: ref(feeUtxo),
+  collateralInputReference: ref(collateralUtxo),
+  referenceInputReferences: [ref(prizeReferenceUtxo), ref(poolReferenceUtxo)],
 })
 
 const evidence: CardanoObservedTransitionEvidence = {
@@ -730,8 +823,8 @@ const txUtxos = await txResponse.json()
 const inputSeparation = assertYaciCollateralDisjointness(
   txUtxos,
   {
-    spending: [ref(prizeUtxo), ref(poolUtxo)],
-    reference: [prizeReferenceHash + '#0', poolReferenceHash + '#0'],
+    spending: [ref(prizeUtxo), ref(poolUtxo), ref(feeUtxo)],
+    reference: [ref(prizeReferenceUtxo), ref(poolReferenceUtxo)],
   },
   'REVEAL',
 )
@@ -762,7 +855,13 @@ writeFileSync(
       poolRef: ref(postPool),
       fingerprint: postStateFingerprint,
     },
-    consumedUtxos: [ref(prizeUtxo), ref(poolUtxo)],
+    // All ordinary spending inputs, including the dedicated fee input.
+    // The collateral and reference inputs are recorded separately below.
+    consumedUtxos: [ref(prizeUtxo), ref(poolUtxo), ref(feeUtxo)],
+    economicStateInputs: [ref(prizeUtxo), ref(poolUtxo)],
+    auxiliaryFeeInput: ref(feeUtxo),
+    collateralInput: ref(collateralUtxo),
+    referenceInputs: [ref(prizeReferenceUtxo), ref(poolReferenceUtxo)],
     producedUtxos: [ref(postPrize), ref(postPool)],
     executableLiquidityCorrelation: {
       observationReference: executableLiquidityObservation.observationReference,
