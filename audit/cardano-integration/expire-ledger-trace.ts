@@ -41,7 +41,7 @@ const PRICE_USDM = 100n
 const TOTAL_LIQUIDITY_USDM = 100_000n
 const TICKET_NAME_HEX = '52462d5245414c2d455850495245'
 const ORACLE_STATE_POLICY_ID = '00'.repeat(28)
-const ORACLE_STATE_TOKEN_NAME_HEX = ''
+const ORACLE_STATE_TOKEN_NAME_HEX = '4f5241434c45' // ORACLE
 const MAINCHAIN_REF = new Uint8Array(32)
 const GAME_VERSION = new TextEncoder().encode('V1')
 
@@ -387,7 +387,7 @@ const executionAdapter = createCardanoExecutionAdapter({
   },
   submitTx: async (signedTx: unknown) => (signedTx as any).submit(),
 })
-const submission = await executionAdapter.submit(expireTx)
+const submission = await executionAdapter.submitInfrastructure(expireTx)
 const txHash = submission.transactionRef
 if (!signedExpire) throw new Error('Adapter did not retain signed EXPIRE for replay evidence')
 const txCbor = signedExpire.toCBOR()
@@ -489,8 +489,11 @@ let replayError = ''
 try {
   await signedExpire.submit()
 } catch (error) {
-  replayRejected = true
   replayError = error instanceof Error ? error.message : String(error)
+  if (!/BadInputsUTxO|BadInputs.*UTxO/i.test(replayError)) {
+    throw new Error('EXPIRE replay gate failed: a Cardano spent-input rejection was not demonstrated', { cause: error })
+  }
+  replayRejected = true
 }
 if (!replayRejected) {
   throw new Error('stale/duplicate EXPIRE submission was unexpectedly accepted')
