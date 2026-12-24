@@ -408,9 +408,9 @@ if (!signedExpire) throw new Error('Adapter did not retain signed EXPIRE for rep
 const txCbor = signedExpire.toCBOR()
 await lucid.awaitTx(txHash)
 
-const txUtxoResponse = await fetch(API + '/txs/' + txHash + '/utxos')
+const txUtxoResponse = await fetch(API + '/txs/' + txHash)
 if (!txUtxoResponse.ok) {
-  throw new Error('Yaci EXPIRE tx/utxos query failed: HTTP ' + txUtxoResponse.status)
+  throw new Error('Yaci EXPIRE transaction-details query failed: HTTP ' + txUtxoResponse.status)
 }
 const txUtxos = await txUtxoResponse.json()
 const inputSeparation = assertYaciCollateralDisjointness(

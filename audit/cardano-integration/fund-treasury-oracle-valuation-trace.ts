@@ -475,9 +475,9 @@ if (expectedPre !== preLiquidity || expectedPost !== postLiquidity) {
   throw new Error('independent expected valuation mismatch')
 }
 
-const txResponse = await fetch(API + '/txs/' + txHash + '/utxos')
+const txResponse = await fetch(API + '/txs/' + txHash)
 if (!txResponse.ok) {
-  throw new Error('Yaci tx/utxos query failed: ' + txResponse.status)
+  throw new Error('Yaci transaction-details query failed: ' + txResponse.status)
 }
 const txUtxos = await txResponse.json()
 const inputSeparation = assertYaciCollateralDisjointness(
