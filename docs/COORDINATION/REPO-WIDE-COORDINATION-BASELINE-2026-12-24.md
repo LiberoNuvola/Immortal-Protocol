@@ -1,13 +1,13 @@
 # IMMORTAL / PRE-RICH — Coordination Baseline 2026-12-24
 
-**Status:** proposed coordination baseline; becomes the active operating baseline only after review and merge of this documentation-only PR into `work/immortal-green-closure`.
+**Status:** ACTIVE coordination baseline; ratified and merged by PR #65 (squash commit `16b7b1b52cf6a35219cedc24a2deef7f5823b475`) into `work/immortal-green-closure` on 2026-12-24.
 **Snapshot date:** 2026-12-24 (GitHub refs and PR heads refreshed for this document).
 **Purpose:** one operational reference for agents, branch routing, ownership, work ordering, evidence status and porting decisions.
 **Not an authority:** this document does not amend normative protocol specifications, approve a deployment, authorize a merge, establish an on-chain authority, authorize a wallet signature, or authorize a transaction.
 
 ## 1. Canonical references and precedence
 
-After this document is accepted, this file supersedes the role/branch/task-routing portions of the 2026-11-06 baseline. The 2026-11-06 file remains historical evidence and retains technical decisions not explicitly superseded here.
+This file supersedes the role/branch/task-routing portions of the 2026-11-06 baseline. The 2026-11-06 file remains historical evidence and retains technical decisions not explicitly superseded here.
 
 - Operating index: [AGENTS.md](../../AGENTS.md).
 - Current coordination baseline: this document.
@@ -23,7 +23,7 @@ Precedence rules:
 4. The Porting Matrix is a subordinate inventory. It identifies candidates; it does not itself authorize a transfer.
 5. Notion is the continuity/control surface. GitHub source, commits, tests and artifacts remain the implementation/evidence record.
 
-Until this PR is accepted, the existing AGENTS.md and 2026-11-06 baseline remain the binding repository instructions. No agent should treat this proposal as a write handoff.
+This baseline is now the active coordination reference through AGENTS.md. It does not itself constitute a technical write handoff, a path lock, or permission to modify a task-owned file.
 
 ## 2. Verified repository snapshot and branch topology
 
@@ -32,7 +32,7 @@ Repository: LiberoNuvola/Immortal-Protocol.
 | Ref | Snapshot SHA | Purpose / verified state |
 |---|---|---|
 | main | b6abdff453ce45c8ba8fbf4de425ced9b7825f32 | Protected curated release snapshot; no direct development |
-| work/immortal-green-closure | 44333526e1f2774fac119f208e13d721df2bffab | Shared A/B integration lane; one writer at a time; branch API reports not protected |
+| work/immortal-green-closure | 16b7b1b52cf6a35219cedc24a2deef7f5823b475 | Shared A/B integration lane; current HEAD after documentation-only PR #65; one writer at a time; branch API reports not protected |
 | work/b3-materios-provenance-evidence | refresh exact SHA at task start | Agent C lane only |
 | docs/coordination-baseline-2026-12-24 | created from work SHA 44333526e1f2774fac119f208e13d721df2bffab | This documentation-only proposal; no technical code changes |
 
@@ -223,14 +223,15 @@ Stop and escalate when:
 - a new script hash changes deployment identity or migration requirements;
 - a writer lock/handoff is absent.
 
-## 9. Ratification checklist
+## 9. Ratification and remaining gates
 
-- [ ] Agent A / project owner accepts the ownership split for #53/#54/#58 and the explicit handoff model.
-- [ ] The #59/#61/#64 porting destinations and path owners are accepted.
-- [ ] The single-writer rule and work branch SHA are reconfirmed before the first technical port.
-- [ ] The #49 Mithril/M1-B comments are moved or cross-linked to the correct workstream.
-- [ ] PR #60 host isolation remains blocked until externally enforced and independently verified.
-- [ ] PR #64 sanitizer is repaired and tested before any logs are uploaded.
-- [ ] The current work branch ref is refreshed before this baseline is treated as an active lock.
+- [x] PR #65 merged into `work/immortal-green-closure` as squash commit `16b7b1b52cf6a35219cedc24a2deef7f5823b475`.
+- [x] A/B responsibility split ratified: A owns ticket-identity requirements and application semantics; B owns Plutus/on-chain implementation and ledger conformance, subject to explicit handoff.
+- [x] Candidate port destinations and path ownership accepted as the planning baseline. This does **not** mark any source file as ported or accepted.
+- [x] Shared work branch ref refreshed after the documentation merge; observed HEAD is `16b7b1b52cf6a35219cedc24a2deef7f5823b475`.
+- [ ] Before the first technical port, refetch `work` HEAD and record the single-writer lock plus the exact A-to-B path/time handoff.
+- [ ] Move or cross-link the unrelated Mithril/M1-B discussion from BeaconRegistry issue #49 to its proper workstream.
+- [ ] Keep M1-B #60 blocked until host isolation is externally enforced and independently verified.
+- [ ] Repair and adversarially test the PR #64 sanitizer before uploading Yaci logs or evidence artifacts.
 
-**This baseline deliberately does not mark the first PRE-RICH Issue ready.**
+**The first PRE-RICH Issue remains BLOCKED.** The coordination baseline does not grant protocol, deployment, wallet, signing or on-chain authority.
