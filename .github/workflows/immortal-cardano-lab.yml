@@ -143,7 +143,7 @@ jobs:
           # Download only. `up` also starts the default devnet/Yano before
           # the admin API applies the intended Ogmios + Yaci Store configuration.
           # The Spring Boot admin API remains available after this command.
-          nohup yaci-devkit download --component node ogmios yaci-store > audit/yaci-evidence/yaci.log 2>&1 &
+          nohup yaci-devkit download --component node ogmios yaci-store yano > audit/yaci-evidence/yaci.log 2>&1 &
           echo $! > audit/yaci-evidence/yaci.pid
 
       - name: Create devnet with Ogmios-backed Yaci Store
@@ -174,7 +174,8 @@ jobs:
                   -x "$HOME/.yaci-cli/cardano-node/bin/cardano-cli" &&
                   -x "$HOME/.yaci-cli/cardano-node/bin/cardano-submit-api" &&
                   -x "$HOME/.yaci-cli/components/store/yaci-store-n2c" &&
-                  -x "$HOME/.yaci-cli/components/ogmios/bin/ogmios" ]]; then
+                  -x "$HOME/.yaci-cli/components/ogmios/bin/ogmios" &&
+                  -x "$HOME/.yaci-cli/components/yano/yano" ]]; then
               echo "YACI_REQUIRED_COMPONENTS_READY=1" | tee audit/yaci-evidence/components-ready.txt
               components_ready=1
               break
@@ -191,7 +192,8 @@ jobs:
               "$HOME/.yaci-cli/cardano-node/bin/cardano-cli" \
               "$HOME/.yaci-cli/cardano-node/bin/cardano-submit-api" \
               "$HOME/.yaci-cli/components/store/yaci-store-n2c" \
-              "$HOME/.yaci-cli/components/ogmios/bin/ogmios"; do
+              "$HOME/.yaci-cli/components/ogmios/bin/ogmios" \
+              "$HOME/.yaci-cli/components/yano/yano"; do
               [[ -x "$f" ]] && echo "READY $f" || echo "MISSING $f"
             done
             tail -n 160 audit/yaci-evidence/yaci.log || true
