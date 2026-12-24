@@ -162,7 +162,32 @@ const wallet = JSON.parse(
   readFileSync('/tmp/immortal-yaci-test-wallet.json', 'utf8'),
 )
 const provider = new Blockfrost(API, '')
-const lucid = await Lucid(provider, 'Preprod')
+
+// Yaci is a private devnet, not Preprod. Use the actual Shelley genesis
+// systemStart and the live cluster slot length so POSIX-millisecond validity
+// bounds (validTo) map to slots on this ledger rather than Preprod's timeline.
+const clusterResponse = await fetch('http://127.0.0.1:10000/local-cluster/api/admin/devnet')
+if (!clusterResponse.ok) {
+  throw new Error('Yaci cluster-info query failed: ' + clusterResponse.status)
+}
+const clusterInfo = await clusterResponse.json() as { slotLength?: number }
+const genesisPath = `${process.env.HOME}/.yaci-cli/local-clusters/default/node/genesis/shelley-genesis.json`
+const shelleyGenesis = JSON.parse(readFileSync(genesisPath, 'utf8')) as { systemStart?: string }
+const zeroTime = Date.parse(String(shelleyGenesis.systemStart ?? ''))
+const slotLengthMs = Number(clusterInfo.slotLength) * 1000
+if (!Number.isSafeInteger(zeroTime) || !Number.isFinite(slotLengthMs) || slotLengthMs <= 0) {
+  throw new Error('Invalid Yaci slot mapping: systemStart or slotLength is missing')
+}
+const slotConfig = { zeroTime, zeroSlot: 0, slotLength: slotLengthMs }
+console.log(JSON.stringify({
+  slotConfig: {
+    systemStart: shelleyGenesis.systemStart,
+    zeroTime,
+    zeroSlot: 0,
+    slotLengthMs,
+  },
+}, null, 2))
+const lucid = await Lucid(provider, 'Custom', { slotConfig })
 const protocolParameters = await provider.getProtocolParameters()
 const jsonReplacer = (_key: string, value: unknown) =>
   typeof value === 'bigint' ? value.toString() : value
