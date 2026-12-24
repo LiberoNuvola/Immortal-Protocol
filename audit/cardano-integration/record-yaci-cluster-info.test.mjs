@@ -89,3 +89,34 @@ test('captures the admin response digest and writes parser-compatible evidence',
     await rm(evidenceDir, { recursive: true, force: true })
   }
 })
+
+test('does not capture timing until Yaci reports an initialized devnet', async () => {
+  const evidenceDir = await mkdtemp(path.join(os.tmpdir(), 'yaci-cluster-readiness-'))
+  let statusCalls = 0
+  let infoCalls = 0
+
+  try {
+    await recordYaciClusterInfo({
+      evidenceDir,
+      attempts: 2,
+      retryDelayMs: 0,
+      fetchImpl: async (url) => {
+        if (url.endsWith('/status')) {
+          statusCalls += 1
+          return new Response(statusCalls === 1 ? '"starting"' : '"initialized"', { status: 200 })
+        }
+
+        infoCalls += 1
+        return new Response(JSON.stringify(validInfo), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      },
+    })
+
+    assert.equal(statusCalls, 2)
+    assert.equal(infoCalls, 1)
+  } finally {
+    await rm(evidenceDir, { recursive: true, force: true })
+  }
+})
