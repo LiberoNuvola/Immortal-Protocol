@@ -39,20 +39,25 @@ lucid.selectWallet.fromSeed(wallet.seed)
 
 const address = await lucid.wallet().address()
 const smoke = JSON.parse(readFileSync('audit/yaci-evidence/ledger-smoke.json', 'utf8')) as { inputRefs?: string[] }
-const consumedBySmoke = new Set(smoke.inputRefs ?? [])
+if (
+  !Array.isArray(smoke.inputRefs) ||
+  smoke.inputRefs.length === 0 ||
+  smoke.inputRefs.some((ref) => typeof ref !== 'string' || !/^[0-9a-f]{64}#[0-9]+$/i.test(ref)) ||
+  new Set(smoke.inputRefs).size !== smoke.inputRefs.length
+) {
+  throw new Error('ledger-smoke.json lacks an exact, unique consumed-input reference set')
+}
+const consumedBySmoke = new Set(smoke.inputRefs.map((ref) => ref.toLowerCase()))
 
-let utxos = await lucid.wallet().getUtxos()
+let utxos: Awaited<ReturnType<typeof lucid.wallet.getUtxos>> = []
 for (let attempt = 0; attempt < 30; attempt += 1) {
-  utxos = await lucid.wallet().getUtxos()
-  const fresh = utxos.filter((u) => !consumedBySmoke.has(`${u.txHash}#${u.outputIndex}`))
-  if (fresh.length > 0) {
-    utxos = fresh
-    break
-  }
+  const observed = await lucid.wallet().getUtxos()
+  utxos = observed.filter((u) => !consumedBySmoke.has(`${u.txHash.toLowerCase()}#${u.outputIndex}`))
+  if (utxos.length > 0) break
   await new Promise((resolve) => setTimeout(resolve, 1000))
 }
 if (utxos.length === 0) {
-  throw new Error('V3 ledger probe wallet has no UTxO fresh after the ledger smoke transaction')
+  throw new Error('V3 ledger probe wallet has no UTxO outside the smoke transaction consumed-input set')
 }
 
 const seed = utxos[0]
@@ -95,39 +100,55 @@ console.log(JSON.stringify({
 }, null, 2))
 
 const expectRejected = async (label: string, build: () => Promise<any>) => {
+  // Construction and signing failures are harness failures, never ledger evidence.
+  const invalidTx = await build()
+  const signedInvalid = await invalidTx.sign.withWallet().complete()
   try {
-    const invalidTx = await build()
-    const signedInvalid = await invalidTx.sign.withWallet().complete()
     const invalidTxHash = await signedInvalid.submit()
     await lucid.awaitTx(invalidTxHash)
   } catch (error) {
-    const message = String(error)
-    if (/script execution|script failure|plutus|EvaluationFailure|phase.?2|ledger.{0,30}reject|transaction.{0,30}reject|HTTP 400|Bad Request|ScriptFailure|ScriptNotValidating|ValidationTagMismatch/i.test(message)) {
-      console.log(JSON.stringify({ result: 'V3_CARRIER_INVALID_CASE_REJECTED_BY_LEDGER', label, reason: message }))
-      return
+    const message = error instanceof Error ? error.message : String(error)
+    if (!/ValidationTagMismatch[\\s\\S]*PlutusFailure|PlutusFailure[\\s\\S]*ValidationTagMismatch/i.test(message)) {
+      throw new Error(
+        'V3 carrier negative twin did not demonstrate a Cardano Plutus ledger rejection (' + label + '): ' + message,
+        { cause: error },
+      )
     }
-    throw new Error('V3 carrier negative twin failed for a non-ledger reason (' + label + '): ' + message)
+    console.log(JSON.stringify({
+      result: 'V3_CARRIER_INVALID_CASE_REJECTED_BY_LEDGER',
+      label,
+      rejection: 'ValidationTagMismatch + PlutusFailure',
+      reason: message,
+    }))
+    return
   }
   throw new Error('Cardano ledger accepted invalid V3 carrier case: ' + label)
 }
 
+const seedRef = `${seed.txHash}#${seed.outputIndex}`
 const alternateSeed = utxos.find(
   (u) =>
-    (u.txHash !== seed.txHash || u.outputIndex !== seed.outputIndex) &&
+    `${u.txHash}#${u.outputIndex}` !== seedRef &&
     BigInt(u.assets?.lovelace ?? 0n) >= 2_000_000n,
 )
-
-if (alternateSeed) {
-  await expectRejected('unconsumed configured seed', () =>
-    lucid
-      .newTx()
-      .collectFrom([alternateSeed])
-      .mintAssets({ [unit]: 1n }, Data.void())
-      .attach.MintingPolicy(policy)
-      .pay.ToAddress(address, { lovelace: 2_000_000n, [unit]: 1n })
-      .complete({ localUPLCEval: false }),
-  )
+if (!alternateSeed) {
+  throw new Error('V3 carrier probe cannot run the required unconsumed-seed negative case: no independent fee-capable alternate UTxO exists')
 }
+
+await expectRejected('unconsumed configured seed', () =>
+  lucid
+    .newTx()
+    .collectFrom([alternateSeed])
+    .mintAssets({ [unit]: 1n }, Data.void())
+    .attach.MintingPolicy(policy)
+    .pay.ToAddress(address, { lovelace: 2_000_000n, [unit]: 1n })
+    .complete({
+      localUPLCEval: false,
+      presetWalletInputs: utxos.filter(
+        (u) => `${u.txHash}#${u.outputIndex}` !== seedRef,
+      ),
+    }),
+)
 
 const wrongUnit =
   policyId + (TOKEN_NAME_HEX === '00' ? '01' : '00')
