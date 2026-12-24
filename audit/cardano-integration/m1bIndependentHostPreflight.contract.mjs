@@ -18,6 +18,7 @@ function validInput(overrides = {}) {
     minimumCpuMHz: 2400,
     memoryBytes: 32 * 1024 ** 3,
     freeDiskBytes: 400_000_000_000,
+    restoreFilesystemWritable: true,
     cardanoNodeVersion: 'cardano-node 11.2.4 - linux-x86_64',
     cardanoNodeBinarySha256: 'a'.repeat(64),
     mithrilClientVersion: 'mithril-client 0.14.5+bf2724d',
@@ -92,6 +93,7 @@ test('enforces CPU, 24 GB RAM, 300 GB free disk and Cardano node minimum', () =>
     [{ cpuCount: 1 }, 'cpu_core_count'],
     [{ memoryBytes: 8 * 1024 ** 3, backend: 'OnDisk' }, 'memory_24gb'],
     [{ freeDiskBytes: 299_999_999_999 }, 'restore_disk_free'],
+    [{ restoreFilesystemWritable: false }, 'restore_filesystem_writable'],
     [{ cardanoNodeVersion: 'cardano-node 11.2.3' }, 'cardano_node_version']
   ]
   for (const [override, blocker] of cases) {
@@ -229,4 +231,21 @@ test('pins one private snapshot of the verified Mithril package for metadata and
   assert.ok(snapshotInspection > digestGate)
   assert.doesNotMatch(packageInspection, /--field', debPath|--extract', debPath/,
     'dpkg-deb must not re-open the mutable external pathname')
+})
+
+
+test('probes write access on the exact restore filesystem before measuring capacity', () => {
+  const source = readFileSync(new URL('./m1bIndependentHostPreflight.mjs', import.meta.url), 'utf8')
+  const collect = source.slice(source.indexOf('export function collectM1BIndependentHostPreflight'))
+  const writeProbe = collect.indexOf('const restoreFilesystemWritable = probeRestoreFilesystemWritable(restoreRoot)')
+  const capacityProbe = collect.indexOf('const fsInfo = statfsSync(restoreRoot, { bigint: true })')
+  const helperStart = source.indexOf('function probeRestoreFilesystemWritable')
+  const helper = source.slice(helperStart, source.indexOf('export function collectM1BIndependentHostPreflight'))
+
+  assert.ok(writeProbe >= 0)
+  assert.ok(capacityProbe > writeProbe, 'write access must be checked before capacity is reported')
+  assert.ok(helper.includes("mkdtempSync(path.join(restoreRoot, '.m1b-preflight-write-'))"))
+  assert.ok(helper.includes("writeFileSync(path.join(probeDirectory, 'write-probe')"))
+  assert.ok(helper.includes("rmSync(probeDirectory, { recursive: true, force: true })"))
+  assert.ok(helper.includes("M1B_PREFLIGHT_RESTORE_ROOT_NOT_WRITABLE"))
 })
