@@ -611,6 +611,22 @@ if (
 ) {
   throw new Error('REVEAL: isolated fee/collateral UTxO references are not disjoint')
 }
+
+const revealInputRoleReferences = [
+  ref(prizeUtxo),
+  ref(poolUtxo),
+  ref(feeUtxo),
+  ref(collateralUtxo),
+  ref(prizeReferenceUtxo),
+  ref(poolReferenceUtxo),
+]
+if (new Set(revealInputRoleReferences).size !== revealInputRoleReferences.length) {
+  throw new Error('REVEAL: one UTxO is assigned to multiple spending/reference/collateral roles')
+}
+console.log(JSON.stringify({
+  result: 'REVEAL_ALL_INPUT_ROLES_DISJOINT',
+  inputRoleReferences: revealInputRoleReferences,
+}, null, 2))
 console.log(JSON.stringify({
   result: 'REVEAL_FEE_COLLATERAL_INPUTS_ISOLATED',
   fundingSource: ref(fundingSource),
