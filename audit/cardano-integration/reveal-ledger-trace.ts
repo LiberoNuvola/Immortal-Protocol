@@ -885,7 +885,11 @@ writeFileSync(
 console.log(JSON.stringify({
   transactionRef: txHash,
   bootstrapHash,
-  consumedUtxos: [ref(prizeUtxo), ref(poolUtxo)],
+  consumedUtxos: [ref(prizeUtxo), ref(poolUtxo), ref(feeUtxo)],
+  economicStateInputs: [ref(prizeUtxo), ref(poolUtxo)],
+  feeInput: ref(feeUtxo),
+  collateralInput: ref(collateralUtxo),
+  referenceInputs: [ref(prizeReferenceUtxo), ref(poolReferenceUtxo)],
   producedUtxos: [ref(postPrize), ref(postPool)],
   payout: payout.toString(),
   replayRejected,
