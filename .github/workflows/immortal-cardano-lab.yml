@@ -168,163 +168,122 @@ jobs:
       - name: Install pinned Yaci DevKit
         run: npm install -g @bloxbean/yaci-devkit@0.12.0-beta5
 
-      - name: Start isolated Cardano devnet with Yaci Store
+      - name: Download isolated Cardano devnet components
         run: |
           mkdir -p audit/yaci-evidence
-          # DevKit beta5 starts Store with Scalus; the next step restarts it
-          # after starting Ogmios so the selected evaluator is unambiguous.
-          nohup yaci-devkit up --enable-yaci-store > audit/yaci-evidence/yaci.log 2>&1 &
+          # Download only. `up` also starts the default devnet/Yano before
+          # the admin API applies the intended Ogmios + Yaci Store configuration.
+          # The Spring Boot admin API remains available after this command.
+          nohup yaci-devkit download --component node ogmios yaci-store yano > audit/yaci-evidence/yaci.log 2>&1 &
           echo $! > audit/yaci-evidence/yaci.pid
 
-      - name: Wait for initial Yaci Store
+      - name: Create devnet with Ogmios-backed Yaci Store
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
+          admin="http://localhost:10000/local-cluster/api/admin"
+          ready=0
+          for i in $(seq 1 90); do
+            if curl --fail --silent --output /dev/null http://localhost:10000/swagger-ui.html; then
+              echo "YACI_ADMIN_API_READY=1" | tee audit/yaci-evidence/admin-api-ready.txt
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != "1" ]]; then
+            echo "Yaci DevKit admin API did not become ready."
+            echo "Yaci startup details retained for sanitized post-run evidence."
+            exit 1
+          fi
+
+          # Swagger readiness only proves that Spring Boot is listening.
+          # The CLI startup download command runs concurrently with the admin API,
+          # so do not call /devnet/create until every required binary is actually installed.
+          components_ready=0
+          for i in $(seq 1 1200); do
+            if [[ -x "$HOME/.yaci-cli/cardano-node/bin/cardano-node" &&
+                  -x "$HOME/.yaci-cli/cardano-node/bin/cardano-cli" &&
+                  -x "$HOME/.yaci-cli/cardano-node/bin/cardano-submit-api" &&
+                  -x "$HOME/.yaci-cli/components/store/yaci-store-n2c" &&
+                  -x "$HOME/.yaci-cli/components/ogmios/bin/ogmios" &&
+                  -x "$HOME/.yaci-cli/components/yano/yano" ]]; then
+              echo "YACI_REQUIRED_COMPONENTS_READY=1" | tee audit/yaci-evidence/components-ready.txt
+              components_ready=1
+              break
+            fi
+            if (( i % 60 == 0 )); then
+              echo "Waiting for Yaci component downloads to finish (${i}s elapsed)."
+            fi
+            sleep 1
+          done
+          if [[ "$components_ready" != "1" ]]; then
+            echo "Yaci required binaries did not become ready before the 20-minute deadline."
+            for f in \
+              "$HOME/.yaci-cli/cardano-node/bin/cardano-node" \
+              "$HOME/.yaci-cli/cardano-node/bin/cardano-cli" \
+              "$HOME/.yaci-cli/cardano-node/bin/cardano-submit-api" \
+              "$HOME/.yaci-cli/components/store/yaci-store-n2c" \
+              "$HOME/.yaci-cli/components/ogmios/bin/ogmios" \
+              "$HOME/.yaci-cli/components/yano/yano"; do
+              [[ -x "$f" ]] && echo "READY $f" || echo "MISSING $f"
+            done
+            echo "Yaci startup details retained for sanitized post-run evidence."
+            exit 1
+          fi
+
+          cat > audit/yaci-evidence/devnet-create-request.json <<'JSON'
+          {
+            "genesisProperties": {
+              "epochLength": "600",
+              "blockTime": "1",
+              "slotLength": "1"
+            },
+            "enableMultiNode": false,
+            "multiNodeStakeRatioFactor": 5,
+            "enableYaciStore": true,
+            "enableOgmios": true,
+            "enableKupomios": false
+          }
+          JSON
+
+          response="$(curl --fail --silent --show-error \
+            -X POST "$admin/devnet/create" \
+            -H "Content-Type: application/json" \
+            --data-binary @audit/yaci-evidence/devnet-create-request.json)"
+          echo "$response" | tee audit/yaci-evidence/devnet-create-response.txt
+          [[ "$response" == "true" ]] || {
+            echo "Yaci DevKit failed to create Ogmios-backed devnet."
+            echo "Yaci startup details retained for sanitized post-run evidence."
+            exit 1
+          }
+
+          evaluator_ready=0
+          for i in $(seq 1 180); do
+            if grep -Fq "Yaci Store tx evaluator mode: ogmios" audit/yaci-evidence/yaci.log; then
+              evaluator_ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$evaluator_ready" != "1" ]]; then
+            echo "Yaci Store did not select the Ogmios evaluator."
+            echo "Yaci startup details retained for sanitized post-run evidence."
+            exit 1
+          fi
+          echo "YACI_TX_EVALUATOR=ogmios" | tee audit/yaci-evidence/tx-evaluator-mode.txt
+
+      - name: Wait for Yaci Store
+        run: |
           for i in $(seq 1 90); do
             if curl --fail --silent http://localhost:8080/api/v1/epochs/latest > audit/yaci-evidence/epoch-latest.json; then
-              echo "YACI_STORE_INITIAL_READY=1" | tee audit/yaci-evidence/bootstrap.txt
+              echo "YACI_STORE_READY=1" | tee audit/yaci-evidence/bootstrap.txt
               exit 0
             fi
             sleep 2
           done
-          echo "YACI_STORE_INITIAL_READY=0" | tee audit/yaci-evidence/bootstrap.txt
-          tail -300 audit/yaci-evidence/yaci.log > audit/yaci-evidence/yaci-diagnostic-tail.log || true
+          echo "YACI_STORE_READY=0" | tee audit/yaci-evidence/bootstrap.txt
+          echo "Yaci startup log retained for sanitized post-run evidence."
           exit 1
-
-      - name: Start and qualify Ogmios evaluator before Yaci Store
-        run: |
-          set -euo pipefail
-          mkdir -p audit/yaci-evidence
-          store_config="$HOME/.yaci-cli/components/store/config/application.properties"
-          if [ ! -f "$store_config" ]; then
-            echo "Generated Yaci Store configuration not found: $store_config"
-            find "$HOME/.yaci-cli" -path '*/store/config/application.properties' -print || true
-            exit 1
-          fi
-
-          # Rebind the evaluator in a controlled order: stop Store, start Ogmios,
-          # then restart Store so it selects Ogmios during process startup.
-          curl --fail --silent --show-error --request POST \
-            http://localhost:10000/local-cluster/api/admin/yaci-store/stop \
-            -o audit/yaci-evidence/yaci-store-stop.json
-          port_free() { ! timeout 1 bash -c '</dev/tcp/127.0.0.1/8080' 2>/dev/null; }
-          store_stopped=0
-          for i in $(seq 1 60); do
-            if port_free; then
-              store_stopped=1
-              break
-            fi
-            sleep 1
-          done
-          if [ "$store_stopped" -ne 1 ]; then
-            echo "Yaci Store still owns port 8080 after admin stop; collecting owner evidence."
-            {
-              echo "== admin stop response"
-              cat audit/yaci-evidence/yaci-store-stop.json || true
-              echo
-              echo "== listener on 8080"
-              (command -v fuser >/dev/null && fuser -v -n tcp 8080) 2>&1 || true
-              echo "== socket table"
-              (command -v ss >/dev/null && ss -ltnp '( sport = :8080 )') 2>&1 || true
-            } | tee audit/yaci-evidence/yaci-store-stop-diagnostics.txt
-
-            # Only terminate a listener when its command line identifies it as
-            # Yaci/Store. Never kill an unrelated process merely because it
-            # happens to own port 8080.
-            if command -v fuser >/dev/null; then
-              for pid in $(fuser -n tcp 8080 2>/dev/null || true); do
-                cmdline="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)"
-                if printf '%s' "$cmdline" | grep -Eiq 'yaci|yaci-store|store.*jar'; then
-                  echo "Sending TERM to confirmed Yaci Store listener pid=$pid"
-                  kill -TERM "$pid" 2>/dev/null || true
-                else
-                  echo "Refusing to terminate unconfirmed listener pid=$pid cmd=$cmdline"
-                fi
-              done
-            fi
-            for i in $(seq 1 15); do
-              if port_free; then
-                store_stopped=1
-                break
-              fi
-              sleep 1
-            done
-          fi
-          if [ "$store_stopped" -ne 1 ]; then
-            echo "Yaci Store did not release port 8080 after guarded shutdown."
-            tail -300 audit/yaci-evidence/yaci.log > audit/yaci-evidence/yaci-diagnostic-tail.log || true
-            exit 1
-          fi
-
-          ogmios_started=0
-          for i in $(seq 1 60); do
-            if curl --fail --silent --show-error --request POST \
-              http://localhost:10000/local-cluster/api/admin/ogmios/start-ogmios \
-              -o audit/yaci-evidence/ogmios-start.json; then
-              ogmios_started=1
-              break
-            fi
-            sleep 2
-          done
-          if [ "$ogmios_started" -ne 1 ]; then
-            echo "Failed to start Ogmios through the Yaci admin API."
-            tail -300 audit/yaci-evidence/yaci.log > audit/yaci-evidence/yaci-diagnostic-tail.log || true
-            exit 1
-          fi
-
-          ogmios_ready=0
-          for i in $(seq 1 60); do
-            if timeout 1 bash -c '</dev/tcp/127.0.0.1/1337' 2>/dev/null; then
-              ogmios_ready=1
-              break
-            fi
-            sleep 1
-          done
-          if [ "$ogmios_ready" -ne 1 ]; then
-            echo "Ogmios did not become reachable on port 1337."
-            tail -300 audit/yaci-evidence/yaci.log > audit/yaci-evidence/yaci-diagnostic-tail.log || true
-            exit 1
-          fi
-
-          store_started=0
-          for i in $(seq 1 90); do
-            if curl --fail --silent --show-error --request POST \
-              http://localhost:10000/local-cluster/api/admin/yaci-store/start \
-              -o audit/yaci-evidence/yaci-store-restart.json; then
-              store_started=1
-              break
-            fi
-            sleep 2
-          done
-          if [ "$store_started" -ne 1 ]; then
-            echo "Failed to start Yaci Store after Ogmios became reachable."
-            tail -300 audit/yaci-evidence/yaci.log > audit/yaci-evidence/yaci-diagnostic-tail.log || true
-            exit 1
-          fi
-
-          store_ready=0
-          for i in $(seq 1 90); do
-            if curl --fail --silent http://localhost:8080/api/v1/epochs/latest > audit/yaci-evidence/epoch-latest-rebound.json; then
-              store_ready=1
-              break
-            fi
-            sleep 2
-          done
-          if [ "$store_ready" -ne 1 ]; then
-            echo "Yaci Store did not become ready after restart."
-            tail -300 audit/yaci-evidence/yaci.log > audit/yaci-evidence/yaci-diagnostic-tail.log || true
-            exit 1
-          fi
-
-          if ! grep -Eq '^store\.submit\.tx-evaluator-mode=ogmios$' "$store_config"; then
-            echo "Yaci Store config does not confirm the Ogmios evaluator."
-            grep -E '^(store\.submit\.tx-evaluator-mode|store\.cardano\.ogmios-url)=' "$store_config" || true
-            tail -300 audit/yaci-evidence/yaci.log > audit/yaci-evidence/yaci-diagnostic-tail.log || true
-            exit 1
-          fi
-          {
-            echo "YACI_STORE_EVALUATOR=ogmios"
-            grep -E '^(store\.submit\.tx-evaluator-mode|store\.cardano\.ogmios-url)=' "$store_config"
-          } | tee audit/yaci-evidence/evaluator-mode.txt
 
       - name: Derive funded CI test wallet
         id: wallet
