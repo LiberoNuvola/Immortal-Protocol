@@ -1629,7 +1629,9 @@ async function runSequentialRevealQueueCharacterization(): Promise<void> {
         rowTiers: [ticket.row1Tier, ticket.row2Tier],
         symbols: ticket.symbols,
         secretHex: ticket.secretHex,
-        consumed: {
+        // A phase-2-invalid transaction does not consume Prize, Pool, or fee inputs.
+        // Keep them as candidate inputs; the collateral record below is the consumed set.
+        candidateInputs: {
           prizeRef: consumedPrizeRef,
           prizeDatumCbor: inputPrizeDatumCbor,
           prizeAssets: consumedPrizeAssets,
