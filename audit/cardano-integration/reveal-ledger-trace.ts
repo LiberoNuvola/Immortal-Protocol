@@ -1143,6 +1143,13 @@ async function runSequentialRevealQueueCharacterization(): Promise<void> {
       let summary: any
       let txHash: string | null = null
       let rejection = ''
+      let collateralEvidence: {
+        inputRefs: string[]
+        inputLovelace: string
+        totalCollateral: string
+        returnedLovelace: string
+        returnAddress: string | null
+      } | null = null
 
       if (expectedReject) {
         const template = budgetTemplates.get(ticket.price.toString())
@@ -1256,12 +1263,12 @@ async function runSequentialRevealQueueCharacterization(): Promise<void> {
         // Fail closed unless the signed body has explicit, wallet-controlled
         // ADA collateral and a coherent total-collateral / return plan.
         const bodyAny = candidateBody as any
-        if (typeof bodyAny.collateral !== 'function' ||
+        if (typeof bodyAny.collateral_inputs !== 'function' ||
             typeof bodyAny.total_collateral !== 'function' ||
             typeof bodyAny.collateral_return !== 'function') {
           throw new Error(scenario.id + ' pinned CML lacks the required collateral inspection API')
         }
-        const collateralInputs = bodyAny.collateral()
+        const collateralInputs = bodyAny.collateral_inputs()
         if (!collateralInputs || typeof collateralInputs.len !== 'function' || collateralInputs.len() < 1) {
           throw new Error(scenario.id + ' negative Reveal has no explicit collateral inputs')
         }
@@ -1408,6 +1415,13 @@ async function runSequentialRevealQueueCharacterization(): Promise<void> {
             JSON.stringify(assetsFingerprint(currentPool.assets))
         ) {
           throw new Error(scenario.id + ' phase-2 rejected Reveal changed an original input Value')
+        }
+        collateralEvidence = {
+          inputRefs: [...collateralRefs],
+          inputLovelace: collateralLovelace.toString(),
+          totalCollateral: totalCollateral.toString(),
+          returnedLovelace: expectedCollateralReturn.toString(),
+          returnAddress: collateralReturnAddress,
         }
         rejection = 'ledger-included is_valid=false phase-2 rejection; collateral consumed and Prize/Pool preserved'
         rejectedAt = stepIndex
@@ -1598,6 +1612,9 @@ async function runSequentialRevealQueueCharacterization(): Promise<void> {
         walletInputRefs,
         scenario.id,
       )
+      if (!collateralEvidence) {
+        throw new Error(scenario.id + ' is missing verified collateral-consumption evidence for phase-2 rejection')
+      }
       queueTransactions.push({
         scenarioId: scenario.id,
         stepIndex,
@@ -1612,7 +1629,9 @@ async function runSequentialRevealQueueCharacterization(): Promise<void> {
         rowTiers: [ticket.row1Tier, ticket.row2Tier],
         symbols: ticket.symbols,
         secretHex: ticket.secretHex,
-        consumed: {
+        // A phase-2-invalid transaction does not consume Prize, Pool, or fee inputs.
+        // Keep them as candidate inputs; the collateral record below is the consumed set.
+        candidateInputs: {
           prizeRef: consumedPrizeRef,
           prizeDatumCbor: inputPrizeDatumCbor,
           prizeAssets: consumedPrizeAssets,
@@ -1635,11 +1654,7 @@ async function runSequentialRevealQueueCharacterization(): Promise<void> {
           transactionRef: txHash,
           rejection: rejection.slice(0, 1600),
           collateral: {
-            inputRefs: collateralRefs,
-            inputLovelace: collateralLovelace.toString(),
-            totalCollateral: totalCollateral.toString(),
-            returnedLovelace: expectedCollateralReturn.toString(),
-            returnAddress: collateralReturnAddress,
+            ...collateralEvidence,
             consumed: true,
           },
           originalInputsPreserved: true,
