@@ -1256,12 +1256,12 @@ async function runSequentialRevealQueueCharacterization(): Promise<void> {
         // Fail closed unless the signed body has explicit, wallet-controlled
         // ADA collateral and a coherent total-collateral / return plan.
         const bodyAny = candidateBody as any
-        if (typeof bodyAny.collateral !== 'function' ||
+        if (typeof bodyAny.collateral_inputs !== 'function' ||
             typeof bodyAny.total_collateral !== 'function' ||
             typeof bodyAny.collateral_return !== 'function') {
           throw new Error(scenario.id + ' pinned CML lacks the required collateral inspection API')
         }
-        const collateralInputs = bodyAny.collateral()
+        const collateralInputs = bodyAny.collateral_inputs()
         if (!collateralInputs || typeof collateralInputs.len !== 'function' || collateralInputs.len() < 1) {
           throw new Error(scenario.id + ' negative Reveal has no explicit collateral inputs')
         }
