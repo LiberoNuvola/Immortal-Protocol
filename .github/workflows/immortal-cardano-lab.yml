@@ -132,18 +132,6 @@ jobs:
         working-directory: plutus
         run: cabal test b1-reveal-headroom-tests --enable-tests --test-show-details=direct
 
-      - name: Save Cabal/Plutus build state
-        if: always() && steps.plutus-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cabal/packages
-            ~/.cabal/store
-            dist-newstyle
-            plutus/dist-newstyle
-            audit/cardano-ledger-runner/dist-newstyle
-          key: plutus-build-v3-${{ runner.os }}-${{ hashFiles('**/*.cabal', 'cabal.project*', '**/*.hs', '**/*.lhs') }}
-
       - name: Record generated artifact hashes
         run: |
           mkdir -p audit/yaci-evidence
@@ -539,6 +527,12 @@ jobs:
           cabal update
           cabal run yaci-utxo-test
 
+      - name: Run P2.8 ledger evidence gate against this lab packet
+        id: p28_evidence_gate
+        working-directory: audit/cardano-ledger-runner
+        run: |
+          cabal run cardano-ledger-runner -- --evidence-dir ../yaci-evidence --evaluate
+
       - name: Save Cabal/Plutus build state
         if: always() && steps.plutus-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -550,12 +544,6 @@ jobs:
             plutus/dist-newstyle
             audit/cardano-ledger-runner/dist-newstyle
           key: plutus-build-v3-${{ runner.os }}-${{ hashFiles('**/*.cabal', 'cabal.project*', '**/*.hs', '**/*.lhs') }}
-
-      - name: Run P2.8 ledger evidence gate against this lab packet
-        id: p28_evidence_gate
-        working-directory: audit/cardano-ledger-runner
-        run: |
-          cabal run cardano-ledger-runner -- --evidence-dir ../yaci-evidence --evaluate
 
       - name: Measure script and transaction resource footprint
         id: resource_footprint
