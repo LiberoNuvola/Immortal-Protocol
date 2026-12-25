@@ -1143,6 +1143,13 @@ async function runSequentialRevealQueueCharacterization(): Promise<void> {
       let summary: any
       let txHash: string | null = null
       let rejection = ''
+      let collateralEvidence: {
+        inputRefs: string[]
+        inputLovelace: string
+        totalCollateral: string
+        returnedLovelace: string
+        returnAddress: string | null
+      } | null = null
 
       if (expectedReject) {
         const template = budgetTemplates.get(ticket.price.toString())
@@ -1409,6 +1416,13 @@ async function runSequentialRevealQueueCharacterization(): Promise<void> {
         ) {
           throw new Error(scenario.id + ' phase-2 rejected Reveal changed an original input Value')
         }
+        collateralEvidence = {
+          inputRefs: [...collateralRefs],
+          inputLovelace: collateralLovelace.toString(),
+          totalCollateral: totalCollateral.toString(),
+          returnedLovelace: expectedCollateralReturn.toString(),
+          returnAddress: collateralReturnAddress,
+        }
         rejection = 'ledger-included is_valid=false phase-2 rejection; collateral consumed and Prize/Pool preserved'
         rejectedAt = stepIndex
       } else {
@@ -1598,6 +1612,9 @@ async function runSequentialRevealQueueCharacterization(): Promise<void> {
         walletInputRefs,
         scenario.id,
       )
+      if (!collateralEvidence) {
+        throw new Error(scenario.id + ' is missing verified collateral-consumption evidence for phase-2 rejection')
+      }
       queueTransactions.push({
         scenarioId: scenario.id,
         stepIndex,
@@ -1635,11 +1652,7 @@ async function runSequentialRevealQueueCharacterization(): Promise<void> {
           transactionRef: txHash,
           rejection: rejection.slice(0, 1600),
           collateral: {
-            inputRefs: collateralRefs,
-            inputLovelace: collateralLovelace.toString(),
-            totalCollateral: totalCollateral.toString(),
-            returnedLovelace: expectedCollateralReturn.toString(),
-            returnAddress: collateralReturnAddress,
+            ...collateralEvidence,
             consumed: true,
           },
           originalInputsPreserved: true,
