@@ -102,8 +102,7 @@ fn verify_runtime_code_binding(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sp_state_machine::StorageProof;
-
+    
     fn code_storage_fixture(runtime_wasm: &[u8]) -> (Vec<u8>, [u8; 32]) {
         let state_version = StateVersion::default();
         let backend = <InMemoryBackend<Blake2Hasher>>::from((
