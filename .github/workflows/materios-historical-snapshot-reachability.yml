@@ -1,0 +1,121 @@
+name: Materios historical snapshot reachability
+on:
+  push:
+    branches:
+      - work/b3-materios-provenance-evidence
+    paths:
+      - ".github/workflows/materios-historical-snapshot-reachability.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: materios-historical-snapshot-reachability-20261030
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Probe immutable historical snapshot URL and public archive
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          OUT="$RUNNER_TEMP/materios-historical-snapshot-reachability"
+          mkdir -p "$OUT"
+          URL="https://materios.fluxpointstudios.com/operator-snapshots/preprod/materios-preprod-rocksdb-20261030T093001Z.tar.gz"
+          WAYBACK_URL="https://web.archive.org/cdx/search/cdx?url=materios.fluxpointstudios.com%2Foperator-snapshots%2Fpreprod%2Fmaterios-preprod-rocksdb-20261030T093001Z.tar.gz&output=json&filter=statuscode%3A200&fl=timestamp%2Coriginal%2Cstatuscode%2Cdigest%2Clength&collapse=digest"
+          EXPECTED_SIZE="2393769675"
+          EXPECTED_SHA="54c43246e773d2243cd2865d3dfd14715124264aed021ecd98dc007851989eaf"
+
+          set +e
+          HTTP_STATUS="$(curl -sSIL --connect-timeout 15 --max-time 60 -o "$OUT/historical-headers.txt" -w '%{http_code}' "$URL")"
+          CURL_STATUS=$?
+          set -e
+          CONTENT_LENGTH="$(awk 'BEGIN{IGNORECASE=1} /^content-length:/ {gsub("\r",""); value=$2} END{print value}' "$OUT/historical-headers.txt" 2>/dev/null || true)"
+          CONTENT_TYPE="$(awk 'BEGIN{IGNORECASE=1} /^content-type:/ {gsub("\r",""); value=$2} END{print value}' "$OUT/historical-headers.txt" 2>/dev/null || true)"
+          LAST_MODIFIED="$(awk 'BEGIN{IGNORECASE=1} /^last-modified:/ {sub(/^[^:]*:[[:space:]]*/,""); gsub("\r",""); value=$0} END{print value}' "$OUT/historical-headers.txt" 2>/dev/null || true)"
+          ETAG="$(awk 'BEGIN{IGNORECASE=1} /^etag:/ {sub(/^[^:]*:[[:space:]]*/,""); gsub("\r",""); value=$0} END{print value}' "$OUT/historical-headers.txt" 2>/dev/null || true)"
+
+          if [ "$HTTP_STATUS" = "200" ] && [ "$CONTENT_LENGTH" = "$EXPECTED_SIZE" ]; then
+            OBJECT_STATUS="DIRECT_OBJECT_PRESENT_SIZE_MATCH"
+          elif [ "$HTTP_STATUS" = "404" ]; then
+            OBJECT_STATUS="DIRECT_OBJECT_NOT_FOUND"
+          elif [ "$HTTP_STATUS" = "200" ]; then
+            OBJECT_STATUS="DIRECT_OBJECT_PRESENT_SIZE_MISMATCH_OR_UNKNOWN"
+          else
+            OBJECT_STATUS="DIRECT_OBJECT_HTTP_OR_TRANSPORT_UNRESOLVED"
+          fi
+
+          set +e
+          WAYBACK_HTTP_STATUS="$(curl -sSL --connect-timeout 15 --max-time 45 -o "$OUT/wayback-cdx.json" -w '%{http_code}' "$WAYBACK_URL")"
+          WAYBACK_CURL_STATUS=$?
+          set -e
+          if [ "$WAYBACK_CURL_STATUS" -eq 0 ] && [ "$WAYBACK_HTTP_STATUS" = "200" ]; then
+            WAYBACK_STATUS="WAYBACK_QUERY_RESPONDED"
+          else
+            WAYBACK_STATUS="WAYBACK_QUERY_UNAVAILABLE"
+            printf '{"error":"curl_exit_%s","http_status":"%s"}\n' "$WAYBACK_CURL_STATUS" "$WAYBACK_HTTP_STATUS" > "$OUT/wayback-cdx.json"
+          fi
+
+          jq -n \
+            --arg checked_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg url "$URL" \
+            --arg object_status "$OBJECT_STATUS" \
+            --arg http_status "$HTTP_STATUS" \
+            --arg curl_status "$CURL_STATUS" \
+            --arg content_length "$CONTENT_LENGTH" \
+            --arg content_type "$CONTENT_TYPE" \
+            --arg last_modified "$LAST_MODIFIED" \
+            --arg etag "$ETAG" \
+            --arg expected_size "$EXPECTED_SIZE" \
+            --arg expected_sha256 "$EXPECTED_SHA" \
+            --arg wayback_status "$WAYBACK_STATUS" \
+            --arg wayback_http_status "$WAYBACK_HTTP_STATUS" \
+            --argjson wayback_cdx "$(cat "$OUT/wayback-cdx.json" | jq -c '.' 2>/dev/null || echo 'null')" \
+            '{
+              schema_version:"materios-historical-snapshot-reachability-v1",
+              checked_at_utc:$checked_at,
+              historical_snapshot:{
+                url:$url,
+                expected_size_bytes:($expected_size|tonumber),
+                previously_verified_sha256:$expected_sha256,
+                direct_probe:{
+                  status:$object_status,
+                  http_status:$http_status,
+                  curl_exit:$curl_status,
+                  content_length:($content_length|if .=="" then null else (try tonumber catch .) end),
+                  content_type:(if $content_type=="" then null else $content_type end),
+                  last_modified:(if $last_modified=="" then null else $last_modified end),
+                  etag:(if $etag=="" then null else $etag end)
+                }
+              },
+              internet_archive:{
+                status:$wayback_status,
+                http_status:$wayback_http_status,
+                cdx_result:$wayback_cdx
+              },
+              trust_note:"HEAD and archive-index metadata do not verify file bytes. Any recovered copy must be downloaded and match the exact expected size and SHA-256 before use."
+            }' > "$OUT/MateriosHistoricalSnapshotReachability.json"
+
+          {
+            echo "## Materios historical snapshot reachability"
+            echo "- Direct object status: $OBJECT_STATUS (HTTP $HTTP_STATUS)"
+            echo "- Content-Length: ${CONTENT_LENGTH:-unreported}; required: $EXPECTED_SIZE"
+            echo "- Internet Archive query: $WAYBACK_STATUS (HTTP $WAYBACK_HTTP_STATUS)"
+            echo "- No multi-gigabyte snapshot download was attempted."
+            echo "- No current snapshot was substituted."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload reachability evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: materios-historical-snapshot-reachability-20261030
+          path: |
+            ${{ runner.temp }}/materios-historical-snapshot-reachability/MateriosHistoricalSnapshotReachability.json
+            ${{ runner.temp }}/materios-historical-snapshot-reachability/historical-headers.txt
+            ${{ runner.temp }}/materios-historical-snapshot-reachability/wayback-cdx.json
+          if-no-files-found: error
+          retention-days: 30
