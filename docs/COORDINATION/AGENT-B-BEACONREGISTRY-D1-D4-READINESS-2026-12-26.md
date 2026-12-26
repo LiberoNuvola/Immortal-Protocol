@@ -1808,7 +1808,7 @@ This section separates three different things that must not be conflated: genera
 
 #### A. Kody Code Review is installed, but this PR was explicitly skipped
 
-Nine completed PR #70 Kody checks were explicitly skipped; the latest tenth check is still running:
+Eleven inspected PR #70 Kody checks have all completed as explicitly skipped:
 
 | PR HEAD | Kody check run | Result |
 |---|---:|---|
@@ -1821,15 +1821,17 @@ Nine completed PR #70 Kody checks were explicitly skipped; the latest tenth chec
 | `874c10f4733d11fa3a68fb8ab23187735e28ab81` | `160774268951` | `completed / skipped` |
 | `92f97ef47508ada64f16d48a3756e120a8823573` | `160774839949` | `completed / skipped` |
 | `4733717ab4b6e4ca937583045c77a09e9e9de408` | `160775204615` | `completed / skipped` |
+| `a69eb38ba01a0421064de66cfff45528ebdff083` | `160778898563` | `completed / skipped` |
+| `de61d220f53995088d1665d31aea476ef805761c` | `160779050587` | `completed / skipped` |
 | `a69eb38ba01a0421064de66cfff45528ebdff083` | `160778898563` | `in_progress` |
 
-The nine completed checks are named `Kody Code Review`, are attributed to app `Kody AI`, have output title `Code Review Skipped`, zero annotations, and the same reason. The check on latest HEAD `a69eb38b` is named `Kody Code Review` and was `in_progress` at this observation; it is not counted as either a skip or a completed review:
+All eleven checks are named `Kody Code Review`, are attributed to app `Kody AI`, have output title `Code Review Skipped`, zero annotations, and the same reason:
 
 `Branch Mismatch — Review only runs on specific target branches (Target branch 'work/immortal-green-closure' is not the repository default branch, and no base branches are configured)`.
 
 This is not a clean Kody review and not a finding against the code; it is an explicit coverage/configuration skip, reproduced after a later documentation commit. To obtain Kody reviews on this existing integration lane, the Kodus repository review configuration must include `work/immortal-green-closure` among its allowed target/base branches. Do not change the PR base, create another branch, or promote the source branch merely to satisfy the reviewer configuration. No Kodus setting was changed by this audit.
 
-GitHub evidence: [check run #160730810285 on the earlier HEAD](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160730810285) and [check run #160772246973 on HEAD `d9ecb7bd`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772246973), plus [check run #160772477102 on HEAD `69a4b7ac`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772477102), and [check run #160772768601 on HEAD `d1efaea3`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772768601), and [check run #160773409622 on HEAD `496728b5`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160773409622), and [check run #160773671042 on HEAD `8a4eed66`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160773671042), and [check run #160774268951 on HEAD `874c10f4`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160774268951), and [check run #160774839949 on HEAD `92f97ef4`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160774839949), and [check run #160775204615 on HEAD `4733717a`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160775204615), plus [check run #160778898563 on latest HEAD `a69eb38b` (in progress at observation)](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160778898563).
+GitHub evidence: [check run #160730810285 on the earlier HEAD](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160730810285) and [check run #160772246973 on HEAD `d9ecb7bd`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772246973), plus [check run #160772477102 on HEAD `69a4b7ac`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772477102), and [check run #160772768601 on HEAD `d1efaea3`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772768601), and [check run #160773409622 on HEAD `496728b5`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160773409622), and [check run #160773671042 on HEAD `8a4eed66`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160773671042), and [check run #160774268951 on HEAD `874c10f4`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160774268951), and [check run #160774839949 on HEAD `92f97ef4`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160774839949), and [check run #160775204615 on HEAD `4733717a`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160775204615), plus [check run #160778898563 on HEAD `a69eb38b`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160778898563) and [check run #160779050587 on latest HEAD `de61d220`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160779050587).
 
 #### B. Generated Kody Rules are separate from PR review notifications
 
@@ -1859,8 +1861,9 @@ The inspected shared source tree at `work/immortal-green-closure @ fa6bc29a230cd
 
 - `AGENTS.md` — present as a tracked repository-wide agent operating instruction file.
 - No `.kody/rules/` directory.
+- No root `rules/` directory.
 - No `kodus-config.yml`.
-- No tracked `CLAUDE.md`, `.cursorrules`, `.cursor/rules/`, `.windsurfrules` or `.github/copilot-instructions.md`.
+- No tracked `CLAUDE.md`, `.cursorrules`, `.cursor/rules/`, `.windsurfrules`, `.github/copilot-instructions.md`, `.sourcegraph/**/*.rule.md` or `.aider.conf.yml`.
 
 Kodus documents `Coding-agent instructions` as a separate setting, off by default; when enabled it reads files such as `AGENTS.md`, `CLAUDE.md` and Cursor rules to check changes against them. This does not turn those files into generated Kody Rules. See [What to review](https://docs.kodus.io/en/how_to_use/code_review/configs/what_to_review).
 
@@ -1890,10 +1893,10 @@ Until that inventory is inspected, generated Kody Rules are **external review in
 
 | Reviewer/evidence channel | Current evidence | Disposition |
 |---|---|---|
-| Kody Code Review on PR #70 inspected HEADs through `4733717a`, plus current HEAD `a69eb38b` | Nine completed check runs skipped due to target/base branch mismatch; current HEAD check was in progress at last observation | **NOT REVIEWED AT CURRENT HEAD** |
+| Kody Code Review on PR #70 inspected HEADs through `de61d220` | All eleven check runs explicitly skipped due to target/base branch mismatch | **NOT REVIEWED AT CURRENT HEAD** |
 | Kody Rules | PR #61 comments evidence several pre-existing rules applied on 2026-12-24; owner screenshot confirms one newly generated title `Name Serialized Fields to Match Their Actual Semantics`, but its record/instructions/scope/status are unseen | **EXISTING RULE APPLICATION CONFIRMED; NEW RULE TITLE ONLY** |
 | Repository agent instructions | `AGENTS.md` exists; Kody coding-agent-instructions setting is not observable from GitHub | **FILE PRESENT / KODY CONSUMPTION UNKNOWN** |
-| CodeRabbit | Completed review run `eed8e759` examined the PR diff from `209ae2de` through `d1efaea3` and returned three documentation findings; the G1 matrix finding was fixed in `496728b`, and the conformance wording/review-head scope are corrected in `92f97ef4`. The current PR HEAD `a69eb38b` was not covered by that run; a later review request was not completed because Kodus/CodeRabbit reported trial usage pricing unavailable. | **LATEST HEAD NOT REVIEWED** |
+| CodeRabbit | Completed review run `eed8e759` examined the PR diff from `209ae2de` through `d1efaea3` and returned three documentation findings; the G1 matrix finding was fixed in `496728b`, and the conformance wording/review-head scope are corrected in `92f97ef4`. The current PR HEAD `de61d220` was not covered by that run; a later review request was not completed because Kodus/CodeRabbit reported trial usage pricing unavailable. | **LATEST HEAD NOT REVIEWED** |
 | GitHub Actions on PR #70 HEAD | `docs-link-check`, `no-result-dependent-authority`, `declaration-conformance` succeeded | **WORKFLOW CHECKS PASS; NOT AI REVIEW** |
 
 CodeRabbit's external review environment could not independently read the private/internal GOV-14/GOV-17/GOV-18 Notion source pages. The normative mismatch in §10.27 is instead based on the separate direct Notion fetch and exact GitHub source/test inspection recorded in this audit; CodeRabbit's inability to fetch those pages is a limit on its independent cross-check, not evidence that the normative source is unavailable to the project.
