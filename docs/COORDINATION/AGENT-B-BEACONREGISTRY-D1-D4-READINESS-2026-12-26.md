@@ -504,3 +504,22 @@ These results strengthen the evidence for Issue #49 but do not change its author
 
 The checked-in Haskell V2 `BeaconRegistry` and `MintPolicy` remain active application boundaries; Issue #48's Aiken V3 PrizeValidator migration candidate does not replace them. **Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.** The above local-Yaci results authorize no validator patch, ABI change, deployment, Preprod/Mainnet transaction, signing, or migration.
 
+
+
+### 10.6 Aiken V3 SyncBeacon — exact source-level reason for fake-Ready acceptance
+
+Reviewed against shared branch `work/immortal-green-closure @ 580c16eec77f9f78fcbd6ad4027cfa3c78ab437c`:
+
+- `poc/aiken-reveal-parity/lib/immortal/sync_beacon_transaction.ak`, blob `521c652e4f465080863bcbd78864baf9b39037d0`:
+  - `registry_reference_matches()` checks only that a reference input's payment credential equals `Script(registry_hash)`.
+  - `read_registry()` filters matching reference inputs, requires exactly one, and decodes its datum as `BeaconRegistryDatum`. This correctly rejects zero or multiple matches, but provides no proof that the output was created by executing BeaconRegistry or by an authorized Factory.
+  - `sync_output_matches()` then checks `BeaconReady`, round equality, exact `BeaconTarget`, non-empty beacon bytes, and equality of the copied beacon/receipt fields.
+  - `sync_beacon_transaction_is_valid()` checks one own Prize input, the unique matching Registry reference, one continuing Prize output, datum consistency, and exact Prize Value continuity. It has no Registry identity asset/policy check, Factory state-thread proof, authenticated creation token, or other provenance predicate.
+- `poc/aiken-reveal-parity/validators/reveal.ak`, blob `273ebc541aa1b91cb5c49516da8d05aa6b7e1659`, passes the parameterized `registry_script_hash` to this function. That parameter pins *where* to read; it does not prove *how* a particular UTxO at that address was created.
+- `audit/cardano-integration/aiken-sync-beacon-ledger-trace.ts`, blob `eda93eb049cda6c9a515facc110640bba22b6903`, deliberately bootstraps the `fake-ready-positive` datum through an ordinary wallet `pay.ToContract` to the genuine Registry script address. The test records `registryValidatorAttached=false`, `registryValidatorExecuted=false`, and `authenticatedProvenance=false`. The accepted case therefore isolates the exact missing predicate; it is not caused by a wrong script credential, malformed datum, duplicate references, or a bypass of the Prize validator.
+
+**Root-cause classification:** the V3 candidate authenticates Registry *address/credential and datum shape/content*, but not Registry *instance provenance*. A Cardano script address does not itself force every output sent to that address to have been produced by running the script. An ordinary payment can create a UTxO at that address with an arbitrary datum; the spending validator is evaluated only when that UTxO is later spent. A single fake Ready UTxO can therefore pass the current SyncBeacon reader even while the duplicate-reference and datum-consistency checks work.
+
+**Design implication:** D1 must bind each round to an authenticated per-round identity created through the authorized, permissionless Factory lifecycle; D3 must require that identity in every active Registry consumer, including Aiken V3 SyncBeacon and the still-active Haskell V2 MintPolicy/BeaconRegistry paths until they are explicitly replaced or qualified. The identity mechanism must reject both a fake Ready output with no identity asset and a counterfeit Factory/identity namespace. It does not by itself close G1 governance/configuration authenticity or G2 target authenticity/canonicality.
+
+This is an E0 source-level explanation of the E3 local-Yaci acceptance already recorded in §10.2. It does not authorize implementation, datum/ABI changes, script parameterization, deployment, or migration. The existing D1–D4 design remains a candidate only; Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.
