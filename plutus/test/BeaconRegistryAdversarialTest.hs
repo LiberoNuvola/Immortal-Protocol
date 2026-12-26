@@ -405,11 +405,14 @@ saleOracleReference =
       (inlineDatum (OracleDatum emptyByteString emptyByteString ticketPrice oracleNow oraclePublisher))
       Nothing)
 
-saleRegistryReference :: BeaconRegistryDatum -> TxInInfo
-saleRegistryReference registryDatum =
+saleRegistryReferenceAt :: Int -> BeaconRegistryDatum -> TxInInfo
+saleRegistryReferenceAt index registryDatum =
   TxInInfo
-    (TxOutRef (TxId (bytes [78 .. 109])) 0)
+    (TxOutRef (TxId (bytes [78 .. 109])) (fromIntegral index))
     (outputAt (scriptAddress registryHash) mempty (inlineDatum registryDatum))
+
+saleRegistryReference :: BeaconRegistryDatum -> TxInInfo
+saleRegistryReference = saleRegistryReferenceAt 0
 
 saleTxInfo :: BeaconRegistryDatum -> TxInfo
 saleTxInfo registryDatum =
@@ -451,10 +454,29 @@ saleTxInfo registryDatum =
       AssocMap.empty
       (TxId (bytes [174 .. 205]))
 
-applyPositivePriceMint :: BeaconRegistryDatum -> PlutusTx.CompiledCode BuiltinUnit
-applyPositivePriceMint registryDatum =
+saleTxInfoWithRegistryReferences :: [BeaconRegistryDatum] -> TxInfo
+saleTxInfoWithRegistryReferences registryDatums =
+  case registryDatums of
+    [] -> saleTxInfo pendingRegistry
+    firstRegistry : _ ->
+      let
+        base = saleTxInfo firstRegistry
+      in
+        base
+          { txInfoReferenceInputs =
+              zipWith saleRegistryReferenceAt [0 ..] registryDatums
+                ++ [saleOracleReference]
+          }
+
+applyPositivePriceMintWithReferences
+  :: [BeaconRegistryDatum]
+  -> PlutusTx.CompiledCode BuiltinUnit
+applyPositivePriceMintWithReferences registryDatums =
   let
-    context = ScriptContext (saleTxInfo registryDatum) (Minting ticketPolicy)
+    context =
+      ScriptContext
+        (saleTxInfoWithRegistryReferences registryDatums)
+        (Minting ticketPolicy)
     p1 = PlutusTx.unsafeApplyCode compiledPolicyFactory
       (PlutusTx.liftCodeDef counterHash)
     p2 = PlutusTx.unsafeApplyCode p1
@@ -475,11 +497,41 @@ applyPositivePriceMint registryDatum =
     PlutusTx.unsafeApplyCode p8
       (PlutusTx.liftCodeDef (PlutusTx.toBuiltinData context))
 
+applyPositivePriceMint :: BeaconRegistryDatum -> PlutusTx.CompiledCode BuiltinUnit
+applyPositivePriceMint registryDatum =
+  applyPositivePriceMintWithReferences [registryDatum]
+
 main :: IO ()
 main = do
   assertEvaluatesSuccessfully
     (applyPositivePriceMint (pendingRegistry { brRelayerPkh = buyerPkh }))
   putStrLn "CHARACTERIZATION: positive-price MintPolicy CEK accepts a buyer-controlled Pending Registry reference without Registry spending or relayer authorization; synthetic Oracle quote only"
+
+  -- Current MintPolicy.readRegistry returns the first matching reference
+  -- input without proving uniqueness. These CEK cases execute the actual
+  -- compiled policy factory; they are source-level evaluator evidence, not
+  -- balanced-ledger or Yaci evidence.
+  let duplicateRegistryA =
+        pendingRegistry { brRelayerPkh = relayerPkh }
+      duplicateRegistryB =
+        pendingRegistry { brRelayerPkh = buyerPkh }
+      conflictingRegistry =
+        pendingRegistry { brRound = btRound target - 1 }
+
+  assertEvaluatesSuccessfully
+    (applyPositivePriceMintWithReferences
+      [duplicateRegistryA, duplicateRegistryB])
+  putStrLn "CHARACTERIZATION: MintPolicy accepts two matching Pending Registry references and uses the first"
+
+  assertEvaluatesSuccessfully
+    (applyPositivePriceMintWithReferences
+      [duplicateRegistryA, conflictingRegistry])
+  putStrLn "CHARACTERIZATION: MintPolicy accepts valid-then-conflicting Registry references because the conflicting second reference is ignored"
+
+  assertEvaluatesWithError
+    (applyPositivePriceMintWithReferences
+      [conflictingRegistry, duplicateRegistryA])
+  putStrLn "CHARACTERIZATION: MintPolicy result depends on Registry reference order; conflicting-then-valid rejects"
 
   assertEvaluatesWithError
     (applyPositivePriceMint (pendingRegistry { brRound = btRound target - 1 }))
