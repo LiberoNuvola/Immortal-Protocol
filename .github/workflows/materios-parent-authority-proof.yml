@@ -25,6 +25,421 @@ jobs:
         with:
           ref: work/b3-materios-provenance-evidence
 
+      - name: Resolve and pin exact historical snapshot manifest
+        id: snapshot
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          OUT="$GITHUB_WORKSPACE/poc/materios-grandpa/out/snapshot-source-preflight.json"
+          TMP="$RUNNER_TEMP/materios-parent-state-2509823"
+          mkdir -p "$(dirname "$OUT")" "$TMP"
+          MANIFEST_URL="https://materios.fluxpointstudios.com/operator-snapshots/preprod/latest.json"
+          EXPECTED_SHA="54c43246e773d2243cd2865d3dfd14715124264aed021ecd98dc007851989eaf"
+          EXPECTED_SIZE="2393769675"
+          EXPECTED_HEAD="2509828"
+
+          if ! curl -fLsS --connect-timeout 15 --max-time 45 --retry 2 --retry-delay 3 "$MANIFEST_URL" -o "$TMP/latest.json"; then
+            jq -n --arg url "$MANIFEST_URL" '{
+              status:"SNAPSHOT_MANIFEST_UNAVAILABLE",
+              manifest_url:$url,
+              required_snapshot:{head_block_at_publish:2509828,size_bytes:2393769675,sha256:"54c43246e773d2243cd2865d3dfd14715124264aed021ecd98dc007851989eaf"}
+            }' > "$OUT"
+            echo "SNAPSHOT_MANIFEST_UNAVAILABLE: latest.json could not be retrieved; no snapshot was downloaded." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          if ! jq -e '.chain=="materios_preprod_v6" and (.url|type=="string") and (.sha256|type=="string") and (.size_bytes|type=="number") and (.head_block_at_publish|type=="number")' "$TMP/latest.json" >/dev/null; then
+            jq -n --slurpfile manifest "$TMP/latest.json" '{status:"SNAPSHOT_MANIFEST_INVALID",observed_manifest:$manifest[0]}' > "$OUT"
+            echo "SNAPSHOT_MANIFEST_INVALID: unexpected chain identity or manifest schema." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          SNAPSHOT_URL="$(jq -r '.url' "$TMP/latest.json")"
+          SNAPSHOT_SHA="$(jq -r '.sha256 | ascii_downcase' "$TMP/latest.json")"
+          SNAPSHOT_SIZE="$(jq -r '.size_bytes' "$TMP/latest.json")"
+          SNAPSHOT_HEAD="$(jq -r '.head_block_at_publish' "$TMP/latest.json")"
+
+          if [[ "$SNAPSHOT_URL" != https://materios.fluxpointstudios.com/* || "$SNAPSHOT_URL" == *        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install pinned GRANDPA hashing dependency
+        run: npm ci --prefix poc/materios-grandpa
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "poc/materios-execution-verifier"
+
+      - name: Download and verify exact historical snapshot
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$MAT_TMP" "$GITHUB_WORKSPACE/poc/materios-grandpa/out"
+          curl -fLsS --connect-timeout 20 --max-time 900 --retry 2 --retry-delay 5 "$MAT_SNAPSHOT_URL" -o "$MAT_TMP/snapshot.tar.gz"
+          printf '%s  %s\\n' "$MAT_SNAPSHOT_SHA" "$MAT_TMP/snapshot.tar.gz" | sha256sum -c -
+          ACTUAL_SIZE="$(stat -c '%s' "$MAT_TMP/snapshot.tar.gz")"
+          test "$ACTUAL_SIZE" = "$MAT_SNAPSHOT_SIZE"
+          curl -fsSL --retry 3 https://materios.fluxpointstudios.com/releases/SHA256SUMS -o "$MAT_TMP/SHA256SUMS"
+          verify_asset() {
+            local name="$1"
+            local url="$2"
+            curl -fLsS --retry 3 "$url" -o "$MAT_TMP/$name"
+            awk -v n="$name" 'NF>=2 {f=$2; sub(/^\\*/,"",f); sub(/^\\.\\//,"",f); if(f==n) print}' "$MAT_TMP/SHA256SUMS" > "$MAT_TMP/$name.sha"
+            test -s "$MAT_TMP/$name.sha"
+            (cd "$MAT_TMP" && sha256sum -c "$name.sha")
+          }
+          verify_asset materios-node-v6-x86_64-linux https://materios.fluxpointstudios.com/releases/materios-node-v6-x86_64-linux
+          verify_asset chain-spec-v6-raw.json https://materios.fluxpointstudios.com/releases/chain-spec-v6-raw.json
+          chmod +x "$MAT_TMP/materios-node-v6-x86_64-linux"
+          "$MAT_TMP/materios-node-v6-x86_64-linux" --help 2>&1 | grep -q -- --state-pruning
+          tar -xzf "$MAT_TMP/snapshot.tar.gz" -C "$MAT_TMP"
+          rm -f "$MAT_TMP/snapshot.tar.gz"
+          DB_DIR="$(find "$MAT_TMP" -type d -path '*/chains/materios_preprod_v6/db' -print -quit)"
+          test -n "$DB_DIR"
+          test -f "$DB_DIR/CURRENT" || test -f "$DB_DIR/full/CURRENT"
+          NODE_BASE_PATH="$(sed 's#/chains/materios_preprod_v6/db$##' <<<"$DB_DIR")"
+          echo "MAT_NODE_BASE_PATH=$NODE_BASE_PATH" >> "$GITHUB_ENV"
+          echo "Verified immutable snapshot: head $MAT_SNAPSHOT_HEAD; target 2509824; parent 2509823."
+
+      - name: Start isolated Materios node with zero peers
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          printf '[]\n' > "$MAT_TMP/registrations.json"
+          nohup env \
+            USE_MAIN_CHAIN_FOLLOWER_MOCK=true \
+            MAIN_CHAIN_FOLLOWER_MOCK_REGISTRATIONS_FILE="$MAT_TMP/registrations.json" \
+            MC__FIRST_EPOCH_TIMESTAMP_MILLIS=1654041600000 \
+            MC__EPOCH_DURATION_MILLIS=432000000 \
+            MC__FIRST_EPOCH_NUMBER=0 \
+            MC__FIRST_SLOT_NUMBER=0 \
+            MC__SLOT_DURATION_MILLIS=1000 \
+            CARDANO_SECURITY_PARAMETER=2160 \
+            CARDANO_ACTIVE_SLOTS_COEFF=0.05 \
+            BLOCK_STABILITY_MARGIN=0 \
+            "$MAT_TMP/materios-node-v6-x86_64-linux" \
+            --chain "$MAT_TMP/chain-spec-v6-raw.json" \
+            --base-path "$MAT_NODE_BASE_PATH" \
+            --name immortal-parent-state-proof \
+            --rpc-port 9945 --rpc-methods unsafe \
+            --state-pruning 256 \
+            --reserved-only --in-peers 0 --out-peers 0 --in-peers-light 0 \
+            --listen-addr /ip4/127.0.0.1/tcp/0 \
+            --no-mdns --no-telemetry --no-prometheus -linfo,grandpa=debug \
+            > "$MAT_TMP/node.log" 2>&1 </dev/null &
+          echo "$!" > "$MAT_TMP/node.pid"
+          READY=false
+          for _ in $(seq 1 150); do
+            if curl --fail --silent --max-time 2 \
+              -H 'content-type: application/json' \
+              --data '{"jsonrpc":"2.0","id":1,"method":"system_health","params":[]}' \
+              http://127.0.0.1:9945 >/dev/null 2>&1; then
+              READY=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$READY" != true ]; then
+            tail -n 100 "$MAT_TMP/node.log" || true
+            echo "SNAPSHOT_NODE_RPC_NOT_READY" >&2
+            exit 1
+          fi
+          PEERS="$(curl --fail --silent --show-error \
+            -H 'content-type: application/json' \
+            --data '{"jsonrpc":"2.0","id":2,"method":"system_health","params":[]}' \
+            http://127.0.0.1:9945 | jq -r '.result.peers')"
+          test "$PEERS" = "0"
+          echo "Materios snapshot node ready; peer count zero."
+
+      - name: Capture exact parent state and storage read proofs
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import { createHash } from 'node:crypto';
+          import { blake2b } from './poc/materios-grandpa/node_modules/@noble/hashes/blake2.js';
+
+          const outputPath = 'poc/materios-grandpa/out/MateriosParentAuthorityState-2509823.json';
+          const proofPath = 'poc/materios-grandpa/out/MateriosParentAuthorityProofNodes.txt';
+          const parentNumber = 2509823;
+          const targetNumber = 2509824;
+          const expectedGenesis = '0x0e46e33f639a56cc8780fd871d9a15e16d99af248526f907cb560cb40849f7bf';
+          const expectedParent = '0x4d46db1a20af735f15d0dbbecb3dabfe93ac01bb8d9c24117c14b3a6bd4185c7';
+          const expectedTarget = '0x0f3b29d5c6285fdfe92e4f4ba8dfc13904c78b9a43fa6a4a7bf952da5d4d913e';
+          const setIdKey = '0x5f9cc45b7a00c5899361e1c6099678dc8a2d09463effcc78a22d75b9cb87dffc';
+          const authoritiesKey = '0x5f9cc45b7a00c5899361e1c6099678dc5e0621c4869aa60c02be9adcc98a0d1d';
+          const packet = {
+            schema_version: 'materios-parent-authority-state-proof-v1',
+            captured_at: new Date().toISOString(),
+            chain_id: 'materios_preprod_v6',
+            snapshot: {
+              url: process.env.MAT_SNAPSHOT_URL,
+              sha256: process.env.MAT_SNAPSHOT_SHA,
+              head_block_at_publish: Number(process.env.MAT_SNAPSHOT_HEAD),
+              size_bytes: Number(process.env.MAT_SNAPSHOT_SIZE),
+              pruning_mode: 'Constrained(256)'
+            },
+            target: { block_number: targetNumber, expected_block_hash: expectedTarget },
+            parent: null,
+            authority_state: null,
+            read_proof: null,
+            trust_scope: 'Historical runtime/storage values are accepted only if both read proofs verify against the exact parent header StateRoot. This packet alone does not prove GRANDPA finality or transition provenance.'
+          };
+
+          let requestId = 0;
+          async function rpc(method, params = []) {
+            const response = await fetch('http://127.0.0.1:9945', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ jsonrpc: '2.0', id: ++requestId, method, params }),
+              signal: AbortSignal.timeout(30000)
+            });
+            if (!response.ok) throw new Error('HTTP_' + response.status + '_' + method);
+            const body = await response.json();
+            if (body.error) throw new Error('RPC_' + method + '_' + JSON.stringify(body.error));
+            if (!Object.hasOwn(body, 'result')) throw new Error('RPC_RESULT_MISSING_' + method);
+            return body.result;
+          }
+          function hash32(value, label) {
+            if (typeof value !== 'string' || !/^0x[0-9a-f]{64}$/i.test(value)) throw new Error(label + '_INVALID_HASH');
+            return value.toLowerCase();
+          }
+          function bytes(value, label) {
+            if (typeof value !== 'string' || !/^0x(?:[0-9a-f]{2})*$/i.test(value)) throw new Error(label + '_INVALID_HEX');
+            return Buffer.from(value.slice(2), 'hex');
+          }
+          function compact(value) {
+            const number = BigInt(value);
+            if (number < 0n || number >= (1n << 30n)) throw new Error('HEADER_NUMBER_OUT_OF_COMPACT_U32_RANGE');
+            if (number < (1n << 6n)) return Buffer.from([Number(number << 2n)]);
+            if (number < (1n << 14n)) {
+              const encoded = (number << 2n) | 1n;
+              return Buffer.from([Number(encoded & 255n), Number((encoded >> 8n) & 255n)]);
+            }
+            let encoded = (number << 2n) | 2n;
+            const result = Buffer.alloc(4);
+            for (let index = 0; index < 4; index++) {
+              result[index] = Number(encoded & 255n);
+              encoded >>= 8n;
+            }
+            return result;
+          }
+          function encodeHeader(header, label) {
+            if (!Array.isArray(header?.digest?.logs)) throw new Error(label + '_DIGEST_LOGS_MISSING');
+            const logs = header.digest.logs.map((item, index) => bytes(item, label + '_DIGEST_' + index));
+            const raw = Buffer.concat([
+              bytes(hash32(header.parentHash, label + '_PARENT_HASH'), label + '_PARENT_HASH'),
+              compact(BigInt(header.number)),
+              bytes(hash32(header.stateRoot, label + '_STATE_ROOT'), label + '_STATE_ROOT'),
+              bytes(hash32(header.extrinsicsRoot, label + '_EXTRINSICS_ROOT'), label + '_EXTRINSICS_ROOT'),
+              compact(BigInt(logs.length)),
+              ...logs
+            ]);
+            return {
+              raw,
+              hash: '0x' + Buffer.from(blake2b(raw, { dkLen: 32 })).toString('hex')
+            };
+          }
+          function decodeSetId(value) {
+            const encoded = bytes(value, 'GRANDPA_SET_ID');
+            if (encoded.length !== 8) throw new Error('GRANDPA_SET_ID_NOT_U64');
+            return encoded.readBigUInt64LE(0).toString();
+          }
+
+          try {
+            const genesis = hash32(await rpc('chain_getBlockHash', [0]), 'GENESIS');
+            if (genesis !== expectedGenesis) throw new Error('GENESIS_HASH_MISMATCH');
+            const parentHash = hash32(await rpc('chain_getBlockHash', [parentNumber]), 'PARENT');
+            const targetHash = hash32(await rpc('chain_getBlockHash', [targetNumber]), 'TARGET');
+            if (parentHash !== expectedParent) throw new Error('PARENT_HASH_MISMATCH');
+            if (targetHash !== expectedTarget) throw new Error('TARGET_HASH_MISMATCH');
+
+            const [parentHeader, targetHeader, health] = await Promise.all([
+              rpc('chain_getHeader', [parentHash]),
+              rpc('chain_getHeader', [targetHash]),
+              rpc('system_health', [])
+            ]);
+            if (health.peers !== 0) throw new Error('PROBE_NOT_ISOLATED');
+            if (BigInt(parentHeader.number) !== BigInt(parentNumber)) throw new Error('PARENT_HEIGHT_MISMATCH');
+            if (BigInt(targetHeader.number) !== BigInt(targetNumber)) throw new Error('TARGET_HEIGHT_MISMATCH');
+            if (hash32(targetHeader.parentHash, 'TARGET_PARENT') !== parentHash) throw new Error('TARGET_PARENT_BINDING_MISMATCH');
+
+            const parentEncoded = encodeHeader(parentHeader, 'PARENT');
+            const targetEncoded = encodeHeader(targetHeader, 'TARGET');
+            if (parentEncoded.hash !== parentHash) throw new Error('PARENT_HEADER_HASH_RECOMPUTE_MISMATCH');
+            if (targetEncoded.hash !== targetHash) throw new Error('TARGET_HEADER_HASH_RECOMPUTE_MISMATCH');
+
+            const [runtimeSetId, runtimeAuthorities, storageSetId, storageAuthorities, readProof] = await Promise.all([
+              rpc('state_call', ['GrandpaApi_current_set_id', '0x', parentHash]),
+              rpc('state_call', ['GrandpaApi_grandpa_authorities', '0x', parentHash]),
+              rpc('state_getStorage', [setIdKey, parentHash]),
+              rpc('state_getStorage', [authoritiesKey, parentHash]),
+              rpc('state_getReadProof', [[setIdKey, authoritiesKey], parentHash])
+            ]);
+            if (!storageSetId || !storageAuthorities) throw new Error('GRANDPA_STORAGE_VALUE_MISSING');
+            if (runtimeSetId.toLowerCase() !== storageSetId.toLowerCase()) throw new Error('SET_ID_RUNTIME_STORAGE_MISMATCH');
+            if (runtimeAuthorities.toLowerCase() !== storageAuthorities.toLowerCase()) throw new Error('AUTHORITIES_RUNTIME_STORAGE_MISMATCH');
+            if (hash32(readProof.at, 'READ_PROOF_AT') !== parentHash) throw new Error('READ_PROOF_NOT_BOUND_TO_PARENT');
+            if (!Array.isArray(readProof.proof) || readProof.proof.length === 0) throw new Error('READ_PROOF_NODES_MISSING');
+
+            packet.parent = {
+              block_number: parentNumber,
+              block_hash: parentHash,
+              state_root: hash32(parentHeader.stateRoot, 'PARENT_STATE_ROOT'),
+              header_scale_hex: '0x' + parentEncoded.raw.toString('hex'),
+              header_hash_recomputed: parentEncoded.hash
+            };
+            packet.target_header_binding = {
+              block_number: targetNumber,
+              block_hash: targetHash,
+              parent_hash: hash32(targetHeader.parentHash, 'TARGET_PARENT_HASH'),
+              header_scale_hex: '0x' + targetEncoded.raw.toString('hex'),
+              header_hash_recomputed: targetEncoded.hash
+            };
+            packet.authority_state = {
+              source_block_hash: parentHash,
+              current_set_id: decodeSetId(runtimeSetId),
+              current_set_id_scale_hex: runtimeSetId,
+              authorities_scale_hex: runtimeAuthorities,
+              authorities_sha256: createHash('sha256').update(bytes(runtimeAuthorities, 'AUTHORITIES')).digest('hex'),
+              runtime_api_matches_raw_storage: true
+            };
+            packet.read_proof = {
+              at: hash32(readProof.at, 'READ_PROOF_AT'),
+              storage_keys: { current_set_id: setIdKey, authorities: authoritiesKey },
+              proof_node_count: readProof.proof.length,
+              proof_nodes_file: proofPath,
+              proof_nodes: readProof.proof
+            };
+            fs.writeFileSync(proofPath, readProof.proof.join('\n') + '\n', 'utf8');
+            packet.status = 'CAPTURED_PENDING_CRYPTOGRAPHIC_VERIFICATION';
+          } catch (error) {
+            packet.status = 'CAPTURE_FAILED';
+            packet.error = String(error);
+          }
+          fs.writeFileSync(outputPath, JSON.stringify(packet, null, 2) + '\n', 'utf8');
+          console.log(JSON.stringify({
+            status: packet.status,
+            parent: packet.parent,
+            authority_state: packet.authority_state,
+            proof_node_count: packet.read_proof?.proof_node_count ?? null,
+            error: packet.error ?? null
+          }, null, 2));
+          if (packet.status !== 'CAPTURED_PENDING_CRYPTOGRAPHIC_VERIFICATION') process.exit(1);
+          NODE
+
+      - name: Build native Substrate trie-proof verifier
+        run: cargo build --manifest-path poc/materios-execution-verifier/Cargo.toml --bin verify-storage-witness
+
+      - name: Verify both GRANDPA storage values against exact parent StateRoot
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          PACKET="poc/materios-grandpa/out/MateriosParentAuthorityState-2509823.json"
+          PROOF_NODES="poc/materios-grandpa/out/MateriosParentAuthorityProofNodes.txt"
+          STATE_ROOT="$(jq -r '.parent.state_root' "$PACKET")"
+          SET_ID_KEY="$(jq -r '.read_proof.storage_keys.current_set_id' "$PACKET")"
+          AUTHORITIES_KEY="$(jq -r '.read_proof.storage_keys.authorities' "$PACKET")"
+          SET_ID_VALUE="$(jq -r '.authority_state.current_set_id_scale_hex' "$PACKET")"
+          AUTHORITIES_VALUE="$(jq -r '.authority_state.authorities_scale_hex' "$PACKET")"
+          VERIFIER="poc/materios-execution-verifier/target/debug/verify-storage-witness"
+          "$VERIFIER" "$STATE_ROOT" "$SET_ID_KEY" "$SET_ID_VALUE" < "$PROOF_NODES" > poc/materios-grandpa/out/CurrentSetId-2509823-verified-proof.scale.hex
+          echo "Grandpa.CurrentSetId: VERIFIED against parent StateRoot"
+          "$VERIFIER" "$STATE_ROOT" "$AUTHORITIES_KEY" "$AUTHORITIES_VALUE" < "$PROOF_NODES" > poc/materios-grandpa/out/Authorities-2509823-verified-proof.scale.hex
+          echo "Grandpa.Authorities: VERIFIED against parent StateRoot"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const path = 'poc/materios-grandpa/out/MateriosParentAuthorityState-2509823.json';
+          const packet = JSON.parse(fs.readFileSync(path, 'utf8'));
+          packet.trie_proof_verification = {
+            current_set_id: 'VERIFIED',
+            authorities: 'VERIFIED',
+            verifier: 'IMMORTAL native sp_state_machine::read_proof_check',
+            verified_state_root: packet.parent.state_root
+          };
+          packet.status = 'PARENT_AUTHORITY_STATE_CRYPTOGRAPHICALLY_VERIFIED';
+          fs.writeFileSync(path, JSON.stringify(packet, null, 2) + '\n');
+          console.log('Parent GRANDPA authority state cryptographically verified against the exact parent StateRoot.');
+          console.log('Authenticated set ID:', packet.authority_state.current_set_id);
+          NODE
+
+      - name: Upload immutable parent-state evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: materios-parent-authority-proof-2509823
+          path: |
+            poc/materios-grandpa/out/snapshot-source-preflight.json
+            poc/materios-grandpa/out/MateriosParentAuthorityState-2509823.json
+            poc/materios-grandpa/out/MateriosParentAuthorityProofNodes.txt
+            poc/materios-grandpa/out/CurrentSetId-2509823-verified-proof.scale.hex
+            poc/materios-grandpa/out/Authorities-2509823-verified-proof.scale.hex
+            $RUNNER_TEMP/materios-parent-state-2509823/node.log
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Stop isolated snapshot node
+        if: always()
+        shell: bash
+        run: |
+          if [ -f "$MAT_TMP/node.pid" ]; then
+            PID="$(cat "$MAT_TMP/node.pid")"
+            kill "$PID" 2>/dev/null || true
+          fi\n'* ]]; then
+            jq -n --arg url "$SNAPSHOT_URL" '{status:"SNAPSHOT_URL_OUTSIDE_APPROVED_ORIGIN",snapshot_url:$url}' > "$OUT"
+            echo "SNAPSHOT_URL_OUTSIDE_APPROVED_ORIGIN: refusing untrusted download origin." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          if [[ ! "$SNAPSHOT_SHA" =~ ^[0-9a-f]{64}$ || ! "$SNAPSHOT_SIZE" =~ ^[0-9]+$ || ! "$SNAPSHOT_HEAD" =~ ^[0-9]+$ ]]; then
+            jq -n --arg url "$SNAPSHOT_URL" --arg sha "$SNAPSHOT_SHA" --arg size "$SNAPSHOT_SIZE" --arg head "$SNAPSHOT_HEAD" '{
+              status:"SNAPSHOT_MANIFEST_FIELDS_INVALID",snapshot_url:$url,sha256:$sha,size_bytes:$size,head_block_at_publish:$head
+            }' > "$OUT"
+            echo "SNAPSHOT_MANIFEST_FIELDS_INVALID: invalid checksum, size, or height." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          if [[ "$SNAPSHOT_SHA" != "$EXPECTED_SHA" || "$SNAPSHOT_SIZE" != "$EXPECTED_SIZE" || "$SNAPSHOT_HEAD" != "$EXPECTED_HEAD" ]]; then
+            jq -n --arg url "$SNAPSHOT_URL" --arg sha "$SNAPSHOT_SHA" --arg size "$SNAPSHOT_SIZE" --arg head "$SNAPSHOT_HEAD" '{
+              status:"HISTORICAL_SNAPSHOT_NOT_CURRENT",
+              manifest_url:"https://materios.fluxpointstudios.com/operator-snapshots/preprod/latest.json",
+              observed_snapshot:{url:$url,sha256:$sha,size_bytes:($size|tonumber),head_block_at_publish:($head|tonumber)},
+              required_snapshot:{sha256:"54c43246e773d2243cd2865d3dfd14715124264aed021ecd98dc007851989eaf",size_bytes:2393769675,head_block_at_publish:2509828,target_block:2509824,parent_block:2509823},
+              action:"Refusing to substitute a newer snapshot: its Constrained(256) state window cannot be assumed to contain the target parent."
+            }' > "$OUT"
+            {
+              echo "## Historical snapshot preflight"
+              echo "- Status: `HISTORICAL_SNAPSHOT_NOT_CURRENT`"
+              echo "- Manifest head: $SNAPSHOT_HEAD"
+              echo "- Required historical head: $EXPECTED_HEAD"
+              echo "- Snapshot bytes were not downloaded."
+              echo "- A newer snapshot is not an acceptable substitute for parent 2,509,823."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          jq --arg url "$SNAPSHOT_URL" --arg sha "$SNAPSHOT_SHA" --argjson size "$SNAPSHOT_SIZE" --argjson head "$SNAPSHOT_HEAD" '{
+            status:"EXACT_HISTORICAL_SNAPSHOT_IDENTIFIED",
+            snapshot:{url:$url,sha256:$sha,size_bytes:$size,head_block_at_publish:$head},
+            target:{block_number:2509824},
+            parent:{block_number:2509823},
+            decision:"Exact historical snapshot metadata matches the previously verified October capture."
+          }' "$TMP/latest.json" > "$OUT"
+
+          {
+            echo "MAT_SNAPSHOT_URL=$SNAPSHOT_URL"
+            echo "MAT_SNAPSHOT_SHA=$SNAPSHOT_SHA"
+            echo "MAT_SNAPSHOT_SIZE=$SNAPSHOT_SIZE"
+            echo "MAT_SNAPSHOT_HEAD=$SNAPSHOT_HEAD"
+            echo "MAT_TMP=$TMP"
+          } >> "$GITHUB_ENV"
+          echo "Exact historical snapshot identified from current manifest; download may proceed." | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
