@@ -769,3 +769,32 @@ Other same-head workflows already observed green include Protocol Declaration Co
 4. The E2 Registry first-match/order characterization recorded in §10.13 remains valid independently. No #3141/#3142 Yaci Registry twin result exists; step 32 was skipped, so E3 remains NOT RUN / UNKNOWN.
 5. The production Haskell MintPolicy wrapper, TypeScript loader, compiled script artifacts, hashes and deployed state have not been changed by these test-only commits. The PrizeValidator arguments 1/2/4 remain separate E0 static risks without an observed evaluator/ledger failure.
 6. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**. No generic "vai", passing test-harness build, or diagnostic CEK output authorizes a production validator/ABI/deployment change. Any such change still requires explicit protocol-owner authorization and an exact serialized path handoff.
+
+
+### 10.15 MintPolicy indexed ABI probe — import failure on corrected HEAD `eea01afb` (#3143)
+
+Cardano Integration Lab [#3143](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51905879529), run ID `51905879529`, tested the exact shared-branch HEAD `eea01afb9f4ab38268cbfafe661c70193fd64c35`. The test progressed past the prior import/pragma and lambda syntax errors, and GHC then failed at the `PlutusTx.Code` import in `plutus/test/MintPolicyB1ValuePreservationTest.hs:24:37`:
+
+```text
+In module ‘PlutusTx.Code’:
+  ‘DeserializedCode’ is a data constructor of ‘CompiledCodeIn’
+To import it use
+  import PlutusTx.Code( CompiledCodeIn( DeserializedCode ) )
+or
+  import PlutusTx.Code( CompiledCodeIn(..) )
+```
+
+The test currently imports `DeserializedCode (..)` as though it were a standalone type. GHC identifies it as a constructor exported through `CompiledCodeIn`. This is a **test-harness import/export-list error**, not a CEK evaluation failure and not an ABI result. The smallest source-level correction indicated by the compiler is to import `CompiledCodeIn(DeserializedCode)` (or `CompiledCodeIn(..)`) while retaining the separately required `CompiledCode`, `getCovIdx` and `getPlc` names as needed. This is a proposed test-only correction; it has not been applied in this document.
+
+Exact run disposition:
+
+- Step 12, `Execute compiled MintPolicy Counter lookalike CEK characterization`: **FAIL during Haskell test compilation**, before any call to `evaluateCompiledCode`. No per-index `CONFIRMED ABI TYPE MISMATCH` output exists.
+- Step 32, `Execute Haskell MintPolicy Registry first-match Yaci characterization`: **SKIPPED**. No E3 native-ledger twin result.
+- Step 52, `Enforce successful Aiken build for Claim candidate`: **FAIL because the pinned Aiken check/build did not run after the earlier gate failed**. Do not interpret it as an Aiken semantic result.
+- Evidence artifact ID `17895931384`, SHA-256 `8cc951f50f1dac13a7c1741ff413f1540a818332e094769df284bec51f84e4d9`, size 14,875 bytes. The artifact and automatic JEV registration confirm evidence collection only.
+
+The automatic JEV field `COUNTER_LOOKALIKE_CEK_OUTCOME: failure` represents the failing workflow step. Its exact source log establishes **HARNESS_IMPORT_FAILURE / NO CEK RESULT**. It must not be interpreted as a MintPolicy predicate failure or a confirmation of the five-index ABI mismatch.
+
+Haskell Semantic Conformance [#480](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51905879512), run ID `51905879512`, on the same `eea01afb` HEAD was still in step 6, `Compiled MintPolicy B1 Value-preservation conformance`, at the time of this update. Its outcome remains pending; do not infer its result from #3143.
+
+**Current disposition:** the corrected #3143 test source still has not executed. The five individual parameter indices remain unconfirmed. The independent E2 first-match/order characterization in §10.13 remains valid, while the Yaci Registry reference twin result remains NOT RUN / UNKNOWN. The next minimal diagnostic is the compiler-indicated import correction in the test only, followed by exact-head CI. No production script/ABI/loader/workflow/deployment code has been changed. Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.
