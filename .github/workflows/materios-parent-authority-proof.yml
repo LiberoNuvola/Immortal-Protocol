@@ -91,7 +91,7 @@ jobs:
             }' > "$OUT"
             {
               echo "## Historical snapshot preflight"
-              echo "- Status: `HISTORICAL_SNAPSHOT_NOT_CURRENT`"
+              echo "- Status: HISTORICAL_SNAPSHOT_NOT_CURRENT"
               echo "- Manifest head: $SNAPSHOT_HEAD"
               echo "- Required historical head: $EXPECTED_HEAD"
               echo "- Snapshot bytes were not downloaded."
@@ -139,7 +139,7 @@ jobs:
           set -Eeuo pipefail
           mkdir -p "$MAT_TMP" "$GITHUB_WORKSPACE/poc/materios-grandpa/out"
           curl -fLsS --connect-timeout 20 --max-time 900 --retry 2 --retry-delay 5 "$MAT_SNAPSHOT_URL" -o "$MAT_TMP/snapshot.tar.gz"
-          printf '%s  %s\\n' "$MAT_SNAPSHOT_SHA" "$MAT_TMP/snapshot.tar.gz" | sha256sum -c -
+          printf '%s  %s\n' "$MAT_SNAPSHOT_SHA" "$MAT_TMP/snapshot.tar.gz" | sha256sum -c -
           ACTUAL_SIZE="$(stat -c '%s' "$MAT_TMP/snapshot.tar.gz")"
           test "$ACTUAL_SIZE" = "$MAT_SNAPSHOT_SIZE"
           curl -fsSL --retry 3 https://materios.fluxpointstudios.com/releases/SHA256SUMS -o "$MAT_TMP/SHA256SUMS"
@@ -147,7 +147,7 @@ jobs:
             local name="$1"
             local url="$2"
             curl -fLsS --retry 3 "$url" -o "$MAT_TMP/$name"
-            awk -v n="$name" 'NF>=2 {f=$2; sub(/^\\*/,"",f); sub(/^\\.\\//,"",f); if(f==n) print}' "$MAT_TMP/SHA256SUMS" > "$MAT_TMP/$name.sha"
+            awk -v n="$name" 'NF>=2 {f=$2; sub(/^\*/,"",f); sub(/^\.\//,"",f); if(f==n) print}' "$MAT_TMP/SHA256SUMS" > "$MAT_TMP/$name.sha"
             test -s "$MAT_TMP/$name.sha"
             (cd "$MAT_TMP" && sha256sum -c "$name.sha")
           }
