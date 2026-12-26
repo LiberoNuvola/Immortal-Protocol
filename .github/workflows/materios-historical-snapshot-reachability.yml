@@ -49,6 +49,25 @@ jobs:
             OBJECT_STATUS="DIRECT_OBJECT_HTTP_OR_TRANSPORT_UNRESOLVED"
           fi
 
+          # A one-byte Range GET distinguishes a real object response from a
+          # server/CDN that treats HEAD differently. The size cap prevents a
+          # full multi-gigabyte transfer if the server ignores Range.
+          set +e
+          RANGE_HTTP_STATUS="$(curl -sS --connect-timeout 15 --max-time 30 --max-filesize 16 \
+            -H 'Range: bytes=0-0' -H 'Accept-Encoding: identity' \
+            -o "$OUT/range-body.bin" -w '%{http_code}' "$URL")"
+          RANGE_CURL_STATUS=$?
+          set -e
+          RANGE_BYTES=0
+          [ -f "$OUT/range-body.bin" ] && RANGE_BYTES="$(stat -c '%s' "$OUT/range-body.bin")"
+          if [ "$RANGE_HTTP_STATUS" = "206" ] && [ "$RANGE_BYTES" = "1" ]; then
+            RANGE_STATUS="RANGE_GET_ONE_BYTE_PRESENT"
+          elif [ "$RANGE_HTTP_STATUS" = "404" ]; then
+            RANGE_STATUS="RANGE_GET_OBJECT_NOT_FOUND"
+          else
+            RANGE_STATUS="RANGE_GET_HTTP_OR_TRANSPORT_UNRESOLVED"
+          fi
+
           set +e
           WAYBACK_HTTP_STATUS="$(curl -sSL --connect-timeout 15 --max-time 45 -o "$OUT/wayback-cdx.json" -w '%{http_code}' "$WAYBACK_URL")"
           WAYBACK_CURL_STATUS=$?
@@ -72,11 +91,15 @@ jobs:
             --arg etag "$ETAG" \
             --arg expected_size "$EXPECTED_SIZE" \
             --arg expected_sha256 "$EXPECTED_SHA" \
+            --arg range_status "$RANGE_STATUS" \
+            --arg range_http_status "$RANGE_HTTP_STATUS" \
+            --arg range_curl_status "$RANGE_CURL_STATUS" \
+            --arg range_bytes "$RANGE_BYTES" \
             --arg wayback_status "$WAYBACK_STATUS" \
             --arg wayback_http_status "$WAYBACK_HTTP_STATUS" \
             --argjson wayback_cdx "$(cat "$OUT/wayback-cdx.json" | jq -c '.' 2>/dev/null || echo 'null')" \
             '{
-              schema_version:"materios-historical-snapshot-reachability-v1",
+              schema_version:"materios-historical-snapshot-reachability-v2",
               checked_at_utc:$checked_at,
               historical_snapshot:{
                 url:$url,
@@ -90,6 +113,12 @@ jobs:
                   content_type:(if $content_type=="" then null else $content_type end),
                   last_modified:(if $last_modified=="" then null else $last_modified end),
                   etag:(if $etag=="" then null else $etag end)
+                },
+                range_get_probe:{
+                  status:$range_status,
+                  http_status:$range_http_status,
+                  curl_exit:$range_curl_status,
+                  bytes_received:($range_bytes|tonumber)
                 }
               },
               internet_archive:{
@@ -97,12 +126,13 @@ jobs:
                 http_status:$wayback_http_status,
                 cdx_result:$wayback_cdx
               },
-              trust_note:"HEAD and archive-index metadata do not verify file bytes. Any recovered copy must be downloaded and match the exact expected size and SHA-256 before use."
+              trust_note:"HEAD and bounded one-byte Range GET establish object reachability only. Any recovered copy must be downloaded and match the exact expected size and SHA-256 before use."
             }' > "$OUT/MateriosHistoricalSnapshotReachability.json"
 
           {
             echo "## Materios historical snapshot reachability"
             echo "- Direct object status: $OBJECT_STATUS (HTTP $HTTP_STATUS)"
+            echo "- One-byte Range GET: $RANGE_STATUS (HTTP $RANGE_HTTP_STATUS; bytes $RANGE_BYTES)"
             echo "- Content-Length: ${CONTENT_LENGTH:-unreported}; required: $EXPECTED_SIZE"
             echo "- Internet Archive query: $WAYBACK_STATUS (HTTP $WAYBACK_HTTP_STATUS)"
             echo "- No multi-gigabyte snapshot download was attempted."
