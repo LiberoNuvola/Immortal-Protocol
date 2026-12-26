@@ -1,5 +1,10 @@
 mod storage;
+mod runtime_bound_execution;
 
+pub use runtime_bound_execution::{
+    verify_runtime_bound_execution_proof, RuntimeBoundExecutionProofInput,
+    RuntimeBoundExecutionProofResult,
+};
 pub use storage::{materios_anchors_storage_key, verify_storage_proof, StorageProofInput};
 
 use codec::Decode;
