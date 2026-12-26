@@ -40,7 +40,7 @@ D4 then defines the compatibility and migration boundary.
 
 The following are retained; this design does not reopen them:
 
-- Issue #48 selects the isolated **Aiken V3 package as the primary PrizeValidator migration candidate**. Haskell V2 `PrizeValidator` remains its differential reference and Haskell PrizeValidator size-optimization experiments remain frozen. This does not automatically replace the separately active Haskell V2 `BeaconRegistry` spending validator or `MintPolicy` ticket-minting policy; both remain in the current application path until separately qualified replacements/remediation are approved.
+- Issue #48 selects the isolated **Aiken V3 package as the primary PrizeValidator migration candidate**. Haskell V2 `PrizeValidator` remains its differential reference and Haskell PrizeValidator size-optimization experiments remain frozen. This does not automatically replace the separately active Haskell V2 `BeaconRegistry` spending validator or `MintPolicy` ticket-minting policy; both remain in the current application path until separately qualified replacements/remediation are approved. The checked-in TypeScript loader also still imports the generated `prizeValidatorFactoryJson` artifact as Plutus V2; this is an unresolved dependency-rebinding/integration gap, not a reversal of the Aiken V3 decision.
 - Round execution must remain permissionless and automatic. Any eligible participant may submit a valid OpenRound transaction. The transaction submitter is not the authority.
 - No per-round privileged signer, `RoundDefinitionAuthority` PKH, B1 publisher, relayer, keeper, maintainer wallet, API, server, or manual approval may authorize OpenRound.
 - A one-shot seed may establish a Factory identity at bootstrap only. It must not create continuing admin, pause, upgrade, target-selection, mint, or recovery authority.
@@ -193,7 +193,7 @@ Off-chain selectors may pre-filter for user experience but are not authority. If
 - This MintPolicy path is still loaded by `src/loadValidator.ts` from `mintPolicyFactoryJson` and constructed/used by `src/mint.ts`. Issue #48 qualifies the Aiken V3 PrizeValidator candidate; it does **not** by itself migrate or replace this MintPolicy.
 - `src/gameFlow.ts` also selects a Registry by numeric round/status before SyncBeacon; the Aiken spending predicate is a separate on-chain boundary and must authenticate the identity independently.
 - `relayer/beaconRegistrySelection.js` groups Pending entries by numeric target round and rejects duplicate numeric rounds, but has no authenticated Factory/game namespace. The active `relayer/relayer.js` uses this selector and retrieves Materios observations through a configured external endpoint.
-- `plutus/PrizeValidator.hs::readRegistry` is a confirmed Haskell V2 Registry reader retained as the differential reference for the Aiken PrizeValidator qualification under Issue #48. It must not be confused with the still-active Haskell V2 MintPolicy path.
+- `plutus/PrizeValidator.hs::readRegistry` is the Haskell V2 differential source for the Aiken PrizeValidator qualification under Issue #48. However, the checked-in DApp loader still imports `prizeValidatorFactoryJson` and constructs a Plutus V2 Prize validator in the existing TypeScript application path. That old generated-artifact wiring must be replaced/rebound only when the Aiken migration gates close; its presence is not approval to resume Haskell size optimization. It must also not be confused with the separately active Haskell V2 MintPolicy path.
 
 **D2 disposition:** contract specified; Aiken V3 implementation and complete consumer inventory/update are not done.
 
@@ -368,7 +368,8 @@ This is an inventory for a future scoped task only. No path is authorized for co
 ### Active Haskell V2 compatibility/security path — NOT replaced by Issue #48
 - `plutus/BeaconRegistry.hs` remains the current RegistryPublish spending validator used by `src/registryFlow.ts`; `plutus/Types.hs` remains its seven-field wire schema.
 - `plutus/MintPolicy.hs::readRegistry` is a confirmed Registry reader in the active ticket-minting policy loaded by `src/loadValidator.ts` and used by `src/mint.ts`. It needs an explicit security/conformance disposition under Issue #49; Issue #48's Aiken PrizeValidator qualification does not replace it.
-- Until a separately qualified replacement is approved, tests and implementation planning must account for these active Haskell V2 script boundaries. No new Haskell size optimization is implied or authorized.
+- `src/loadValidator.ts` still imports `prizeValidatorFactoryJson` and exposes/builds the legacy Haskell-generated Plutus V2 Prize validator. This current checked-in application wiring remains a dependency-rebinding gap under Issue #48. It does not change Aiken V3's status as the primary migration candidate or justify new Haskell optimization work.
+- Until separately qualified replacements are approved and all dependent hashes/references are rebound, tests and implementation planning must account for these active/legacy Haskell V2 script boundaries. No new Haskell size optimization is implied or authorized.
 
 ### Legacy differential reference
 - `plutus/PrizeValidator.hs` and its `readRegistry` path remain the Haskell V2 differential reference for the Aiken V3 PrizeValidator candidate under Issue #48.
