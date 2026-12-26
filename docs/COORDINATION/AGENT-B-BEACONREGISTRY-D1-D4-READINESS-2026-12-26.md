@@ -1808,7 +1808,7 @@ This section separates three different things that must not be conflated: genera
 
 #### A. Kody Code Review is installed, but this PR was explicitly skipped
 
-Three consecutive PR #70 heads produced the same explicit skip:
+Five consecutive inspected PR #70 heads produced the same explicit skip:
 
 | PR HEAD | Kody check run | Result |
 |---|---:|---|
@@ -1816,14 +1816,15 @@ Three consecutive PR #70 heads produced the same explicit skip:
 | `d9ecb7bd0d8f325c5cfd1fa32fe0ce09ae92bb46` | `160772246973` | `completed / skipped` |
 | `69a4b7ac82956a41a9f85b923ef8bedf57a7aa23` | `160772477102` | `completed / skipped` |
 | `d1efaea3a066f9608008737f683f2deb129f2055` | `160772768601` | `completed / skipped` |
+| `496728b5025db922552167e261cb9fb9fbad8790` | `160773409622` | `completed / skipped` |
 
-All three checks are named `Kody Code Review`, are attributed to app `Kody AI`, have output title `Code Review Skipped`, zero annotations, and the same reason:
+All five checks are named `Kody Code Review`, are attributed to app `Kody AI`, have output title `Code Review Skipped`, zero annotations, and the same reason:
 
 `Branch Mismatch — Review only runs on specific target branches (Target branch 'work/immortal-green-closure' is not the repository default branch, and no base branches are configured)`.
 
 This is not a clean Kody review and not a finding against the code; it is an explicit coverage/configuration skip, reproduced after a later documentation commit. To obtain Kody reviews on this existing integration lane, the Kodus repository review configuration must include `work/immortal-green-closure` among its allowed target/base branches. Do not change the PR base, create another branch, or promote the source branch merely to satisfy the reviewer configuration. No Kodus setting was changed by this audit.
 
-GitHub evidence: [check run #160730810285 on the earlier HEAD](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160730810285) and [check run #160772246973 on HEAD `d9ecb7bd`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772246973), plus [check run #160772477102 on HEAD `69a4b7ac`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772477102), and [check run #160772768601 on HEAD `d1efaea3`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772768601).
+GitHub evidence: [check run #160730810285 on the earlier HEAD](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160730810285) and [check run #160772246973 on HEAD `d9ecb7bd`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772246973), plus [check run #160772477102 on HEAD `69a4b7ac`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772477102), and [check run #160772768601 on HEAD `d1efaea3`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772768601), and [check run #160773409622 on HEAD `496728b5`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160773409622).
 
 #### B. Generated Kody Rules are separate from PR review notifications
 
@@ -1866,10 +1867,10 @@ Until that inventory is inspected, generated Kody Rules are **external review in
 
 | Reviewer/evidence channel | Current evidence | Disposition |
 |---|---|---|
-| Kody Code Review on PR #70 HEADs `b8e69256`, `d9ecb7bd`, `69a4b7ac` and `d1efaea3` | All four check runs explicitly skipped due to target/base branch mismatch | **NOT REVIEWED** |
+| Kody Code Review on PR #70 inspected HEADs `b8e69256`, `d9ecb7bd`, `69a4b7ac`, `d1efaea3` and `496728b5` | All five check runs explicitly skipped due to target/base branch mismatch | **NOT REVIEWED** |
 | Kody-generated Rules | Notification mechanism documented; actual Global/Repository/Directory rule inventory not supplied by Git tree | **NOT INSPECTED / STATUS UNKNOWN** |
 | Repository agent instructions | `AGENTS.md` exists; Kody coding-agent-instructions setting is not observable from GitHub | **FILE PRESENT / KODY CONSUMPTION UNKNOWN** |
-| CodeRabbit | Completed documentation review on requested HEAD `d9ecb7bd` returned three doc findings; a separate CodeRabbit check on `d1efaea3` was in progress at last observation | **LATEST PR HEAD NOT YET ASSESSED** |
+| CodeRabbit | Review requested for HEAD `d9ecb7bd` returned three documentation findings, now corrected; a check on `d1efaea3` remained in progress at last observation | **LATEST PR HEAD `496728b5` NOT YET ASSESSED** |
 | GitHub Actions on PR #70 HEAD | `docs-link-check`, `no-result-dependent-authority`, `declaration-conformance` succeeded | **WORKFLOW CHECKS PASS; NOT AI REVIEW** |
 
 No Kody or CodeRabbit result changes the G1 dispositions in §10.27. No source, workflow, branch, Kodus workspace setting, generated rule, ABI, deployment or ledger state was changed.
