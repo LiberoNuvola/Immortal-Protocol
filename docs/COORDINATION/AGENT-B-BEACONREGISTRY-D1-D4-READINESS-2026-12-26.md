@@ -1013,3 +1013,124 @@ The contiguous-round rule, explicit `SkipRound`, per-game Factory namespace, STT
 4. Only after G1/G2 and D4 gates are closed, request a separate serialized implementation slot. No source, ABI, artifact, workflow, deployment, wallet or ledger-state change is authorized by this decision pack.
 
 **Disposition:** architecture direction is reconciled; G1 and G2 remain blocked; D4/bootstrapping still have owner decisions; **Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED**.
+
+
+### 10.21 G1/G2 feasibility — current evidence versus the missing proof chain (2026-12-26)
+
+**Classification:** source-backed feasibility/status audit. Reviewed source HEAD: work/immortal-green-closure @ fa6bc29a230cd84027c1163f75996adbb066f0eb. No source, workflow, ABI, proof parameters, network state or deployment was changed. This section does not alter the owner directions in §10.20.
+
+## A. G1 — what the current Cardano/Mithril work actually proves
+
+### A.1 Existing evidence, correctly scoped
+
+| Evidence | Exact result | What it establishes | What it does not establish |
+|---|---|---|---|
+| M1-A dual-node Whole-UTxO / process provenance | [Run #36](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50710846875), tested HEAD bde34661aa9d2a5e6f154b1c1ffa0b233dc89004, 110/110 tests and 29/29 evidence digests PASS | Two Cardano/Ogmios processes on one ephemeral GitHub runner agreed on one private-devnet point; their synthetic M1TEST index matched each local Kupo index | No external host/operator independence; no production PRE asset or entity model; no full-set Kupo comparison; original raw WebSocket bytes not retained; no cryptographic non-membership/completeness proof. The report correctly retains authority NOT_ESTABLISHED, operatorIndependence NOT_ESTABLISHED, productionCompletenessClaim false. |
+| M1-B Mithril release-Preprod bootstrap probe | [Run #7](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50719479878) | The pinned official Mithril client verified the release-Preprod certificate chain and one immutable file from a Cardano DB snapshot | Not a full DB restore, not ledger/volatile state, not the last immutable file, not a current full UTxO set and not source authority. |
+| M2-A0 official Mithril IVC client test | [Issue #49 result](https://github.com/LiberoNuvola/Immortal-Protocol/issues/49#issuecomment-7932554043), 2026-12-22 | Official client 0.14.7+ef6592f returned exit code 0 for one real Cardano Preview transaction-inclusion proof under the pinned ivc-snark-preview trust inputs; input tx e1980976296174f4eadfee32743eaab269b7666c24d0e5d949ec16b0f5828c86 | Not a custom PRE snapshot certificate, not full UTxO enumeration, not a non-membership proof, not an on-chain Plutus verifier, not Preprod/Mainnet qualification, and not a Cardano-verifiable governance state. |
+| M1-B independent Preprod host preflight | Current record says NOT_RUN; see [preflight contract](https://github.com/LiberoNuvola/Immortal-Protocol/blob/fa6bc29a230cd84027c1163f75996adbb066f0eb/docs/COORDINATION/AGENT-B-M1B-INDEPENDENT-PREPROD-HOST-PREFLIGHT-2026-12-21.md) | The measurement/attestation contract and guarded manual workflow exist on the working branch | No qualifying external host/operator attestation, no restore, no independent full-node reconstruction, no source-authority promotion. The workflow, its script and its test are absent from the current curated main tree (b6abdff453ce45c8ba8fbf4de425ced9b7825f32) and present only on work/immortal-green-closure at fa6bc29. Its own dispatch guard requires refs/heads/main; the workflow listing metadata alone is not a successful run. No host was selected or provisioned. |
+
+The correct next M1-B operation is still the separate-host preflight, independent evidence review, then a separately authorized restore/reconstruction. A full node reconstructed from a Mithril-verified immutable range and replayed/caught up by Cardano consensus would provide an **independent computational reference** at an exact point. It would still not be a succinct cryptographic non-membership proof for every absent UTxO. The workflow is not currently runnable from the existing main snapshot because the workflow and support files are not in that tree. PR #70 is a docs-only PR based on the working branch; it is not a promotion vehicle for this workflow. Do not add the M1-B source to PR #70 or bypass the existing promotion/coordination boundary.
+
+### A.2 Standard Mithril artifacts cannot be promoted into a PRE census
+
+The current official Mithril certification model supports pluggable data modules, but the documentation says a new module requires significant work and must be deployed on the signers (the majority of registered SPOs), aggregators and clients before end-to-end certification can occur ([Mithril certification](https://mithril.network/doc/mithril/advanced/mithril-certification/)).
+
+The existing built-in artifacts have different claims:
+
+- Standard Cardano DB certification signs the Merkle root of hashes of immutable files. The current specification explicitly excludes the last immutable file, ledger state and volatile database because they are not deterministically computed by the Cardano node; the client verifies membership of downloaded immutable files, not a current complete UTxO census ([Cardano node database certification](https://mithril.network/doc/mithril/advanced/mithril-certification/cardano-node-database/)).
+- Cardano blocks/transactions certification proves membership of selected blocks or transactions and includes signed tip-depth information. It does not enumerate every PRE-holding UTxO or prove the absence of an omitted holder/output ([Cardano blocks and transactions](https://mithril.network/doc/mithril/advanced/mithril-certification/cardano-blocks-and-transactions/)).
+- Mithril stake distribution represents stake pools/SPOs and their share of Cardano stake, not the complete set of PRE token balances grouped by PRE-RICH governance entity ([Mithril glossary](https://mithril.network/doc/glossary/)).
+
+Therefore M2-A0 is a useful cryptographic primitive/client-integration result, but it does not remove G1-B completeness or G1-D credential-binding requirements.
+
+### A.3 Current SNARK status and implications for M2
+
+Mithril's current documentation still labels both non-recursive and recursive SNARK aggregation as **unstable**; the recursive variant is the one intended to verify the whole certificate chain with one proof ([Recursive SNARK](https://mithril.network/doc/next/mithril/advanced/mithril-protocol/aggregation/recursive-snark/), [aggregation flavors](https://mithril.network/doc/next/mithril/advanced/mithril-protocol/aggregation/)). The 2026-12-14 dual-Genesis-key update adds a Schnorr-friendly Genesis key alongside the existing Ed25519 key: the existing Ed25519 key remains valid for current clients, while the Schnorr half is used inside SNARK circuits when SNARK certificates are activated ([Mithril dual Genesis keys, 2026-12-14](https://mithril.network/doc/dev-blog/2026/12/14/dual-genesis-keys/)).
+
+This makes the Preview M2-A0 test more relevant, but it does not make the feature production-qualified or establish Plutus compatibility. A production G1 M2 gate still needs, at minimum:
+
+1. a custom PRE certification module with a frozen canonical entity/balance mapping and exact PRE policy/name;
+2. independent per-signer reconstruction from a common finalized Cardano point, with completeness/rollback/disagreement controls;
+3. a real certificate from the deployed module on the intended trust network, using the currently required dual-Genesis/circuit-key registry inputs as appropriate;
+4. an on-chain proof verifier for the exact public inputs, circuit keys, genesis binding and snapshot statement;
+5. actual Plutus V3 CEK, CPU/memory, datum/reference-data and full transaction-size measurements, plus adversarial vectors. The recursive verifier must fail closed if it exceeds the ledger budget; an off-chain client PASS cannot be substituted.
+
+### A.4 G1 disposition
+
+- Exact voting-start → Cardano snapshot point: **NOT SPECIFIED / NOT PROVED**.
+- PRE holder/entity identity and cross-address aggregation: **NOT FROZEN / NOT PROVED**.
+- Complete PRE asset census: **M1-A PRIVATE-DEVNET PROTOTYPE ONLY**; independent M1-B not run.
+- Custom Mithril PRE certification module: **NOT IMPLEMENTED / NOT DEPLOYED**.
+- Voter/delegation credential binding and full GOV-16/17/18 ledger lifecycle: **NOT IMPLEMENTED ON CARDANO**.
+- Canonical, versioned PRE-RICH application-config state consumable by Factory: **NOT PRESENT AS A LEDGER-AUTHENTICATED GOVERNANCE CAPABILITY**.
+
+**G1 remains BLOCKED.** The next valid evidence sequence is M1-B independent host → full-node reconstruction and exact-point complete-set comparison → canonical PRE entity/census specification → custom Mithril module test → Plutus verifier feasibility. Passing an earlier stage does not skip a later one.
+
+## B. G2 — current target and Materios proof components
+
+### B.1 The target is encoded, not derived
+
+At the reviewed source HEAD:
+
+- src/beacon.ts, blob 4ad58dedb68bb3db1b52900b113126105dcd8766, defines BeaconTarget as (networkId, round, mainchainRef, version). encodeBeaconTarget encodes the four supplied fields; it does not determine the correct mainchainRef or select a Materios checkpoint for a PRE-RICH round.
+- src/createRound.ts, blob 4112d87b7b6d88d77da0bbaee5ed2e172527609e, still accepts target and relayerPkh from its caller and creates Pending by an ordinary payToContract. It does not consume an authenticated governance/configuration state or a Factory authorization.
+
+Thus the current application path does not derive or authenticate the target before creating Pending. This is consistent with the previously recorded G2 contract: the owner must still define the semantic meaning of mainchainRef and the deterministic round → checkpoint/anchor selection rule. No schedule, block formula or alternate signer is inferred here.
+
+### B.2 Existing Materios components are useful but stop at explicit trust boundaries
+
+| Component | What the source does | Explicit remaining boundary |
+|---|---|---|
+| capture-finalized.ts, blob bd9bf935ca70e31b4d0e66c345bf3e55b4ae0250 | Reads chain_getFinalizedHead, header/runtime, authority list/set ID and available raw GRANDPA evidence at one exact block hash | Its header comment and emitted packet treat raw proof bytes as untrusted; no cryptographic GRANDPA verification or authority-transition provenance is performed by capture. |
+| capture-anchor.ts, blob 3a953606393bcd94eaa82d00381976709c8193ce | Reads a requested header, AnchorRecord storage value and state_getReadProof at the same requested block hash | Explicitly leaves independent trie proof verification, GRANDPA finality, authority-set provenance and B3 closure open. |
+| poc/materios-execution-verifier/src/storage.rs, blob 907d85f12a8f46cfd011d57e855ec50956cab024 | Uses native Substrate read_proof_check to validate one SCALE storage proof for a supplied state root, key and expected value | The caller must bind the state root to the exact historical header and key/value to the intended record; verifier does not decide finality, authority provenance, runtime identity or canonicality. Tests use synthetic in-memory state. |
+| capture-verify-execution-proof.ts, blob 7e3abd2dc091f000ca048b9e3f0cb186908ad260 | Verifies an execution proof against supplied stateRoot/WASM and matches exact call data/result | Emits EXECUTION_PROOF_VERIFIED_ONLY; header/stateRoot authentication, GRANDPA finality/authority transition, deployed runtime/source correspondence, selector semantics and full B3 composition remain open. |
+| poc/materios-grandpa/src/finalityProof.ts, blob b6956505e2862e0d9c9dc1012c86611850eb0e0a | Verifies FinalityProof target, GRANDPA justification, signature/quorum/ancestry and checkpoint bridge | Requires an already authenticated TrustedAuthorityState; it does not create that trusted state from Materios genesis or prove its transition. |
+| poc/materios-grandpa/src/authority-transition.ts, blob e7c9a7b079c80764267d35e2d4518147bfb8732a | Defines the statement, public inputs, structural checks and an AuthoritySetTransitionProofVerifier interface | The source explicitly says the repository does not yet provide a cryptographic implementation of that interface. A typed/“verified” boundary is not a proof when the proof verifier is absent. |
+
+The current source therefore contains reusable evidence collectors and lower-level cryptographic verification primitives, but not a composed, authenticated chain from Materios genesis → historical authority-set transition → finalized checkpoint/state root → canonical AnchorRecord → PRE-RICH round/BeaconTarget.
+
+### B.3 Anchor key/value and canonical-round semantics remain separate from storage proof
+
+The previous pinned upstream source audit (Materios commit 7d5c36e7dcd60824d84353e93df5d4a03c9c6c30, pallet blob 8116e8aa8eb0378add0d3ef18823299458492a24, recorded in [Issue #49](https://github.com/LiberoNuvola/Immortal-Protocol/issues/49#issuecomment-6817241935)) found that submit_anchor accepted caller-supplied anchor_id, content_hash, root_hash and manifest_hash, then checked only that the supplied key was unused before inserting. The Orynq SDK convention anchorId = SHA256(rootHash || manifestHash) was producer/verifier behavior, not a runtime-enforced storage-key relation.
+
+I could not independently refresh that exact upstream source file through the connected GitHub source fetch during this pass (the repository endpoint redirected and the file view was unavailable). Consequently, treat the above as the **last pinned source observation**, not as a claim that the current Materios upstream HEAD was revalidated on 2026-12-26.
+
+The security implications remain material until a new source pin or runtime proof supersedes the earlier finding:
+
+- a valid storage proof can prove that a value exists at a key under a state root;
+- it does not prove that the key/value is the unique canonical anchor for a PRE-RICH round;
+- a deterministic key does not prevent first-submitter squatting if the runtime lets an arbitrary record occupy the key and permanently rejects overwrites;
+- the application must bind the exact decoded AnchorRecord, key relation, selected checkpoint, network, version, round and adopted config, and test forgery/replay/front-running/denial-of-service as well as ordinary proof validity.
+
+### B.4 G2 disposition
+
+- Meaning of mainchainRef and adopted round → checkpoint/anchor selector: **OPEN / NOT ADOPTED**.
+- Caller-free deterministic target derivation from canonical G1 config and authenticated Materios inputs: **NOT IMPLEMENTED**.
+- Real Materios finalized header + historical GRANDPA authority transition: **NO END-TO-END VERIFIED WITNESS**.
+- Runtime selector/execution proof: **partial PoC interfaces and captures; transition proof verifier implementation absent**.
+- Storage proof: **one-key verification primitive exists**, but root/finality and semantic round/key binding remain external obligations.
+- Canonical anchor ↔ exact PRE-RICH round/GameRound target relation: **NOT PROVED**.
+
+**G2 remains BLOCKED.** Do not treat the presence of capture scripts, a stateRoot, a storage-proof packet, an RPC-reported finalized head, or a branded TypeScript result as a complete canonicality proof.
+
+## C. Combined feasibility decision and next gates
+
+The two gaps are independent:
+
+- M1-B/M2 can improve G1's PRE electorate and adopted-config authenticity; they do not choose a Materios target.
+- B3 finality/storage proof can authenticate a selected Materios checkpoint/record; it does not determine which checkpoint the adopted PRE-RICH application rule assigns to a round.
+- Factory STT serializes competing openings and prevents duplicate use of one predecessor; it does not create governance authority or prove external target truth.
+
+Therefore **the owner-selected Factory STT direction remains unchanged, but is not implementable/deployable until G1 and G2 are closed**. OpenRound must fail closed when either canonical config or exact target proof is missing; a signer, publisher, keeper, RPC, SDK default or off-chain replay must not fill the gap.
+
+Next evidence work, without implementation or new branch creation:
+
+1. **M1-B:** resolve the existing workflow's promotion-to-main dependency through the repository's existing coordination/review path; only then can its dedicated external host preflight be dispatched. Obtain real external host/operator/third-party evidence before any restore. No host or provider is assumed to exist.
+2. **G1-M1:** independently reconstruct Preprod ledger state from a verified Mithril immutable bootstrap and consensus catch-up; capture raw complete Whole-UTxO responses at one exact common point; compare full sets with omission/truncation/duplicate/fork negative twins. Keep the report's non-membership limitation.
+3. **G1-M2:** specify canonical entity identity and PRE asset census first; then prototype the custom Mithril module and the exact Cardano-verifiable public-input relation. Reuse the Dec-22 M2-A0 result only as a bounded client/certificate primitive. Measure the exact Plutus proof verifier against V3 CPU/memory/transaction limits; no off-chain-verifier downgrade.
+4. **G2-B3:** obtain the real Materios operator/full-node witness at the approved target; independently authenticate genesis, historical authority transition, GRANDPA finality, runtime and storage proof; define and adversarially verify the AnchorRecord key/value-to-round relation and target selector. The existing external B3/Materios branch remains separate and is not modified here.
+5. **Only after the above:** return to the existing owner decision/serialized implementation gate. No production source, schema, ABI, script artifact, branch, workflow, deployment, wallet or ledger action is authorized by this feasibility section.
+
+**Final feasibility status:** G1 = **PROTOTYPE ONLY / NO CARDANO-VERIFIABLE PRE CENSUS OR GOVERNANCE CONFIG**. G2 = **PARTIAL CAPTURE/VERIFICATION TOOLING / NO END-TO-END CANONICAL TARGET PROOF**. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
