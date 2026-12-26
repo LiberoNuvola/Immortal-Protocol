@@ -159,6 +159,41 @@ async function waitFor<T>(
   }
   throw new Error('Timed out waiting for ' + label)
 }
+
+async function publishReferenceScript(
+  lucid: any,
+  address: string,
+  label: string,
+  script: Script,
+  expectedHash: string,
+  hashKind: 'policy' | 'validator',
+): Promise<{ label: string; txHash: string; txCbor: string; txBytes: number; utxo: UTxO; scriptHash: string }> {
+  const tx = await lucid.newTx()
+    .pay.ToAddressWithData(address, undefined, { lovelace: 10_000_000n }, script)
+    .complete({ localUPLCEval: false })
+  const signed = await tx.sign.withWallet().complete({ localUPLCEval: false })
+  const txCbor = signed.toCBOR()
+  const txBytes = Buffer.from(txCbor.replace(/^0x/, ''), 'hex').length
+  if (txBytes > 16_384) {
+    throw new Error(label + ' reference-script publication exceeds Cardano maxTxSize: ' + txBytes)
+  }
+  const txHash = await signed.submit()
+  await lucid.awaitTx(txHash)
+  const outputs = await waitFor(
+    () => lucid.utxosAt(address),
+    (utxos) => utxos.some((u) => u.txHash === txHash && Boolean(u.scriptRef)),
+    label + ' reference-script output',
+  )
+  const utxo = outputs.find((u) => u.txHash === txHash && Boolean(u.scriptRef))
+  if (!utxo?.scriptRef) throw new Error(label + ' reference-script UTxO was not resolved')
+  const scriptHash = hashKind === 'policy'
+    ? mintingPolicyToId(utxo.scriptRef as Script)
+    : validatorToScriptHash(utxo.scriptRef as Script)
+  if (scriptHash.toLowerCase() !== expectedHash.toLowerCase()) {
+    throw new Error(label + ' reference-script hash mismatch: ' + scriptHash + ' != ' + expectedHash)
+  }
+  return { label, txHash, txCbor, txBytes, utxo, scriptHash }
+}
 async function evaluateYaciTx(txCbor: string): Promise<EvaluationRedeemer[]> {
   const cbor = txCbor.startsWith('0x') ? txCbor.slice(2) : txCbor
   if (!/^[0-9a-fA-F]+$/.test(cbor) || cbor.length % 2 !== 0) {
@@ -245,6 +280,40 @@ async function main(): Promise<void> {
     throw new Error('Unable to derive the canonical Haskell V2 script topology')
   }
   const ticketPolicyId = scripts.ticketPolicyId
+
+  // Keep the Issue transaction under Cardano's 16 KiB ceiling by resolving
+  // the production Haskell V2 scripts through reference-script UTxOs.
+  // Publish one script per transaction so each publication remains bounded.
+  const mintPolicyReference = await publishReferenceScript(
+    lucid,
+    address,
+    'MintPolicy',
+    scripts.mintPolicy,
+    ticketPolicyId,
+    'policy',
+  )
+  const counterReference = await publishReferenceScript(
+    lucid,
+    address,
+    'CounterValidator',
+    counterValidator,
+    scripts.counterHash,
+    'validator',
+  )
+  const poolReference = await publishReferenceScript(
+    lucid,
+    address,
+    'B1PrizePool',
+    scripts.b1PrizePool,
+    scripts.b1PrizePoolHash,
+    'validator',
+  )
+  const referenceScriptPublications = [
+    mintPolicyReference,
+    counterReference,
+    poolReference,
+  ]
+
   const nativeUnits = { [poolUnit]: 1n, [oracleUnit]: 1n }
   const now = BigInt(zeroTime)
   const oracleDatum = new Constr(0, ['', '', 100n, now, keyHash])
@@ -344,7 +413,11 @@ async function main(): Promise<void> {
       lastValidBudgets = measured
       return measured
     } catch (error) {
-      if (!expectedNegativeBuild || !lastValidBudgets) throw error
+      const message = error instanceof Error ? error.message : String(error)
+      if (!expectedNegativeBuild || !lastValidBudgets ||
+          !/EvaluationFailure|scripts? failed to evaluate|validationError|Plutus.*failed/i.test(message)) {
+        throw error
+      }
       negativeBudgetFallbackUsed = true
       negativeEvaluationError = error instanceof Error ? error.message : String(error)
       console.log(JSON.stringify({
@@ -389,13 +462,16 @@ async function main(): Promise<void> {
     const tx = await lucid.newTx()
       .validFrom(Number(now - 1000n))
       .validTo(Number(now + 60_000n))
+      .readFrom([
+        mintPolicyReference.utxo,
+        counterReference.utxo,
+        poolReference.utxo,
+        ...pair.utxos,
+        oracleUtxo!,
+      ])
       .collectFrom([counterUtxo!], Data.void())
-      .attach.SpendingValidator(counterValidator)
       .mintAssets({ [ticketUnit]: 1n }, Data.void())
-      .attach.MintingPolicy(scripts.mintPolicy)
       .collectFrom([poolUtxo!], Data.to(new Constr(1, [PRICE_USDM])))
-      .attach.SpendingValidator(scripts.b1PrizePool)
-      .readFrom([...pair.utxos, oracleUtxo!])
       .pay.ToContract(scripts.counterAddress!, { kind: 'inline', value: Data.to(BigInt(serial + 1)) }, {
         lovelace: counterUtxo!.assets.lovelace ?? COUNTER_LOVELACE,
       })
@@ -430,6 +506,7 @@ async function main(): Promise<void> {
       serial,
       txHash,
       txCbor,
+      txBytes: Buffer.from(txCbor.replace(/^0x/, ''), 'hex').length,
       registryReferences: pair.utxos.map((u) => ref(u)),
       referenceOutputOrder: pair.utxos.map((u) => u.outputIndex),
       accepted: true,
@@ -478,13 +555,16 @@ async function main(): Promise<void> {
   const negativeTx = await lucid.newTx()
     .validFrom(Number(now - 1000n))
     .validTo(Number(now + 60_000n))
+    .readFrom([
+      mintPolicyReference.utxo,
+      counterReference.utxo,
+      poolReference.utxo,
+      ...conflictThenValidPair.utxos,
+      oracleUtxo!,
+    ])
     .collectFrom([counterUtxo!], Data.void())
-    .attach.SpendingValidator(counterValidator)
     .mintAssets({ [ticketUnit]: 1n }, Data.void())
-    .attach.MintingPolicy(scripts.mintPolicy)
     .collectFrom([poolUtxo!], Data.to(new Constr(1, [PRICE_USDM])))
-    .attach.SpendingValidator(scripts.b1PrizePool)
-    .readFrom([...conflictThenValidPair.utxos, oracleUtxo!])
     .pay.ToContract(scripts.counterAddress!, { kind: 'inline', value: Data.to(BigInt(serialBeforeNegative + 1)) }, {
       lovelace: counterUtxo!.assets.lovelace ?? COUNTER_LOVELACE,
     })
@@ -548,6 +628,15 @@ async function main(): Promise<void> {
     branchSha: process.env.GITHUB_SHA ?? null,
     walletPurpose: wallet.purpose,
     walletAddress: address,
+    referenceScripts: referenceScriptPublications.map((entry) => ({
+      label: entry.label,
+      txHash: entry.txHash,
+      txCbor: entry.txCbor,
+      txBytes: entry.txBytes,
+      outRef: ref(entry.utxo),
+      scriptHash: entry.scriptHash,
+      scriptVersion: entry.utxo.scriptRef?.type ?? null,
+    })),
     scriptIdentity: {
       mintPolicyId: ticketPolicyId,
       counterHash: scripts.counterHash,
