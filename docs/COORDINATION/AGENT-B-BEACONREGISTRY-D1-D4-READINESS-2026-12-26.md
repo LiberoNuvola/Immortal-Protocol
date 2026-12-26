@@ -1587,16 +1587,16 @@ The current `Governance.hs` remains a chain-neutral reference model. `Governance
 
 #### G. G1 closure matrix
 
-| Gate | Required result | Current disposition |
-|---|---|---|
+| Gate | Normative / required result | Evidence or implementation needed | Current disposition |
+|---|---|---|---|
 | G1-REP — representation encoding | GOV-13 REP-02 and GOV-14 VOTE-02/VOTE-03 constrain distinct eligible addresses to remain distinct and preserve split/aggregation neutrality | Exact network-bound address-byte encoding and a witness bound to that full address, including script-address handling | **NOT IMPLEMENTED** |
 | G1-TIME — snapshot point | GOV-18 freezes snapshot at voting start; current proposal fixture supplies snapshot at ProposalSubmitted and does not bind it to VOTING_OPENED | Exact timestamp/slot/block/finality binding and a snapshot transition that freezes the census at the actual voting-start boundary | **SPEC / MODEL MISMATCH; NOT PROVED** |
-| G1-M1A — full-set acquisition | Reproducible whole-UTxO acquisition/reducer at an exact point | **PRIVATE-DEVNET PROTOTYPE; bounded provenance** |
-| G1-M1B — independent reconstruction | External host/operator preflight, independently rebuilt/caught-up Preprod node and exact-point full-set comparison | **NOT RUN; promotion path blocked** |
-| G1-M1C — PRE module | Uniform custom signer module, exact canonical message and real stake-weighted PRE certificate | **NOT IMPLEMENTED / NOT DEPLOYED** |
-| G1-M2A — certificate primitive | Official client verifies the exact custom PRE certificate and its required chain/key registry | **M2-A0 Preview transaction-inclusion vector only** |
-| G1-M2B — Cardano verifier | Aiken V3 verifies the exact certificate statement and voter leaf/credential binding within ledger limits | **NOT IMPLEMENTED / NOT BENCHMARKED** |
-| G1-GOV — canonical lifecycle/config | Aiken V3-authenticated GOV transitions and one current adopted application-config state for Factory | **NOT IMPLEMENTED ON CARDANO** |
+| G1-M1A — full-set acquisition | Reproducible whole-UTxO acquisition/reducer at an exact point | — | **PRIVATE-DEVNET PROTOTYPE; bounded provenance** |
+| G1-M1B — independent reconstruction | External host/operator preflight, independently rebuilt/caught-up Preprod node and exact-point full-set comparison | — | **NOT RUN; promotion path blocked** |
+| G1-M1C — PRE module | Uniform custom signer module, exact canonical message and real stake-weighted PRE certificate | — | **NOT IMPLEMENTED / NOT DEPLOYED** |
+| G1-M2A — certificate primitive | Official client verifies the exact custom PRE certificate and its required chain/key registry | — | **M2-A0 Preview transaction-inclusion vector only** |
+| G1-M2B — Cardano verifier | Aiken V3 verifies the exact certificate statement and voter leaf/credential binding within ledger limits | — | **NOT IMPLEMENTED / NOT BENCHMARKED** |
+| G1-GOV — canonical lifecycle/config | Aiken V3-authenticated GOV transitions and one current adopted application-config state for Factory | — | **NOT IMPLEMENTED ON CARDANO** |
 
 #### H. Next falsifiable sequence — no source promotion inferred
 
@@ -1815,6 +1815,7 @@ Three consecutive PR #70 heads produced the same explicit skip:
 | `b8e692564d232ee8c1c54fd0ec0b2308b1bbc5d6` | `160730810285` | `completed / skipped` |
 | `d9ecb7bd0d8f325c5cfd1fa32fe0ce09ae92bb46` | `160772246973` | `completed / skipped` |
 | `69a4b7ac82956a41a9f85b923ef8bedf57a7aa23` | `160772477102` | `completed / skipped` |
+| `d1efaea3a066f9608008737f683f2deb129f2055` | `160772768601` | `completed / skipped` |
 
 All three checks are named `Kody Code Review`, are attributed to app `Kody AI`, have output title `Code Review Skipped`, zero annotations, and the same reason:
 
@@ -1822,11 +1823,13 @@ All three checks are named `Kody Code Review`, are attributed to app `Kody AI`, 
 
 This is not a clean Kody review and not a finding against the code; it is an explicit coverage/configuration skip, reproduced after a later documentation commit. To obtain Kody reviews on this existing integration lane, the Kodus repository review configuration must include `work/immortal-green-closure` among its allowed target/base branches. Do not change the PR base, create another branch, or promote the source branch merely to satisfy the reviewer configuration. No Kodus setting was changed by this audit.
 
-GitHub evidence: [check run #160730810285 on the earlier HEAD](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160730810285) and [check run #160772246973 on HEAD `d9ecb7bd`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772246973), plus [check run #160772477102 on HEAD `69a4b7ac`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772477102).
+GitHub evidence: [check run #160730810285 on the earlier HEAD](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160730810285) and [check run #160772246973 on HEAD `d9ecb7bd`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772246973), plus [check run #160772477102 on HEAD `69a4b7ac`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772477102), and [check run #160772768601 on HEAD `d1efaea3`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772768601).
 
 #### B. Generated Kody Rules are separate from PR review notifications
 
-Kodus documentation describes Automatic Rules Generation as reading human reviewer comments on closed PRs (excluding bot comments and Kody's own comments), initially over the preceding three months. Subsequent generation runs consider the preceding week. Generated rules are listed with origin `Kody-generated`. By default they become active immediately; enabling `Kody knowledge approval` makes new rules wait in `Pending review` until a person approves or discards them. See [How to generate code review rules automatically](https://docs.kodus.io/en/knowledge_base/how-to-generate-rules-automatically).
+Kodus currently publishes two pages with a different description of the source PR states: the [How-to guide](https://docs.kodus.io/en/knowledge_base/how-to-generate-rules-automatically) says closed PRs, while the detailed [Automatic Rules Generation reference](https://docs.kodus.io/en/how_to_use/code_review/learning/kody_rules_generation) explicitly says open or closed PRs. The detailed page also adds constraints absent from the how-to summary: comments must be longer than 100 characters; bot and Kody comments are excluded; existing rules are considered to avoid repetition; generation runs per repository; and generated rules apply to all files until a path is set. Both pages describe an initial lookback of three months and subsequent weekly lookback of one week. The detailed reference gives Saturday 00:00 São Paulo time as the default schedule (self-hosted instances may override it). The open-versus-closed scope is therefore **DOCUMENTATION CONFLICT / UNRESOLVED**, not a settled premise for this audit.
+
+Both pages say generated rules carry origin `Kody-generated`; by default they become active immediately, while enabling `Kody knowledge approval` sends new rules to `Pending review` until a person approves or discards them. The detailed reference says generation itself is off until enabled (at Global or Repository scope) and that existing active rules are enforced on the next code review. Until the actual Kodus settings are inspected, this audit does not assume automatic generation is enabled for this repository.
 
 Kodus separately identifies the `Kody Rules Generated` email/in-app event as an informational notification sent to every active member. It is not the same event as a PR review result, and it does not establish that a specific PR was reviewed. See [Kodus Notifications](https://docs.kodus.io/en/how_to_use/organization/notifications).
 
@@ -1863,10 +1866,10 @@ Until that inventory is inspected, generated Kody Rules are **external review in
 
 | Reviewer/evidence channel | Current evidence | Disposition |
 |---|---|---|
-| Kody Code Review on PR #70 HEADs `b8e69256`, `d9ecb7bd` and `69a4b7ac` | All three check runs explicitly skipped due to target/base branch mismatch | **NOT REVIEWED** |
+| Kody Code Review on PR #70 HEADs `b8e69256`, `d9ecb7bd`, `69a4b7ac` and `d1efaea3` | All four check runs explicitly skipped due to target/base branch mismatch | **NOT REVIEWED** |
 | Kody-generated Rules | Notification mechanism documented; actual Global/Repository/Directory rule inventory not supplied by Git tree | **NOT INSPECTED / STATUS UNKNOWN** |
 | Repository agent instructions | `AGENTS.md` exists; Kody coding-agent-instructions setting is not observable from GitHub | **FILE PRESENT / KODY CONSUMPTION UNKNOWN** |
-| CodeRabbit | Prior review of older PR head exists; latest request hit review-capacity limit and no review of HEAD `b8e69256` is recorded | **LATEST HEAD NOT REVIEWED** |
+| CodeRabbit | Completed documentation review on requested HEAD `d9ecb7bd` returned three doc findings; a separate CodeRabbit check on `d1efaea3` was in progress at last observation | **LATEST PR HEAD NOT YET ASSESSED** |
 | GitHub Actions on PR #70 HEAD | `docs-link-check`, `no-result-dependent-authority`, `declaration-conformance` succeeded | **WORKFLOW CHECKS PASS; NOT AI REVIEW** |
 
 No Kody or CodeRabbit result changes the G1 dispositions in §10.27. No source, workflow, branch, Kodus workspace setting, generated rule, ABI, deployment or ledger state was changed.
