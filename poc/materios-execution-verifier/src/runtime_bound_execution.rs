@@ -3,9 +3,7 @@ use sp_core::{hashing::blake2_256, Blake2Hasher};
 use sp_runtime::StateVersion;
 use sp_state_machine::{backend::Backend, prove_read, InMemoryBackend};
 
-use crate::{
-    verify_execution_proof, verify_storage_proof, ExecutionProofInput, StorageProofInput,
-};
+use crate::{verify_execution_proof, verify_storage_proof, ExecutionProofInput, StorageProofInput};
 
 /// FRAME's well-known storage key containing the active runtime WASM.
 const RUNTIME_CODE_STORAGE_KEY: &[u8] = b":code";
@@ -93,7 +91,9 @@ fn verify_runtime_code_binding(
 
     let actual_runtime_code_hash = blake2_256(input.runtime_wasm);
     if actual_runtime_code_hash != input.expected_runtime_code_hash {
-        return Err("authenticated runtime :code hash does not match expected runtime identity".into());
+        return Err(
+            "authenticated runtime :code hash does not match expected runtime identity".into(),
+        );
     }
 
     Ok(actual_runtime_code_hash)
@@ -102,13 +102,16 @@ fn verify_runtime_code_binding(
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     fn code_storage_fixture(runtime_wasm: &[u8]) -> (Vec<u8>, [u8; 32]) {
         let state_version = StateVersion::default();
         let backend = <InMemoryBackend<Blake2Hasher>>::from((
             vec![(
                 None,
-                vec![(RUNTIME_CODE_STORAGE_KEY.to_vec(), Some(runtime_wasm.to_vec()))],
+                vec![(
+                    RUNTIME_CODE_STORAGE_KEY.to_vec(),
+                    Some(runtime_wasm.to_vec()),
+                )],
             )],
             state_version,
         ));
