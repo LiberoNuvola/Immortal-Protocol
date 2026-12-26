@@ -43,6 +43,7 @@ import {
   isValidSnapshotStateProbeEvidence,
   sameSubstrateHeader,
 } from "./snapshot-binding.js";
+import { bindHistoricalCandidateViaHttp } from "./historical-candidate-http-binding.js";
 import {
   readExactParentAuthorityState,
 } from "./authority-state-source.js";
@@ -776,8 +777,33 @@ async function main(): Promise<void> {
       const websocketHeader = candidate.header as SubstrateHeader;
       let rpcCandidate = recentBlocks.find(block => block.number === candidateNumber);
       let candidateBindingSource: "PUBLIC_HTTP" | "LOCAL_SNAPSHOT_RPC" = "PUBLIC_HTTP";
-      const httpCandidateMatched = Boolean(rpcCandidate && rpcCandidate.hash === candidateHash);
-      publicHttpCrossRouteMatched = httpCandidateMatched;
+      publicHttpCrossRouteMatched = Boolean(rpcCandidate && rpcCandidate.hash === candidateHash);
+      let publicHttpBindingError: string | null = null;
+
+      if (!rpcCandidate || rpcCandidate.hash !== candidateHash) {
+        try {
+          const httpBoundCandidate = await bindHistoricalCandidateViaHttp(
+            {
+              number: candidateNumber,
+              hash: candidateHash,
+              header: websocketHeader,
+            },
+            {
+              chainGetBlockHash: blockNumber =>
+                rpc<unknown>("chain_getBlockHash", [blockNumber], RPC),
+              chainGetBlock: blockHash =>
+                rpc<SignedBlock>("chain_getBlock", [blockHash], RPC),
+            },
+          );
+          if (httpBoundCandidate !== null) {
+            rpcCandidate = httpBoundCandidate;
+            publicHttpCrossRouteMatched = true;
+            candidateBindingSource = "PUBLIC_HTTP";
+          }
+        } catch (error) {
+          publicHttpBindingError = error instanceof Error ? error.message : String(error);
+        }
+      }
 
       if (!rpcCandidate || rpcCandidate.hash !== candidateHash) {
         const localSnapshotBindingAllowed = isValidSnapshotStateProbeEvidence(
@@ -791,7 +817,11 @@ async function main(): Promise<void> {
           },
         );
         if (!localSnapshotBindingAllowed) {
-          throw new Error("WEBSOCKET_CANDIDATE_HASH_NOT_MATCHED_BY_HTTP_OR_VERIFIED_LOCAL_SNAPSHOT");
+          throw new Error(
+            publicHttpBindingError === null
+              ? "WEBSOCKET_CANDIDATE_HASH_NOT_MATCHED_BY_HTTP_OR_VERIFIED_LOCAL_SNAPSHOT"
+              : "WEBSOCKET_CANDIDATE_HTTP_BINDING_FAILED: " + publicHttpBindingError,
+          );
         }
 
         const localGenesisHash = requireHash(
