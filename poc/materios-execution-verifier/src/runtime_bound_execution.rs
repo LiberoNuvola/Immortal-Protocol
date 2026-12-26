@@ -250,6 +250,6 @@ mod tests {
         ))
         .expect_err("trailing SCALE bytes must reject");
 
-        assert!(error.contains("trailing bytes after SCALE proof"));
+        assert!(error.contains("trailing bytes after SCALE StorageProof"));
     }
 }
