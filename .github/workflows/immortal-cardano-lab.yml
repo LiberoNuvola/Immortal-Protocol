@@ -398,6 +398,10 @@ jobs:
         id: beacon_registry_b0_yaci
         run: node --import tsx/esm audit/cardano-integration/beacon-registry-adversarial-ledger-trace.ts
 
+      - name: Execute Haskell MintPolicy Registry first-match Yaci characterization
+        id: mint_policy_registry_first_match
+        run: node --import tsx/esm audit/cardano-integration/mint-policy-registry-first-match-ledger-trace.ts
+
       - name: Execute Counter lookalike identity spend characterization on local Yaci
         id: counter_lookalike_yaci
         run: node --import tsx/esm audit/cardano-integration/counter-lookalike-ledger-trace.ts
@@ -640,6 +644,9 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           V3_CARRIER_OUTCOME: ${{ steps.jev_v3_carrier.outcome || 'unknown' }}
           BEACON_REGISTRY_B0_YACI_OUTCOME: ${{ steps.beacon_registry_b0_yaci.outcome || 'unknown' }}
+          MINT_POLICY_REGISTRY_YACI_OUTCOME: ${{ steps.mint_policy_registry_first_match.outcome || 'unknown' }}
+          MINT_POLICY_REGISTRY_REFERENCE_AMBIGUITY_ACCEPTED: ${{ steps.mint_policy_registry_first_match.outputs.registry_reference_ambiguity_accepted || 'unknown' }}
+          MINT_POLICY_REGISTRY_ORDER_DEPENDENCE_ACCEPTED: ${{ steps.mint_policy_registry_first_match.outputs.registry_reference_order_dependence_accepted || 'unknown' }}
           COUNTER_LOOKALIKE_CEK_OUTCOME: ${{ steps.counter_lookalike_cek.outcome || 'unknown' }}
           COUNTER_LOOKALIKE_YACI_OUTCOME: ${{ steps.counter_lookalike_yaci.outcome || 'unknown' }}
           REVEAL_OUTCOME: ${{ steps.jev_reveal.outcome || 'unknown' }}
@@ -723,6 +730,36 @@ jobs:
                 'This is an adversarial characterization using an ephemeral CI test wallet and synthetic local-devnet data, not a Preprod or mainnet qualification.',
                 'A successful characterization confirms current acceptance of permissionless Pending creation, creator-nominated relayer publication, Registry continuation Value delta and brRound/target-round mismatch; it is not a security approval.',
                 'The trace does not prove external Materios source authenticity, B3 canonicality, or production Registry identity.',
+              ],
+            },
+            {
+              checkId: 'MINT_POLICY.REGISTRY_REFERENCE.YACI.HARNESS',
+              requirementRef: 'Agent B / Execute the production Haskell V2 MintPolicy with adversarial Registry reference sets on ephemeral local Yaci',
+              stepOutcome: outcome(process.env.MINT_POLICY_REGISTRY_YACI_OUTCOME),
+              evidenceRefs,
+              limitations: [
+                'This executes the checked-in Plutus V2 MintPolicy and B1PrizePool on an ephemeral local Yaci devnet using synthetic test assets and an ephemeral CI wallet.',
+                'It characterizes the current first-match reader; it does not establish a deployed authenticated Registry, G1 governance, G2 Materios target proof, Preprod/mainnet readiness, or implementation authorization.',
+              ],
+            },
+            {
+              checkId: 'MINT_POLICY.REGISTRY_REFERENCE_UNIQUENESS',
+              requirementRef: 'Agent B / Reject multiple matching Registry reference inputs in the ticket MintPolicy',
+              stepOutcome: propertyOutcome(process.env.MINT_POLICY_REGISTRY_REFERENCE_AMBIGUITY_ACCEPTED),
+              evidenceRefs,
+              limitations: [
+                'A failure means the production Haskell V2 ticket MintPolicy accepted multiple Registry references for one ticket Issue transaction.',
+                'The references are synthetic Pending outputs created by ordinary wallet payments on ephemeral local Yaci; this is not authenticated Registry identity or a production exploit demonstration.',
+              ],
+            },
+            {
+              checkId: 'MINT_POLICY.REGISTRY_REFERENCE_ORDER_DEPENDENCE',
+              requirementRef: 'Agent B / Ensure Registry read result does not depend on reference-input order',
+              stepOutcome: propertyOutcome(process.env.MINT_POLICY_REGISTRY_ORDER_DEPENDENCE_ACCEPTED),
+              evidenceRefs,
+              limitations: [
+                'A failure means valid-then-conflicting references were accepted while conflicting-then-valid references were rejected by the same ticket MintPolicy path.',
+                'The result is scoped to the exact synthetic local-Yaci fixtures and this commit; it is not Preprod/mainnet qualification.',
               ],
             },
             {
