@@ -824,3 +824,24 @@ This is independently observed in the Haskell Semantic Conformance job log (erro
 3. The indexed five-parameter CEK probe remains **NOT EXECUTED** because the test harness does not compile.
 4. Cardano Lab #3143 step 32 (Yaci Registry first-match twin) was skipped; E3 remains **NOT RUN / UNKNOWN**.
 5. The production MintPolicy, PrizeValidator, TypeScript loader, script artifacts, hashes, workflow and deployed state remain unchanged by this diagnostic sequence. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
+
+
+### 10.17 Owner test-only import correction and exact-head reruns (2026-12-26)
+
+After Haskell #480 independently reproduced the `DeserializedCode` import failure, the owner advanced the shared branch from `eea01afb9f4ab38268cbfafe661c70193fd64c35` to [`fa6bc29a230cd84027c1163f75996adbb066f0eb`](https://github.com/LiberoNuvola/Immortal-Protocol/commit/fa6bc29a230cd84027c1163f75996adbb066f0eb), commit title `test(agent-b): import raw UPLC code constructor correctly` (2026-12-26 06:27:13 UTC).
+
+The commit changes exactly one line in `plutus/test/MintPolicyB1ValuePreservationTest.hs`:
+
+- Before: `import PlutusTx.Code (CompiledCode, DeserializedCode (..), getCovIdx, getPlc)`
+- After: `import PlutusTx.Code (CompiledCode, CompiledCodeIn (DeserializedCode), getCovIdx, getPlc)`
+
+The corrected line is present on the current shared branch; the test file blob is `139714fbe60df539b9ff3dbd661f019acd31c4cc`. This is an owner-authored **test-only import correction**. It does not alter `plutus/MintPolicy.hs`, `src/loadValidator.ts`, the production parameter ABI, validator logic, script artifacts, hashes, workflow configuration, or deployed state. Agent B did not write the shared source change.
+
+Two exact-head push runs have started on `fa6bc29`:
+
+- Haskell Semantic Conformance [run `51909160171`](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51909160171), job `160490186442`. At the latest poll the job was **IN PROGRESS** in step 3 (`Setup Haskell`); MintPolicy step 6 had not started.
+- Cardano Integration Lab [run `51909160197`](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51909160197), job `160490187025`. At the latest poll the job was **IN PROGRESS**; step 11 (`Compile Claim validator source conformance`) and later MintPolicy CEK/Yaci steps 12 and 32 were still pending.
+
+**Current classification:** the earlier #480/#3143 result remains `HARNESS_IMPORT_FAILURE / NO CEK RESULT` for their exact tested HEAD `eea01afb`. The new `fa6bc29` source has the indicated import correction, but its Haskell and Cardano tests have not yet reached the probe. There is therefore still no indexed CEK result for parameters 1–5 on the new HEAD, and no new E3 Yaci Registry result. Do not mark the correction as validated until the exact-head runs execute the relevant steps and their logs are inspected.
+
+**Next evidence gate:** inspect Haskell run `51909160171` step 6 for compilation and per-index CEK output, then Cardano Lab `51909160197` steps 12 and 32 for the CEK and Yaci twins. Keep the existing Issue #49 boundary: **P0 / OPEN / IMPLEMENTATION BLOCKED**. No ABI or production-source repair is authorized by this test-only import fix.
