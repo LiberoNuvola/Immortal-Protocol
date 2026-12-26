@@ -926,3 +926,90 @@ The Aiken source makes the missing predicate explicit. `registry_reference_match
 Separate V3 Carrier Build Qualification [run `51909160214`](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51909160214), job `160490247721`, completed **SUCCESS** on the same source commit. It explicitly removed pre-existing V3 artifacts, built Plutus scripts from the exact checkout (step 7), verified compiled artifacts and generated build provenance (step 8), then uploaded the source-bound qualification packet (step 9). This closes the earlier cache-only limitation for this specific fresh build gate. It does not close the SyncBeacon provenance finding, and it does not constitute deployment/Preprod qualification.
 
 **Overall security disposition remains NOT GREEN.** Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**. The E2 MintPolicy parameter results, E3 Haskell Registry findings and E3 Aiken candidate finding are distinct evidence tracks; none authorizes ABI, validator, datum/redeemer, deployment or on-chain changes.
+
+
+### 10.20 Owner decision pack — reconcile prior directions, hard gates and remaining choices (2026-12-26)
+
+**Purpose.** This section turns the prior Issue #49 owner directions and the new exact-head evidence into one decision register. It does not reopen decisions already made, invent a trust root, select a proof system, or authorize implementation. The controlling status remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
+
+#### A. Directions already given by the protocol owner — do not reopen as options
+
+The following are recorded owner directions in Issue #49 comments. They are design constraints, not evidence that the required Cardano implementation exists:
+
+1. **One Factory per PRE-RICH game/deployment namespace; one Registry UTxO per round.** Separate round Registry instances may coexist. The Factory is the serialized round-opening lane; publication and later lifecycle transitions for already-open rounds use their own Registry UTxOs. See [owner direction, 2026-11-08](https://github.com/LiberoNuvola/Immortal-Protocol/issues/49#issuecomment-6717381867).
+2. **Factory STT + per-round identity token is the selected design track.** The Factory multi-validator's script hash is intended to be its STT minting policy ID. Bootstrap mints one Factory thread token; each successful OpenRound mints exactly one per-round identity. The policy namespace is the Factory/game instance; the identity key is the domain-separated numeric round. The complete `BeaconTarget` remains bound and checked field-for-field. See [owner direction](https://github.com/LiberoNuvola/Immortal-Protocol/issues/49#issuecomment-6717381867).
+3. **Round progression is contiguous.** The next opening is `lastRound + 1`. A skipped round requires an explicit `SkipRound` transition that consumes/advances the Factory state. No implicit gaps, manual operator skips, out-of-order opens, or reopening skipped rounds. Skip authorization must derive from canonical rules/config, not an operator's discretion. See [owner direction](https://github.com/LiberoNuvola/Immortal-Protocol/issues/49#issuecomment-6717381867) and [permissionless clarification](https://github.com/LiberoNuvola/Immortal-Protocol/issues/49#issuecomment-6717492532).
+4. **OpenRound is permissionless and automatic.** Any eligible subject may construct, relay and submit a valid OpenRound. The Factory independently validates canonical state, the exact target and the transition. A single `RoundDefinitionAuthority` PKH, B1 publisher, relayer, maintainer or keeper signature is **not** required for each round. The interim per-round signer idea was expressly rejected as a privileged gate; it must not be reintroduced under another name. See [owner clarification](https://github.com/LiberoNuvola/Immortal-Protocol/issues/49#issuecomment-6717492532).
+5. **G1 is a governance/configuration-state prerequisite, not a signer slot.** Application governance may establish/change long-lived rules through its canonical lifecycle. OpenRound reads the currently adopted, authenticated configuration; it does not require a new vote/admin approval per round. The governance-to-Cardano capability is not implemented yet, so the Factory is not deployment-ready. See [governance trust-root audit](https://github.com/LiberoNuvola/Immortal-Protocol/issues/49#issuecomment-6717518494) and [snapshot authenticity audit](https://github.com/LiberoNuvola/Immortal-Protocol/issues/49#issuecomment-6717544912).
+6. **B1-only for this Factory instance.** Trust mode is immutable for the Factory lifetime; no implicit B2/B3/B4 fallback or Beacon 4 mode switch in this task. B1 publisher identity is fixed in Factory configuration and applies only to observations for an already-opened target. It cannot create a round, choose the target, authorize skips, or become economic authority. Publisher-independent canonicality is a separate B3/B4 proof profile. See [owner clarification](https://github.com/LiberoNuvola/Immortal-Protocol/issues/49#issuecomment-6717492532).
+7. **D4 representation boundary.** Preserve the existing seven-field `BeaconRegistryDatum` as the first option; carry the per-round identity asset in `Value`. `GameRoundCommitment` remains off-chain under the current schema and must never be described as ledger-authenticated. No trust-mode meaning is to be overloaded into `btVersion`. See [design comparison](https://github.com/LiberoNuvola/Immortal-Protocol/issues/49#issuecomment-6713949982) and [OpenRound boundary](https://github.com/LiberoNuvola/Immortal-Protocol/issues/49#issuecomment-6714052413).
+8. **Bootstrap is one-shot, not ongoing authority.** A seed UTxO may establish the Factory STT, but it is finite provenance only. It must not leave an administrator, pause, upgrade, arbitrary mint/burn, target-selection or privileged recovery path. Initial genesis/configuration must be pinned and independently reproducible. See [owner clarification](https://github.com/LiberoNuvola/Immortal-Protocol/issues/49#issuecomment-6717492532).
+
+These directions close the architecture-choice question. They do **not** close G1/G2 proof design, deployment configuration, publisher rotation, legacy migration, implementation feasibility or authorization to write source.
+
+#### B. G1 — canonical governance/configuration state: exact blocker
+
+G1 requires a Cardano-verifiable proof that the Factory is reading the currently adopted PRE-RICH application rules/configuration, not an off-chain claim that a vote passed.
+
+The normative governance behavior must be preserved, not reselected here: the eligible PRE voting snapshot is fixed at voting start; voting weight is linear PRE; delegation is direct/non-recursive/weight-conserving; GOV-16 requires at least 25% quorum and strictly more than 50% ordinary approval among Yes+No (abstention contributes to quorum, not approval); GOV-17 fixes temporal/snapshot and emergency boundaries; GOV-18 keeps decision, adoption, conformance and canonicalization as distinct lifecycle stages. A vote alone is not the canonical application state.
+
+The implementation gap is material:
+
+- `IMMORTAL/governance/Governance.hs` is a Haskell state-machine/reference model. `EntityId` is an integer; the supplied snapshot weight list is not bound to authenticated Cardano credentials or proved complete against PRE balances at the exact snapshot.
+- Structural checks on a supplied snapshot do not prove that no eligible ledger entity was omitted, duplicated, split or double-counted.
+- `GovernanceAuthorization.authorizationValid` classifies actor/event combinations; it does not itself verify an on-chain credential/signature. Non-empty evidence-reference strings are not proofs.
+- The current Plutus export set has no Cardano governance validator/canonical-governance-state carrier that the Factory can consume as an authenticated reference.
+- Therefore neither Haskell replay output, JSON events, an off-chain Merkle root, a publisher signature, nor a bare configuration hash is a substitute for the missing ledger-verifiable capability.
+
+**G1 minimum acceptance contract:**
+
+1. Bind each eligible voting entity to an authenticated Cardano credential and the PRE balance/weight at the exact immutable voting-start snapshot.
+2. Prove denominator completeness as well as per-entity authenticity; prevent omission, duplicate counting, split/aggregate identities and invalid delegation weight.
+3. Enforce the frozen GOV-16/17/18 rules, timing, challenge/finality, adoption, conformance and canonicalization on a Cardano-verifiable path. Preserve the separation between voting outcome and adopted canonical state.
+4. Materialize a versioned, authenticated application-config state (or equivalent state root) that binds the game/deployment namespace, ruleset/config commitment, `lastRound`/progression and skip policy, target-derivation contract, immutable B1 trust profile, and the Factory/Registry script topology.
+5. Update that state only through a verifiable canonical governance transition. OpenRound reads it permissionlessly; it does not require a new vote or operator signature for each round.
+
+**G1 design stop:** no lock/wrapped-PRE voting substitution, snapshot publisher, committee signature, administrator key or per-round signer may be introduced as an implementation shortcut. A custodial or changed voting representation would require a separate normative decision because it changes the frozen non-custodial PRE snapshot contract. No proof system is selected in this document.
+
+#### C. G2 — canonical BeaconTarget derivation and Materios source binding: exact blocker
+
+G2 must establish which exact target belongs to the next Factory round, and why that target is canonical. It is not enough to authenticate a publisher after somebody has selected the target.
+
+**G2 minimum acceptance contract:**
+
+1. A deterministic rule, committed in the authenticated G1 configuration, maps the next application round to the exact `BeaconTarget`: network, numeric round, `mainchainRef`, and version. The mapping must be reproducible and cannot be selected or altered by a caller, keeper, B1 publisher, RPC response, SDK default or frontend.
+2. Bind the target to the exact Materios checkpoint/anchor identity and state that the application rule intends for that round. If `mainchainRef` identifies an anchor, the verifier must establish both the selected key and the authenticated value; a storage proof for a caller-selected key alone does not establish that it is the canonical anchor for the round.
+3. Where Materios canonicality is required, verify the real finalized header and GRANDPA context, historically correct authority set/set-id, native selector/execution result and enactment, activation block hash **and** number, ancestry and quorum, then the associated state/storage proof. Verify the key/value relation and bind the resulting record to the exact round/config/network/version. Synthetic fixtures, SDK conventions and publisher signatures are not a real witness.
+4. Fail closed when target selection, finality, storage, key/value binding or round binding is absent, stale, conflicting or unverifiable.
+5. Keep trust profiles separate: B1 authorizes a configured publisher's observation for an already-fixed target; it does not establish publisher-independent Materios canonicality. B3/B4 proofs remain independent and may not be inferred from B1.
+
+The current B3-A source audit reports the public RPC as header-archive/state-pruned with no exposed historical GRANDPA/execution-proof transport for the examined target. The operator-local Full Node path is the recorded primary acquisition route, but the real target witness still has to be materialized and independently verified. See [Issue #49 target-source revalidation](https://github.com/LiberoNuvola/Immortal-Protocol/issues/49#issuecomment-6817241935) and the [B3-A triangulation record](https://app.notion.com/p/3f6c4454d6d581e5b818f9ab312fce7e).
+
+#### D. Remaining owner decisions — only the items not already settled
+
+| Decision still required | Proposed safe default for review | Why it remains open |
+|---|---|---|
+| Legacy Registry/ticket migration (D4) | New consumers must reject old Registry outputs lacking the Factory identity token. Do not auto-wrap or relabel them. Existing tickets/Registry UTxOs remain explicitly legacy/unsupported by the new identity path until a per-network live-state inventory supports an approved expiry or authenticated migration policy. | Current Pending/Ready UTxOs were permissionlessly created and lack authenticated provenance. A normal payment cannot make them authentic. The owner must decide whether to let the legacy lifecycle expire, preserve a segregated legacy path, or authorize a separately proved migration. |
+| B1 publisher rotation/revocation | Publisher changes only through a versioned canonical governance/configuration transition; no operator key or relayer-side override. | The identity is fixed in the Factory state, but rotation timing, treatment of already-open Registry rounds, and revocation semantics are not yet specified. |
+| Factory genesis/bootstrap record | Pin exact seed out-ref, initial Factory policy/script hash, Registry credential, namespace, initial configuration commitment, B1 publisher, B1-only profile, and reproducible artifact/toolchain hashes in a deployment manifest. Seed is consumed once and confers no continuing privilege. | No exact seed, deployment instance, or initial canonical config commitment has been approved for deployment. |
+| Target selection policy details (G2) | The application config deterministically defines the target source and checkpoint/anchor mapping; any missing source proof stalls opening. | The exact Materios selection inputs, target-to-checkpoint relation and verified proof route are not yet evidenced. |
+| Multi-game future compatibility | One Factory per game/deployment namespace for this ABI generation. | A shared multi-game Registry would require every consumer and persistent representation to bind `gameId`; the current seven-field datum does not. This is not a reason to append a field silently. |
+
+The contiguous-round rule, explicit `SkipRound`, per-game Factory namespace, STT identity direction, B1-only trust profile, permissionless submitter boundary, seven-field datum preference and rejection of a privileged per-round signer are **not** open choices in this decision pack; they are the recorded owner direction.
+
+#### E. Consumer, ABI, size and implementation gates — not waived by the design direction
+
+- All readers must enforce the same identity contract: exact Registry credential; Factory policy ID and expected domain-separated round token; token quantity exactly one; exactly one matching reference input; datum/target/status binding; fail-closed inline/hash datum decoding; no first-match behavior. This includes active Haskell V2 `MintPolicy.hs`, Haskell V2 `PrizeValidator.hs` while it remains active, and the Aiken V3 SyncBeacon branch. Off-chain selectors in `src/mint.ts`, `src/gameFlow.ts` and `relayer/beaconRegistrySelection.js` are conveniences, not authority.
+- The current active Haskell V2 Registry/MintPolicy path is not automatically replaced by Issue #48's Aiken V3 PrizeValidator migration. Every retained consumer needs an explicit compatibility/security disposition and exact script-hash/reference rebinding plan.
+- The MintPolicy factory ABI is independently known to be incompatible with the current Lucid Data[] application for all five typed `ScriptHash` parameters (E2 CEK); the Yaci Registry first-match test still fails before submission on that boundary. Factory work must not obscure or falsely claim to repair this separate blocker.
+- Before a source write, measure a fresh same-source/same-toolchain Factory build, raw-byte provenance, serialized transaction sizes against the 16,384-byte Cardano ceiling, parameterization order, script-hash dependency graph and reference-script publication feasibility. The STT/shared-script-hash approach is a circularity-avoidance candidate, not an exemption from measuring the actual compiled topology.
+- Any implementation remains subject to independent review, adversarial local-Yaci positive/negative twins, cross-consumer parity, complete evidence/JEV registration and a separately serialized write authorization with exact starting HEAD, changed-path allowlist, single-writer handoff, ABI/hash impact and stop conditions.
+
+#### F. Required sequence from here
+
+1. Produce independent, source-backed G1 and G2 proof-design reviews against the already-frozen governance and permissionless contracts. Do not invent a signer or use the publisher as target authority.
+2. Resolve the legacy-state treatment, B1 publisher rotation/revocation, and exact genesis/bootstrap manifest with the protocol owner.
+3. Prove feasibility of the Factory/Registry/consumer script topology and size/hash/rebinding plan without changing protocol semantics.
+4. Only after G1/G2 and D4 gates are closed, request a separate serialized implementation slot. No source, ABI, artifact, workflow, deployment, wallet or ledger-state change is authorized by this decision pack.
+
+**Disposition:** architecture direction is reconciled; G1 and G2 remain blocked; D4/bootstrapping still have owner decisions; **Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED**.
