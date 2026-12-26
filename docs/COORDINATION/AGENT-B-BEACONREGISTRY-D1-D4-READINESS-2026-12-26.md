@@ -869,6 +869,8 @@ The paired Cardano Integration Lab [#3144 / run `51909160197`](https://github.co
 
 Cardano Integration Lab [#3144 / run `51909160197`](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51909160197) completed with overall FAILURE on exact shared HEAD `fa6bc29`. The overall failure is scoped to the Haskell MintPolicy Registry first-match step 32 described in §10.18. Other earlier/later steps completed and must be classified individually, not flattened into a single “Cardano failed” statement.
 
+Artifact: [immortal-cardano-lab-evidence #17896969067](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51909160197/artifacts/17896969067), 303,400 bytes, SHA-256 `60466d774b12a633f585f5c1dc77c9671aea55420d428dacafbadfdb7c68ecff`.
+
 #### Haskell V2 BeaconRegistry — successful local-Yaci ledger submissions (step 31)
 
 Step 31 (`Execute B0 BeaconRegistry adversarial Yaci ledger characterization`) completed successfully and emitted `CHARACTERIZATION_COMPLETED`. Its source is `audit/cardano-integration/beacon-registry-adversarial-ledger-trace.ts`, blob `4478b99e964c6d31ef80614044f6609eab38ecac`; it executes the checked-in Haskell V2 `plutus/out/beaconRegistry.plutus.json` against ephemeral local Yaci and records transaction hashes plus resulting UTxOs.
@@ -888,7 +890,9 @@ The exact source mechanism is visible in `plutus/BeaconRegistry.hs`, blob `184f4
 
 Step 47 (`Execute Aiken V3 SyncBeacon adversarial local-Yaci characterization`) completed its full 14-case harness. It operates against the isolated Aiken Plutus V3 candidate entrypoint `reveal.pre_rich_reveal.spend`, not a deployed replacement. Its source is `audit/cardano-integration/aiken-sync-beacon-ledger-trace.ts`, blob `eda93eb049cda6c9a515facc110640bba22b6903`; the Aiken reader is `poc/aiken-reveal-parity/lib/immortal/sync_beacon_transaction.ak`, blob `521c652e4f465080863bcbd78864baf9b39037d0`.
 
-The test first creates a Ready-shaped Registry UTxO via an ordinary wallet payment to the Registry script credential. The fixture explicitly records that the Registry validator was neither attached nor executed and that authenticated provenance is false. It then uses this output as the one Registry reference in an Aiken V3 Prize/Reveal candidate transaction. Local Yaci **accepted** the transaction and returned hash:
+The exact test route is verified in `poc/aiken-reveal-parity/validators/reveal.ak`, blob `273ebc541aa1b91cb5c49516da8d05aa6b7e1659`: the parameterized `pre_rich_reveal` validator imports `immortal/sync_beacon_transaction` and dispatches `PrizeAction.SyncBeacon` directly to `sync_beacon_transaction_is_valid`. The test trace supplies constructor `c(0)`, which is the first `PrizeAction` variant `SyncBeacon` in `reveal_types.ak`. Thus this is an executed **SyncBeacon branch of the Aiken V3 PrizeValidator candidate**, not merely an inference from the trace filename and not the separate Reveal action.
+
+The test first creates a Ready-shaped Registry UTxO via an ordinary wallet payment to the Registry script credential. The fixture explicitly records that the Registry validator was neither attached nor executed and that authenticated provenance is false. It then uses this output as the one Registry reference in an Aiken V3 PrizeValidator candidate transaction with the SyncBeacon redeemer. Local Yaci **accepted** the transaction and returned hash:
 
 `e1c7755fc8a027e253ed26f7d1779a34e6749e460c5a8dc377cd061a51c83125`
 
@@ -914,7 +918,7 @@ The Aiken source makes the missing predicate explicit. `registry_reference_match
 - Step 32 Haskell V2 MintPolicy Registry first-match Yaci characterization **FAIL before submission** on the confirmed Data/bytestring parameter ABI.
 - Step 36 Aiken V3 Reveal preflight **PASS**.
 - Steps 38 (TicketRevealed), 41 (FundTreasury), 43 (TicketIssued), 44–46 (Pending/Reveal Loss/Reveal Win Expire), and 51 (TicketClaimed) paired Aiken V3 Prize + B1 Pool local-Yaci paths **PASS** for their named fixtures only.
-- Step 47 Aiken V3 SyncBeacon adversarial harness **completed**, but its fake Ready security property was **accepted**; harness completion is not security approval.
+- Step 47 Aiken V3 PrizeValidator SyncBeacon-action adversarial harness **completed**: `validators/reveal.ak::SyncBeacon` dispatch executed, but its fake Ready security property was **accepted**; harness completion is not security approval.
 - The downstream Claim candidate qualification step 52 was **SKIPPED** after the earlier required gate failed; do not report it as an Aiken Claim verdict from this run.
 
 #### Fresh Aiken V3 build qualification
