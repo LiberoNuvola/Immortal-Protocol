@@ -1,4 +1,5 @@
 {-# LANGUAGE TemplateHaskell #-}
+{-# LANGUAGE ImportQualifiedPost #-}
 
 -- | Execute the actual compiled Plutus V2 MintPolicy wrapper against
 -- transaction contexts that differ only in the B1 PrizePool Value.
