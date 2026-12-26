@@ -4,7 +4,7 @@
 **Issue:** [#49 — Authenticated per-round BeaconRegistry identity and publisher-bound lifecycle](https://github.com/LiberoNuvola/Immortal-Protocol/issues/49)  
 **Related decision:** [#48 — Aiken V3 primary migration candidate](https://github.com/LiberoNuvola/Immortal-Protocol/issues/48)  
 **Original design baseline:** `work/immortal-green-closure @ 45d8d041e84fecd4585d4361592a7319c596173b`  
-**Latest shared-branch follow-up reviewed:** `work/immortal-green-closure @ 580c16eec77f9f78fcbd6ad4027cfa3c78ab437c`  
+**Latest shared-branch follow-up reviewed (test-only ABI probe):** [`work/immortal-green-closure @ eea01afb9f4ab38268cbfafe661c70193fd64c35`](https://github.com/LiberoNuvola/Immortal-Protocol/commit/eea01afb9f4ab38268cbfafe661c70193fd64c35)  
 **Implementation status:** NOT AUTHORIZED  
 **Deployment status:** NOT AUTHORIZED  
 **Scope:** This document consolidates the D1–D4 architecture and source gaps. It does not modify on-chain code, ABI, parameters, workflows, wallet state, or ledger state.
@@ -733,3 +733,39 @@ The workflow log reports the `beacon-registry-adversarial-tests` suite as **PASS
 **Boundary:** this does not promote the first-match/order findings to E3 native-ledger evidence. Cardano Integration Lab #3141 step 32, `Execute Haskell MintPolicy Registry first-match Yaci characterization`, was skipped after the earlier step 12 test-compilation failure. The Yaci acceptance/rejection result therefore remains **NOT RUN / UNKNOWN**. The CEK test also applies the five hash constants through the typed Haskell application path, so it does not resolve or bypass the separate Lucid Data[] ABI failure established by #3139.
 
 **Disposition:** the current Haskell MintPolicy has an executed CEK characterization of first-match acceptance and reference-order dependence; it still has no #3141 Yaci ledger verdict. A valid ABI factory application and a separately executed Yaci twin set remain required. Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.
+
+
+### 10.14 MintPolicy indexed ABI probe — harness syntax retries and exact current HEAD (2026-12-26)
+
+This section supersedes the pending-status wording in §10.12 for the later run attempts. It records only the test harness and CI evidence; it does not repair or change the production factory/loader ABI.
+
+#### Runs on the intermediate test-only commit `624460b`
+
+The owner added `{-# LANGUAGE ImportQualifiedPost #-}` in commit [`624460b65cd5490c50ca4811fb7834f574589d17`](https://github.com/LiberoNuvola/Immortal-Protocol/commit/624460b65cd5490c50ca4811fb7834f574589d17). This addressed the two GHC-87491 postpositive-import errors observed on HEAD `2034ce1`. The next exact-head runs exposed a second test-source syntax issue:
+
+- Cardano Integration Lab [#3142](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51904050898), run ID `51904050898`, tested `624460b`. Step 12, `Execute compiled MintPolicy Counter lookalike CEK characterization`, failed while compiling `plutus/test/MintPolicyB1ValuePreservationTest.hs`. GHC reported `GHC-58481`, `parse error on input ‘->’`, at line 383, where the lambda contained two literal backslashes before `parameterIndex` (`\\parameterIndex ->`). No CEK evaluation occurred.
+- Haskell Semantic Conformance [#479](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51904050951), run ID `51904050951`, tested the same `624460b` HEAD. Its MintPolicy conformance step 6 failed with the same GHC-58481 parse error at line 383. The job log confirms the failing test compile; it is not a semantic CEK result.
+
+Classification for both runs: **HARNESS_PARSE_FAILURE / NO CEK RESULT**. In #3142, downstream step 32, `Execute Haskell MintPolicy Registry first-match Yaci characterization`, did not run. The generated JEV registry recorded `COUNTER_LOOKALIKE_CEK_OUTCOME: failure` because the enclosing workflow step failed; this generic status must not be interpreted as a CEK security finding. The #3142 evidence artifact confirms packet collection only: artifact ID `17895196676`, SHA-256 `291d2c0aa021383a975bca2fdffa14026b01d36736b6feb8576bbec5958cce2d`.
+
+#### Corrected probe on current shared HEAD `eea01afb`
+
+Commit [`eea01afb9f4ab38268cbfafe661c70193fd64c35`](https://github.com/LiberoNuvola/Immortal-Protocol/commit/eea01afb9f4ab38268cbfafe661c70193fd64c35), titled `test(agent-b): assert typed mismatch for each MintPolicy parameter`, changes only `plutus/test/MintPolicyB1ValuePreservationTest.hs`. It corrects the lambda to a single Haskell backslash and adds `assertBytestringDataMismatch`, which evaluates each indexed application and checks that the rendered CEK error mentions both `bytestring` and `data`. The test still retains the typed-argument successful control and applies a Lucid-shaped `Data(B bytes)` term to one of the five typed `ScriptHash` positions at a time (Counter, Prize, Registry, Treasury, B1PrizePool).
+
+This assertion is more specific than the earlier generic `assertEvaluatesWithError`, but it is a textual check over `show err`, not a structured equality against one exact CEK error constructor or full diagnostic. Report the individual index only when the new run emits its per-index `CONFIRMED ABI TYPE MISMATCH` line. A successful test would establish E2 compiled-CEK evidence for those five parameter positions; it would not be a Yaci transaction, a production ABI fix, or E3 ledger evidence.
+
+Exact-head CI triggered by `eea01afb`:
+
+- Haskell Semantic Conformance [#480](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51905879512), run ID `51905879512`, job `160479738507`: **IN PROGRESS** at step 6, `Compiled MintPolicy B1 Value-preservation conformance`, at the time of this document update.
+- Cardano Integration Lab [#3143](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51905879529), run ID `51905879529`, job `160479738453`: **IN PROGRESS** at step 11, `Compile Claim validator source conformance`, at the time of this document update. The later step 12 ABI probe and step 32 Yaci twins have no result yet.
+
+Other same-head workflows already observed green include Protocol Declaration Conformance #6087, Algorithmic Governability Adversarial Lab #7247, Cardano Adapter Sale Conformance #6969, IMMORTAL Portability Conformance #4570, and Documentation Link Check #4662. These are separate gates and do not supply a MintPolicy ABI verdict.
+
+#### Current evidence disposition
+
+1. The #3138/#3139 Ogmios mismatch remains the source/evaluator evidence for the Data-versus-bytestring parameter ABI mismatch before submission.
+2. #3141/#478 failed at GHC import syntax on HEAD `2034ce1`; #3142/#479 failed at lambda syntax on HEAD `624460b`. Neither pair produced an indexed CEK result.
+3. HEAD `eea01afb` contains the corrected, stricter diagnostic test, but #480/#3143 remain in progress. **The five individual ABI indices are still unconfirmed until their exact-head CEK output is observed.**
+4. The E2 Registry first-match/order characterization recorded in §10.13 remains valid independently. No #3141/#3142 Yaci Registry twin result exists; step 32 was skipped, so E3 remains NOT RUN / UNKNOWN.
+5. The production Haskell MintPolicy wrapper, TypeScript loader, compiled script artifacts, hashes and deployed state have not been changed by these test-only commits. The PrizeValidator arguments 1/2/4 remain separate E0 static risks without an observed evaluator/ledger failure.
+6. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**. No generic "vai", passing test-harness build, or diagnostic CEK output authorizes a production validator/ABI/deployment change. Any such change still requires explicit protocol-owner authorization and an exact serialized path handoff.
