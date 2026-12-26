@@ -29,6 +29,11 @@ function sha256(value) {
   return createHash('sha256').update(value).digest('hex')
 }
 
+export function hashGenesisVkeyRawBytes(keyBytes) {
+  if (!Buffer.isBuffer(keyBytes)) fail('M1B_PREFLIGHT_GENESIS_VKEY_RAW_BYTES_REQUIRED')
+  return sha256(keyBytes)
+}
+
 function inside(parent, candidate) {
   const relative = path.relative(parent, candidate)
   return relative === '' || (!relative.startsWith('..' + path.sep) && relative !== '..' && !path.isAbsolute(relative))
@@ -85,6 +90,24 @@ export function evaluateM1BIndependentHostPreflight(input) {
     if (!passed) blockers.push(id)
   }
 
+  // The owner has not ratified either policy. Keep both gaps explicit in every report;
+  // a preflight PASS must not be interpreted as freshness or dedicated-volume proof.
+  reviewItems.push({
+    id: 'attestation_freshness_policy',
+    status: 'OWNER_POLICY_REQUIRED',
+    observed: {
+      issuedAt: input.attestationIssuedAt ?? null,
+      freshness: 'NOT_EVALUATED'
+    },
+    requirement: 'The owner must ratify maximum attestation age and allowed future clock skew. No freshness claim is made until then.'
+  })
+  reviewItems.push({
+    id: 'restore_volume_identity_policy',
+    status: 'OWNER_POLICY_REQUIRED',
+    observed: { mountOrDeviceIdentity: 'NOT_COLLECTED' },
+    requirement: 'The owner must decide whether a distinct approved mount/device is required. This preflight checks backing-filesystem capacity and writability only.'
+  })
+
   check('linux_x64', input.platform === 'linux' && input.arch === 'x64',
     `${input.platform}/${input.arch}`, 'Linux x86_64')
   check('non_root_execution', input.euid !== 0,
@@ -111,7 +134,7 @@ export function evaluateM1BIndependentHostPreflight(input) {
   check('memory_24gb', Number.isFinite(input.memoryBytes) && input.memoryBytes >= M1B_INDEPENDENT_HOST_PROFILE.minimumMemoryBytes,
     input.memoryBytes, '>= 24,000,000,000 bytes RAM. The upstream 8 GB OnDisk figure remains pending confirmation and is not accepted as a reduced threshold.')
   check('restore_disk_free', Number.isFinite(input.freeDiskBytes) && input.freeDiskBytes >= M1B_INDEPENDENT_HOST_PROFILE.minimumFreeDiskBytes,
-    input.freeDiskBytes, '>= 300,000,000,000 bytes free on the filesystem that will hold the node database')
+    input.freeDiskBytes, '>= 300,000,000,000 bytes free on the filesystem backing the restore directory; mount/device identity is not checked')
   check('restore_filesystem_writable', input.restoreFilesystemWritable === true,
     input.restoreFilesystemWritable, 'The runner identity must be able to create and remove files on the actual restore filesystem')
   if (Number.isFinite(input.freeDiskBytes) && input.freeDiskBytes < M1B_INDEPENDENT_HOST_PROFILE.recommendedFreeDiskBytes) {
@@ -227,6 +250,7 @@ export function evaluateM1BIndependentHostPreflight(input) {
       totalMemoryBytes: input.memoryBytes,
       restoreFilesystemFreeBytes: input.freeDiskBytes,
       restoreFilesystemWritable: input.restoreFilesystemWritable === true,
+      restoreFilesystemIdentity: 'NOT_CHECKED',
       cardanoNodeVersion: input.cardanoNodeVersion,
       cardanoNodeBinarySha256: input.cardanoNodeBinarySha256,
       mithrilClientVersion: input.mithrilClientVersion,
@@ -242,6 +266,8 @@ export function evaluateM1BIndependentHostPreflight(input) {
       mithrilClientBinaryMatchesPackagePayload: input.mithrilClientBinaryMatchesPackagePayload === true,
       mithrilClientDebSha256: input.mithrilClientDebSha256,
       genesisVkeySha256: input.genesisVkeySha256,
+      hostAttestationIssuedAt: input.attestationIssuedAt ?? null,
+      attestationFreshness: 'NOT_ESTABLISHED',
       genesisVkeyPathOutsideCheckout: input.genesisVkeyOutsideCheckout,
       hostAttestationSha256: input.hostAttestationSha256,
       hostAttestationPathOutsideCheckout: input.attestationOutsideCheckout,
@@ -396,7 +422,7 @@ function inspectExternalFile(filePath, repoRoot, modePolicy) {
   if (modePolicy === 'nonwritable' && ((linkInfo.mode & 0o777) & 0o022) !== 0) {
     fail('M1B_PREFLIGHT_FILE_WRITABLE_BY_GROUP_OR_OTHER')
   }
-  if (typeof process.getuid === 'function' && linkInfo.uid !== process.getuid()) {
+  if (typeof process.getuid === 'function' && typeof process.geteuid !== 'function' || linkInfo.uid !== process.geteuid()) {
     fail('M1B_PREFLIGHT_EXTERNAL_FILE_OWNER_MISMATCH')
   }
   return { resolved, mode: (linkInfo.mode & 0o777).toString(8).padStart(3, '0') }
@@ -426,6 +452,7 @@ function validateAttestation(value) {
       !/^https:\/\//.test(value.genesisVerificationKeySourceRef)) return { valid: false }
   return {
     valid: true,
+    issuedAt: value.issuedAt,
     hostIsDifferent: value.hostId !== value.candidateSourceHostId,
     operatorIsDifferent: value.nodeOperatorId !== value.candidateSourceOperatorId,
     attesterIsIndependent: value.attestedBy !== value.nodeOperatorId && value.attestedBy !== value.candidateSourceOperatorId,
@@ -454,7 +481,7 @@ function probeRestoreFilesystemWritable(restoreRoot) {
 export function collectM1BIndependentHostPreflight(env = process.env) {
   if (process.platform !== 'linux') fail('M1B_PREFLIGHT_LINUX_REQUIRED')
   if (process.arch !== 'x64') fail('M1B_PREFLIGHT_X64_REQUIRED')
-  if (typeof process.getuid !== 'function' || process.getuid() === 0) fail('M1B_PREFLIGHT_NON_ROOT_REQUIRED')
+  if (typeof process.geteuid !== 'function' || process.geteuid() === 0) fail('M1B_PREFLIGHT_NON_ROOT_REQUIRED')
 
   const repoRoot = realpathSync(env.GITHUB_WORKSPACE || process.cwd())
   const restoreRootInput = env.M1B_RESTORE_ROOT
@@ -479,14 +506,14 @@ export function collectM1BIndependentHostPreflight(env = process.env) {
   }
 
   const keyFile = inspectExternalFile(env.M1B_MITHRIL_VKEY_PATH || '', repoRoot, 'nonwritable')
-  const keyText = readFileSync(keyFile.resolved, 'utf8').trim()
-  const genesisVkeySha256 = sha256(Buffer.from(keyText, 'utf8'))
+  const keyBytes = readFileSync(keyFile.resolved)
+  const genesisVkeySha256 = hashGenesisVkeyRawBytes(keyBytes)
   const outOfBandGenesisVkeySha256 = String(env.M1B_MITHRIL_VKEY_SHA256_OUT_OF_BAND || '').trim().toLowerCase()
   const attestationFile = inspectExternalFile(env.M1B_HOST_ATTESTATION_PATH || '', repoRoot, 'private')
   const attestationText = readFileSync(attestationFile.resolved, 'utf8')
   const attestation = validateAttestation(parseM1BAttestationJson(attestationText))
   const attestationStat = lstatSync(attestationFile.resolved)
-  if (attestationStat.uid !== process.getuid()) fail('M1B_PREFLIGHT_ATTESTATION_OWNER_MISMATCH')
+  if (attestationStat.uid !== process.geteuid()) fail('M1B_PREFLIGHT_ATTESTATION_OWNER_MISMATCH')
 
   const cardano = inspectExecutable(env.CARDANO_NODE_BIN || 'cardano-node', ['--version'])
   const mithrilExecutable = resolveExecutable(env.MITHRIL_CLIENT_BIN || 'mithril-client')
@@ -501,7 +528,7 @@ export function collectM1BIndependentHostPreflight(env = process.env) {
   return evaluateM1BIndependentHostPreflight({
     platform: process.platform,
     arch: process.arch,
-    euid: process.getuid(),
+    euid: process.geteuid(),
     kernelRelease: release(),
     containerized: detectContainerized(),
     cpuCount: cpu.length,
@@ -526,6 +553,7 @@ export function collectM1BIndependentHostPreflight(env = process.env) {
     outOfBandMithrilClientDebSha256,
     genesisVkeySha256,
     outOfBandGenesisVkeySha256,
+    attestationIssuedAt: attestation.issuedAt ?? null,
     genesisVkeyOutsideCheckout: true,
     attestationOutsideCheckout: true,
     attestationPermissionsSecure: (attestationStat.mode & 0o777) === 0o600,

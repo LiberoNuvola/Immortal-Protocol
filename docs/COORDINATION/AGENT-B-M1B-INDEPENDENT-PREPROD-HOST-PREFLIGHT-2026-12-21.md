@@ -27,7 +27,7 @@ A successful preflight means only that measured host prerequisites and required 
 | Process identity | Dedicated non-root user |
 | CPU | At least 2 logical cores; at least 1.6 GHz where the OS reports a reliable frequency |
 | RAM | At least 24,000,000,000 bytes |
-| Free storage | At least 300,000,000,000 bytes on the actual restore filesystem; 350,000,000,000 bytes recommended |
+| Free storage | At least 300,000,000,000 bytes on the filesystem backing the restore directory; 350,000,000,000 bytes recommended. The preflight does not verify a distinct mount/device. |
 | Restore filesystem access | The runner user must be able to create and remove a private temporary file on the exact restore filesystem |
 | Cardano node | `cardano-node` >= `11.2.4` |
 | Mithril client | Exact CLI version token `0.14.5+bf2724d`; installed Debian package metadata must match the pinned `.deb`; `dpkg-query` must attribute the resolved executable to that package; installed executable bytes must match the executable extracted from that `.deb` |
@@ -48,16 +48,18 @@ If the OS cannot report CPU frequency reliably, or a dynamic-clock sample is bel
 
 Prepare these files on the independent Linux host **before** dispatching the workflow:
 
-1. `M1B_RESTORE_ROOT`: an existing, real directory on the dedicated restore filesystem, outside the checkout. The runner user must be able to create files there. Before reporting capacity, the preflight creates and removes a small private write probe on this exact filesystem. Do not place the node database under the Git working tree.
+1. `M1B_RESTORE_ROOT`: an existing, real directory on the intended restore filesystem, outside the checkout. The runner user must be able to create files there. Before reporting capacity, the preflight creates and removes a small private write probe on this exact backing filesystem. This does not prove that the directory is on a distinct or owner-approved device; that policy remains an explicit owner decision. Do not place the node database under the Git working tree.
 2. `M1B_MITHRIL_CLIENT_DEB_PATH`: the official `mithril-client-cli_0.14.5+bf2724d-1_amd64.deb` retained outside the checkout. Its file hash must match the separately supplied out-of-band digest.
 3. `M1B_MITHRIL_VKEY_PATH`: the release-preprod Genesis Verification Key obtained independently from the official Mithril network configuration, outside the checkout. The file itself must not be group/world writable.
 4. `M1B_HOST_ATTESTATION_PATH`: a JSON file outside the checkout, owned by the runner user and chmod `0600`.
 
-The independent operator must obtain the key and its approved digest out-of-band. The digest already recorded for this bounded probe is:
+The independent operator must obtain the key and its approved digest out-of-band. The digest already recorded for this bounded probe is the SHA-256 of the **original file bytes**, without trimming, newline normalization, decoding/re-encoding or other transformation:
 
 `90da9b6ce771e659b7e3386205a33a4f322cf89d0cb2e00d0a4870a78dcb88df`
 
-The workflow also requires the pinned Mithril `.deb` hash (`d2235cfcb7fa349ded7f33fafa26edf21b3ef735e7f359d87da63e8633424133`) to be supplied separately from the independently approved package record. The retained `.deb` must match the pinned and separately supplied package digest; the Genesis VKey's normalized text content must match its separately supplied digest. The VKey check uses a canonical UTF-8 text digest after trimming surrounding whitespace; this is intentionally a content digest, not a byte-for-byte file digest. A repository-contained key, package, digest, and verifier alone are not independent trust anchors.
+The pinned raw Genesis VKey bytes were rechecked against the official Mithril source file `mithril-infra/configuration/release-preprod/genesis.vkey` at commit `bf2724d8e4f000b01814c84dbceb0ab25dca714c`. The source blob is 236 bytes, has Git blob SHA-1 `575154ce7017140460115e6d6abb0a6f9c422a93`, and its unmodified byte sequence has SHA-256 `90da9b6ce771e659b7e3386205a33a4f322cf89d0cb2e00d0a4870a78dcb88df` (the existing pin). The official file has no trailing newline; adding one or changing any byte must fail the raw digest check. See [the pinned official source file](https://github.com/IntersectMBO/mithril/blob/bf2724d8e4f000b01814c84dbceb0ab25dca714c/mithril-infra/configuration/release-preprod/genesis.vkey).
+
+The workflow also requires the pinned Mithril `.deb` hash (`d2235cfcb7fa349ded7f33fafa26edf21b3ef735e7f359d87da63e8633424133`) to be supplied separately from the independently approved package record. The retained `.deb` must match the pinned and separately supplied package digest. The raw Genesis VKey file bytes must match the same approved raw-byte digest. A repository-contained key, package, digest and verifier alone are not independent trust anchors.
 
 ### 3.1 Installed Mithril executable provenance
 
@@ -71,7 +73,17 @@ The preflight reads the source `.deb` once and validates its SHA-256 against bot
 
 This closes the previous gap where a matching `.deb` could sit beside an unrelated or replaced executable. It establishes binary identity with the retained package, not host independence, package-manager history, dependency provenance, or source authority. `dpkg-deb` and `dpkg-query` must be available on the host.
 
-### 3.2 Attestation schema
+### 3.2 Attestation freshness and restore-volume identity — owner decisions required
+
+The current preflight can parse `issuedAt`, measure free capacity on the filesystem backing `M1B_RESTORE_ROOT`, and prove that the runner identity can create and remove a private write probe there. It does **not** establish that the attestation is fresh and does **not** identify or qualify a distinct restore mount/device.
+
+Until the owner ratifies a maximum attestation age and an allowed future clock skew, the report must include `attestation_freshness_policy: OWNER_POLICY_REQUIRED` and `attestationFreshness: NOT_ESTABLISHED`. No TTL or skew value is inferred by Agent B.
+
+Until the owner decides whether “dedicated restore filesystem” means a separately approved mount/device or simply the actual backing filesystem with sufficient capacity, the report must include `restore_volume_identity_policy: OWNER_POLICY_REQUIRED` and `restoreFilesystemIdentity: NOT_CHECKED`. No mount UUID, device path or provider-specific identity is invented.
+
+These are explicit qualification gaps, not successful checks. A host-capacity preflight PASS must not be described as proof of freshness or dedicated-volume identity.
+
+### 3.3 Attestation schema
 
 The private JSON file must use this schema. Replace every illustrative value with the evidence-backed value; do not invent or infer provider, host, operator, or account identities.
 
@@ -156,7 +168,7 @@ A pass confirms only measured capacity, expected executable versions, the extern
 - `ancillaryFilesIncluded: false`
 - `productionBootstrapQualified: false`
 
-An independent reviewer must validate the provider/physical-host ownership evidence, candidate-source host identity, actual operator separation, third-party attestation, and out-of-band key provenance before an actual restore is authorized.
+An independent reviewer must validate the provider/physical-host ownership evidence, candidate-source host identity, actual operator separation, third-party attestation, and out-of-band key provenance before an actual restore is authorized. The report also exposes two unresolved owner policies: attestation freshness (maximum age/future skew) and restore-volume identity. Neither is qualified by a machine PASS.
 
 ## 6. Next gate after review
 

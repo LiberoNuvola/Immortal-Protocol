@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import {
   M1B_INDEPENDENT_HOST_PROFILE,
   evaluateM1BIndependentHostPreflight,
+  hashGenesisVkeyRawBytes,
   isMithrilClientPackageProvenanceValid,
   parseM1BAttestationJson
 } from './m1bIndependentHostPreflight.mjs'
@@ -51,6 +52,7 @@ function validInput(overrides = {}) {
     runnerEnvironment: 'standalone',
     backend: 'InMemory',
     createdAt: '2026-12-21T18:00:00.000Z',
+    attestationIssuedAt: '2026-12-21T17:00:00.000Z',
     ...overrides
   }
 }
@@ -371,4 +373,57 @@ test('keeps private host values in the protected GitHub Environment and pins act
   assert.ok(actionUseLines.some(line => line.includes('actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0')))
   assert.ok(actionUseLines.some(line => line.includes('actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0')))
   assert.ok(actionUseLines.some(line => line.includes('actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1')))
+})
+
+test('hashes the exact Genesis VKey bytes without trimming or re-encoding', () => {
+  // Exact bytes from IntersectMBO/mithril at bf2724d8e4f000b01814c84dbceb0ab25dca714c.
+  const officialRawKey = Buffer.from(
+    '5b3132372c37332c3132342c3136312c362c3133372c3133312c3231332c3230372c3131372c3139382c38352c3137362c3139392c3136322c3234312c36382c3132332c3131392c3134352c31332c3233322c3234332c34392c3232392c322c3234392c3230352c3230352c33392c3233352c34345d',
+    'utf8'
+  )
+  assert.equal(hashGenesisVkeyRawBytes(officialRawKey), M1B_INDEPENDENT_HOST_PROFILE.genesisVerificationKeySha256)
+  assert.notEqual(
+    hashGenesisVkeyRawBytes(Buffer.concat([officialRawKey, Buffer.from('\n')])),
+    M1B_INDEPENDENT_HOST_PROFILE.genesisVerificationKeySha256
+  )
+  assert.throws(() => hashGenesisVkeyRawBytes(officialRawKey.toString('utf8')),
+    error => error.code === 'M1B_PREFLIGHT_GENESIS_VKEY_RAW_BYTES_REQUIRED')
+
+  const source = readFileSync(new URL('./m1bIndependentHostPreflight.mjs', import.meta.url), 'utf8')
+  const collect = source.slice(source.indexOf('export function collectM1BIndependentHostPreflight'))
+  assert.ok(collect.includes('const keyBytes = readFileSync(keyFile.resolved)'))
+  assert.ok(collect.includes('hashGenesisVkeyRawBytes(keyBytes)'))
+  assert.doesNotMatch(collect, /readFileSync\(keyFile\.resolved,\s*['"]utf8['"]\).*trim\(\)/)
+})
+
+test('uses the effective UID for the non-root boundary and private-file ownership', () => {
+  const source = readFileSync(new URL('./m1bIndependentHostPreflight.mjs', import.meta.url), 'utf8')
+  const collect = source.slice(source.indexOf('export function collectM1BIndependentHostPreflight'))
+  const externalFileCheck = source.slice(source.indexOf('function inspectExternalFile'), source.indexOf('export function parseM1BAttestationJson'))
+  assert.match(collect, /typeof process\.geteuid !== 'function' \|\| process\.geteuid\(\) === 0/)
+  assert.match(collect, /euid: process\.geteuid\(\)/)
+  assert.match(collect, /attestationStat\.uid !== process\.geteuid\(\)/)
+  assert.match(externalFileCheck, /linkInfo\.uid !== process\.geteuid\(\)/)
+  assert.doesNotMatch(collect, /process\.getuid\(\) === 0/)
+})
+
+test('does not claim attestation freshness before owner policy is ratified', () => {
+  const report = evaluateM1BIndependentHostPreflight(validInput())
+  const item = report.reviewItems.find(entry => entry.id === 'attestation_freshness_policy')
+  assert.ok(item)
+  assert.equal(item.status, 'OWNER_POLICY_REQUIRED')
+  assert.equal(item.observed.issuedAt, '2026-12-21T17:00:00.000Z')
+  assert.equal(report.observed.attestationFreshness, 'NOT_ESTABLISHED')
+  assert.match(item.requirement, /maximum attestation age/i)
+  assert.match(item.requirement, /future clock skew/i)
+})
+
+test('does not claim a dedicated restore volume before owner policy is ratified', () => {
+  const report = evaluateM1BIndependentHostPreflight(validInput())
+  const item = report.reviewItems.find(entry => entry.id === 'restore_volume_identity_policy')
+  assert.ok(item)
+  assert.equal(item.status, 'OWNER_POLICY_REQUIRED')
+  assert.equal(item.observed.mountOrDeviceIdentity, 'NOT_COLLECTED')
+  assert.equal(report.observed.restoreFilesystemIdentity, 'NOT_CHECKED')
+  assert.match(item.requirement, /distinct approved mount\/device/i)
 })
