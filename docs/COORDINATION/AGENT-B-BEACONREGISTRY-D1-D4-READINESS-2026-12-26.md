@@ -720,7 +720,7 @@ The protocol owner added a diagnostic CEK test on the existing shared branch; th
 
 The indexed ABI probe in step 12 did not compile, but the earlier `Compile Claim validator source conformance` step in the same #3141 job ran `cabal test beacon-registry-adversarial-tests` successfully. The exact current source is `plutus/test/BeaconRegistryAdversarialTest.hs`, blob `7821bfc2e4cb04f2456b1793b6a6250d8ae4c68a`, on HEAD `2034ce1ba9d98729aa70e53f23114c9dd603e5c7`.
 
-The test calls the actual compiled `MintPolicy.compiledPolicyFactory` through a synthetic `ScriptContext` and emitted these observations:
+The source-level mechanism is explicit in `plutus/MintPolicy.hs`, blob `dd4e156346db641db24849998f84e56baf5b4d6b`, `readRegistry` lines 246–265: it walks `txInfoReferenceInputs` from the head, and on the first input matching the configured Registry payment ScriptHash it decodes that datum and returns immediately; it does not continue to count matching references. The test file builds `txInfoReferenceInputs` with `zipWith` over the supplied Registry list, preserving the input order. It calls the actual compiled `MintPolicy.compiledPolicyFactory` through a synthetic `ScriptContext` and emitted these observations:
 
 - A positive-price MintPolicy CEK accepts a buyer-controlled Pending Registry reference without spending Registry or requiring relayer authorization; the Oracle quote in this fixture is synthetic.
 - Two matching Pending Registry references are accepted and the first is used.
