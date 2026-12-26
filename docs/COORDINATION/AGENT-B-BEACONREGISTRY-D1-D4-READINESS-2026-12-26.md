@@ -1703,7 +1703,7 @@ A valid SHA-256 event commitment, Haskell replay PASS, non-empty EvidenceRef, ac
 
 ### 10.27 G1 Cardano representation, authorization and snapshot/delegation conformance (2026-12-26)
 
-**Classification:** source-backed normative-to-implementation gap audit. It reads the frozen GOV-13/GOV-14/GOV-18 rules against the exact shared-branch source and tests at fa6bc29a230cd84027c1163f75996adbb066f0eb, and uses current Cardano Developer Portal documentation for ledger credential mechanics. No governance rule is changed, no identity/credential mechanism is selected, and no source, ABI, workflow, branch, deployment or ledger state is modified.
+**Classification:** source-backed normative-to-implementation gap audit. It reads the frozen GOV-13/GOV-14/GOV-18 rules against the exact shared-branch source and tests at fa6bc29a230cd84027c1163f75996adbb066f0eb, and uses current Cardano Developer Portal documentation for ledger credential mechanics. No governance rule is changed and no identity/credential mechanism is selected. No source code, ABI, workflow, shared source branch, deployment or ledger state is modified; only this existing documentation PR branch is advanced.
 
 #### A. Entity cardinality is constrained by existing acceptance tests
 
@@ -1797,4 +1797,4 @@ The G1-CORE CI runs remain PASS as test execution results. They must not be summ
 5. Continue M1-B/M1-C/M2 evidence work; the independent PRE census and Aiken V3 verifier remain necessary.
 6. Implement the on-chain SnapshotState and, separately, the adopted application-config state only after the above semantics and evidence are qualified.
 
-**G1 remains BLOCKED for Factory use.** This audit found a concrete normative mismatch in a test path that previously passed, not a reason to reopen governance rules. No Haskell source, Aiken validator, datum/redeemer ABI, workflow, branch, host, wallet, deployment or ledger state was changed.
+**G1 remains BLOCKED for Factory use.** This audit found a concrete normative mismatch in a test path that previously passed, not a reason to reopen governance rules. No Haskell source, Aiken validator, datum/redeemer ABI, workflow, shared source branch, host, wallet, deployment or ledger state was changed; no new branch was created and only the existing documentation PR branch advanced.
