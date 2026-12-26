@@ -127,8 +127,16 @@ test('requires exact Mithril CLI token, installed package identity and executabl
   const changedBinary = evaluateM1BIndependentHostPreflight(validInput({ mithrilClientBinaryMatchesPackagePayload: false }))
   assert.ok(changedBinary.blockers.includes('mithril_client_binary_matches_deb_payload'))
 
-  const wrongPackage = evaluateM1BIndependentHostPreflight(validInput({ outOfBandMithrilClientDebSha256: 'd'.repeat(64) }))
+  const suppliedPackageDigest = 'd'.repeat(64)
+  const wrongPackage = evaluateM1BIndependentHostPreflight(validInput({
+    outOfBandMithrilClientDebSha256: suppliedPackageDigest
+  }))
   assert.ok(wrongPackage.blockers.includes('mithril_client_deb_digest'))
+  const serializedWrongPackage = JSON.stringify(wrongPackage)
+  assert.equal(serializedWrongPackage.includes(suppliedPackageDigest), false)
+  const packageDigestCheck = wrongPackage.checks.find(item => item.id === 'mithril_client_deb_digest')
+  assert.equal(packageDigestCheck.observed.separatelySuppliedDigestMatchesPinned, false)
+  assert.equal(packageDigestCheck.observed.separatelySuppliedSha256, undefined)
 
   const wrongKey = evaluateM1BIndependentHostPreflight(validInput({ outOfBandGenesisVkeySha256: 'd'.repeat(64) }))
   assert.ok(wrongKey.blockers.includes('genesis_vkey_digest'))

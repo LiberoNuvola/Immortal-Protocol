@@ -184,7 +184,10 @@ export function evaluateM1BIndependentHostPreflight(input) {
 
   check('mithril_client_deb_digest', input.mithrilClientDebSha256 === M1B_INDEPENDENT_HOST_PROFILE.mithrilClientDebSha256 &&
     input.outOfBandMithrilClientDebSha256 === M1B_INDEPENDENT_HOST_PROFILE.mithrilClientDebSha256,
-    { observedSha256: input.mithrilClientDebSha256, separatelySuppliedSha256: input.outOfBandMithrilClientDebSha256 },
+    {
+      observedSha256: input.mithrilClientDebSha256,
+      separatelySuppliedDigestMatchesPinned: input.outOfBandMithrilClientDebSha256 === M1B_INDEPENDENT_HOST_PROFILE.mithrilClientDebSha256
+    },
     'The retained official Mithril Debian package and separately supplied out-of-band digest must match the pinned release package')
 
   check('genesis_vkey_digest', input.genesisVkeySha256 === M1B_INDEPENDENT_HOST_PROFILE.genesisVerificationKeySha256 &&
