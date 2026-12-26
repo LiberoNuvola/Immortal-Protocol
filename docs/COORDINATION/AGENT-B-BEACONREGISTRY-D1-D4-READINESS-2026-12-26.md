@@ -682,3 +682,20 @@ This is consistent with the factory ABI: Lucid supplies Plutus Data constants, w
 
 **Current disposition:** MintPolicy ABI diagnosis is source-and-evaluator corroborated; PrizeValidator hash/key ingress is an unqualified static risk; no script source or on-chain behavior has been changed by this section. Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.
 
+### 10.11 Notion continuity cross-check — Agent C C4 initial Registry authority trace
+
+The Notion page **IMMORTAL / PRE-RICH — End-to-End System Map & Continuity Checkpoint** was fetched at `2026-12-26T05:17:00.811Z`. Its section **“Agent C — C4 initial BeaconRegistry authority trace (2026-12-26)”** records an E0 source-level audit on Agent C's separate branch HEAD `ee4e1525a1971056d55ff09c855e817d0f302ab8`.
+
+That independent read-only report records the same security boundary now described in this document:
+
+- `src/createRound.ts` creates the initial Pending output by ordinary payment and lets the caller supply `relayerPkh`; the initial creation does not execute the Registry validator or require an authenticated identity mint.
+- `plutus/BeaconRegistry.hs` validates the later `RegistryPublish` transition of an existing input. It requires the pkh embedded in that datum to sign; it does not authenticate who was entitled to create the initial Pending output.
+- `src/mint.ts` has only an optional client-side `RELAYER_PKH` consistency check. If unset, it warns and continues; this is not an on-chain guarantee.
+- `plutus/MintPolicy.hs::readRegistry` scans reference inputs at the Registry script hash and returns the first decodable match; this does not authenticate the Registry instance or enforce a unique identity token.
+
+**Snapshot limitation:** the Notion C4 report cites Agent C-branch blobs `src/mint.ts = cefc41c9d8b1cc7453403fbd321b42a834964e52`, `plutus/MintPolicy.hs = 0d59fc05b4c11873984fffd10014bd46d8470509`, and `plutus/Types.hs = a10b2ce9b74b2e91dc7d75577996dc9abb555930`. They are not the current Agent B shared-branch blobs. The current `work/immortal-green-closure` sources were re-fetched independently for this audit: `src/mint.ts = ab243be32be7a416f9b92b81d4d7a634d6b3c58a`, `plutus/MintPolicy.hs = dd4e156346db641db24849998f84e56baf5b4d6b`, and `plutus/Types.hs = 60caeb747018b512e8e6ae7d8a100bb7023863d9`. `plutus/BeaconRegistry.hs` remains blob `184f4178139dde01845853dcc0ab51371949ec9b` in both source snapshots.
+
+The Notion C4 finding is therefore **corroborating E0 evidence for the design-level trust gap**, not a substitute for the current-branch source audit, not a live UTxO inspection, and not a ledger verdict. The Agent C lane remains `work/b3-materios-provenance-evidence`; this cross-check creates no work request or write on that lane and does not make Materios B3 a dependency of Issue #49.
+
+The current Agent B source conclusions and exact current blob identities remain those recorded in §§10.7–10.10. Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.
+
