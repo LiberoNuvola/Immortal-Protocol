@@ -3,7 +3,8 @@
 **Classification:** DESIGN CONSOLIDATION / READ-ONLY SOURCE AUDIT / DOCS-ONLY PROPOSAL  
 **Issue:** [#49 — Authenticated per-round BeaconRegistry identity and publisher-bound lifecycle](https://github.com/LiberoNuvola/Immortal-Protocol/issues/49)  
 **Related decision:** [#48 — Aiken V3 primary migration candidate](https://github.com/LiberoNuvola/Immortal-Protocol/issues/48)  
-**Reviewed shared-branch HEAD:** `work/immortal-green-closure @ 45d8d041e84fecd4585d4361592a7319c596173b`  
+**Original design baseline:** `work/immortal-green-closure @ 45d8d041e84fecd4585d4361592a7319c596173b`  
+**Latest shared-branch follow-up reviewed:** `work/immortal-green-closure @ 580c16eec77f9f78fcbd6ad4027cfa3c78ab437c`  
 **Implementation status:** NOT AUTHORIZED  
 **Deployment status:** NOT AUTHORIZED  
 **Scope:** This document consolidates the D1–D4 architecture and source gaps. It does not modify on-chain code, ABI, parameters, workflows, wallet state, or ledger state.
@@ -431,3 +432,75 @@ Stop without writing code when:
 - Aiken V3 ledger-era/cost-model/resource qualification or dependency rebinding is not complete.
 
 **Final status: ISSUE #49 REMAINS P0 / OPEN / IMPLEMENTATION BLOCKED.** The next valid engineering step is independent design review and explicit resolution of G1/G2 and the owner decisions above—not a validator patch.
+
+
+---
+
+## 10. Follow-up evidence — Cardano Integration Lab #3138 / #3139 (2026-12-26)
+
+**Purpose:** append exact local-Yaci evidence and its limits to this design-readiness record. This is a documentation-only update. It does not authorize or implement D1–D4, change the seven-field datum, alter any script/ABI, change Issue #48's Aiken V3 direction, or open a deployment path.
+
+### 10.1 BeaconRegistry V2 — permissionless Pending and RegistryPublish boundaries (E3)
+
+Cardano Integration Lab [#3138](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51888233074) ran the B0 trace against shared-branch HEAD `e2130972965515112c38f75e741d61881b2cefcb`. Step 31, `Execute B0 BeaconRegistry adversarial Yaci ledger characterization`, completed successfully. The trace source is `audit/cardano-integration/beacon-registry-adversarial-ledger-trace.ts`; it explicitly uses synthetic local-devnet data and ordinary wallet payments for the initial Registry outputs.
+
+The retained log evidence identifies these accepted, confirmed local-Yaci transitions:
+
+- Bootstrap transaction `00d9be9612d6a8f22759cc33002edf93d302cd48b62d74360273ddbce3ac3968` created three distinct Pending Registry outputs through ordinary payments, with no Registry minting policy, Registry spend, or authenticated deployment authority. The competing Pending output remained unspent after publication of another instance.
+- `RegistryPublish` value-delta transaction `4022fc8aa40ea12db9e1fe53ba236b840a7b7b7b70b7712f0def4305fa6d6bd8` was accepted. The trace starts with 6,000,000 lovelace in the Pending Registry output and confirms a Ready continuation with 5,000,000 lovelace, while returning the removed 1,000,000 lovelace to the signing wallet. The whole transaction is balanced; the missing invariant is preservation of the Registry output Value.
+- `RegistryPublish` round-mismatch transaction `886a82d998569fc6e45aec426b24c9c3ccecc9b19e78fc3078ece29bedfbf680` was accepted. Its Ready continuation preserves `brRound = target.round - 1` while the embedded `BeaconTarget.round` remains `target.round`.
+- The creator-nominated relayer key was the same key used to sign publication. This proves only that the creator can nominate a key and that key can publish; it does not prove that the nominated publisher was authorized by an independent protocol authority.
+
+These are **E3 local-Yaci ledger characterizations** of the current Haskell V2 Registry path, not Preprod/Mainnet evidence. They establish permissionless competing Pending creation, creator-selected publisher authority, acceptance of a balanced Registry Value reduction, and acceptance of a Registry/target round mismatch in the tested fixture. They do not prove payout extraction or any production deployment's current UTxO topology.
+
+### 10.2 Aiken V3 SyncBeacon — unauthenticated Ready reference remains E3
+
+The same run #3138 completed step 47, `Execute Aiken V3 SyncBeacon adversarial local-Yaci characterization`. The test emitted 14 cases and reported:
+
+- Evidence ID: `d0a8727bd19686c9ee430cee6fb652100e3b4ec5dee88e805141aa47f2112c1d`.
+- The `fake-ready-ordinary-payment` case was **accepted by the native local ledger**, transaction `6349bc81d7ee7b62410968d861bb2e19bb3a8362a20496f6d5b45eb9aba9871b`.
+- `fakeReadyAccepted = true`.
+- `multipleRegistryReferencesAccepted = false`; invalid Registry reference, duplicate structure, immutable-commitment mutation, and continuing-Value mutation were also reported false for these fixtures.
+- Security finding: `UNAUTHENTICATED_READY_REFERENCE_ACCEPTED_BY_AIKEN_SYNCBEACON`; `deploymentGateClosed = true`.
+
+This is a specific **E3 authenticity failure**: the Aiken V3 SyncBeacon path accepted a Ready-shaped reference created by ordinary payment without executing BeaconRegistry and without authenticated provenance. The duplicate-reference checks are working for the tested cases; uniqueness alone does not authenticate the sole reference. The result is limited to the exact local-Yaci fixture and does not establish a deployed Registry identity or publisher authority.
+
+The run tested `e213097...`. The subsequent shared-branch commit `580c16eec77f9f78fcbd6ad4027cfa3c78ab437c` changed only `audit/cardano-integration/mint-policy-registry-first-match-ledger-trace.ts` and `audit/cardano-integration/revealReferenceScripts.ts`; it did not change the Aiken SyncBeacon source. Exact-head recharacterization is still tracked in run #3139.
+
+### 10.3 Haskell V2 MintPolicy first-match — CEK finding versus ledger evidence
+
+The compiled Haskell adversarial CEK tests in #3138 printed these source-level execution characterizations:
+
+- two matching Pending Registry references are accepted and the first is used;
+- valid-then-conflicting references are accepted because the second reference is ignored;
+- conflicting-then-valid references are rejected, showing order dependence.
+
+These are **CEK characterization results**, not native-ledger submission evidence.
+
+The dedicated Yaci step 32, `Execute Haskell MintPolicy Registry first-match Yaci characterization`, failed before transaction submission. Ogmios/Yaci returned HTTP 400 during evaluation with `Could not unlift a value: Type mismatch: expected: bytestring; actual: data` in the Mint purpose. The run summary therefore left both `MINT_POLICY_REGISTRY_REFERENCE_AMBIGUITY_ACCEPTED` and `MINT_POLICY_REGISTRY_ORDER_DEPENDENCE_ACCEPTED` as `unknown`. No Haskell MintPolicy ledger acceptance/rejection is established by that step. Classify it as **HARNESS_OR_SETUP_FAILURE / NO LEDGER VERDICT**, not as confirmation or refutation of the first-match issue.
+
+The run's evidence artifact was ID `17889446555`, SHA-256 `caaa11fc64ee858a681a7fe6e27a17e7ad0dfa3bf2e9a536c0bd3bb7685f18d1`. Run #3138 was later cancelled after the shared branch advanced; the completed step outputs above remain scoped to its exact tested HEAD.
+
+### 10.4 Exact-head rerun #3139
+
+Cardano Integration Lab [#3139](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51889465500) is testing shared-branch HEAD `580c16eec77f9f78fcbd6ad4027cfa3c78ab437c`. At the time of this documentation refresh:
+
+- setup, fresh Plutus artifact generation, universal economic portability vectors, Claim source conformance, compiled MintPolicy Counter-lookalike CEK, Yaci Store readiness, Ogmios qualification, wallet derivation, cluster observation, Aiken Reveal build/publication, Reveal ledger twins, and the ledger smoke transaction had completed successfully;
+- B0 BeaconRegistry Yaci characterization step 31 completed successfully on the new HEAD;
+- Haskell MintPolicy first-match step 32 failed again; the workflow had advanced to Aiken V3 Reveal preflight at step 36;
+- the full job was still in progress, its artifact was not yet present, and the failed step's new log was not yet retrievable. Its exact failure cause and ledger boundary therefore remain unclassified pending the completed run log.
+
+Do not infer that the #3139 failure has the same root cause as #3138 until the new step log is available. Do not treat skipped downstream steps as negative ledger results.
+
+### 10.5 Design disposition and next gates
+
+These results strengthen the evidence for Issue #49 but do not change its authorization boundary:
+
+1. D1 remains a **design candidate**, not an implemented or approved Factory.
+2. D2 still needs an authenticated RegistryPublish transition with identity-token continuity and full Registry Value preservation.
+3. D3 still needs every active mint/consume reader to authenticate the exact per-round identity, not merely select the first or sole script-address match.
+4. G1 canonical governance/configuration authenticity and G2 deterministic target authenticity remain independent blockers.
+5. D4 legacy-state and script-hash migration remain open.
+
+The checked-in Haskell V2 `BeaconRegistry` and `MintPolicy` remain active application boundaries; Issue #48's Aiken V3 PrizeValidator migration candidate does not replace them. **Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.** The above local-Yaci results authorize no validator patch, ABI change, deployment, Preprod/Mainnet transaction, signing, or migration.
+
