@@ -544,8 +544,8 @@ Do not infer that the #3139 failure has the same root cause as #3138 until the n
 These results strengthen the evidence for Issue #49 but do not change its authorization boundary:
 
 1. D1 remains a **design candidate**, not an implemented or approved Factory.
-2. D2 still needs an authenticated RegistryPublish transition with identity-token continuity and full Registry Value preservation.
-3. D3 still needs every active mint/consume reader to authenticate the exact per-round identity, not merely select the first or sole script-address match.
+2. D2 still needs every active Registry reader/consumer to authenticate the exact per-round identity, not merely select the first or sole script-address match.
+3. D3 still needs an authenticated RegistryPublish transition with identity-token continuity and full Registry Value preservation.
 4. G1 canonical governance/configuration authenticity and G2 deterministic target authenticity remain independent blockers.
 5. D4 legacy-state and script-hash migration remain open.
 
@@ -638,7 +638,7 @@ The workflow completed its evidence-preservation, redaction/provenance checks, J
 
 The run is therefore **partially evidentiary and overall red**, not a failed devnet bootstrap: Yaci/Ogmios setup and the later Aiken local-ledger scenarios completed, while the Haskell MintPolicy evaluator gate prevented the downstream V3/Haskell comparison path.
 
-**Design disposition remains unchanged:** D1 is a candidate only; D2 still needs authenticated RegistryPublish identity continuity and full Registry Value preservation; D3 still needs the identity proof checked by every active Registry consumer; G1 and G2 remain independent blockers; D4 migration remains open. **Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.** The run authorizes no validator patch, ABI or datum change, script parameter change, deployment, Preprod/Mainnet transaction, signing, or migration.
+**Design disposition remains unchanged:** D1 is a candidate only; D2 still needs the identity proof checked by every active Registry reader/consumer; D3 still needs authenticated RegistryPublish identity continuity and full Registry Value preservation; G1 and G2 remain independent blockers; D4 migration remains open. **Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.** The run authorizes no validator patch, ABI or datum change, script parameter change, deployment, Preprod/Mainnet transaction, signing, or migration.
 
 
 ### 10.8 Notion JEV ledger cross-check — run #3139
@@ -1177,8 +1177,8 @@ Next evidence work, without implementation or new branch creation:
 1. **M1-B:** resolve the existing workflow's promotion-to-main dependency through the repository's existing coordination/review path; only then can its dedicated external host preflight be dispatched. Obtain real external host/operator/third-party evidence before any restore. No host or provider is assumed to exist.
 2. **G1-M1:** independently reconstruct Preprod ledger state from a verified Mithril immutable bootstrap and consensus catch-up; capture raw complete Whole-UTxO responses at one exact common point; compare full sets with omission/truncation/duplicate/fork negative twins. Keep the report's non-membership limitation.
 3. **G1-M2:** specify canonical entity identity and PRE asset census first; then prototype the custom Mithril module and the exact Cardano-verifiable public-input relation. Reuse the Dec-22 M2-A0 result only as a bounded client/certificate primitive. Measure the exact Plutus proof verifier against V3 CPU/memory/transaction limits; no off-chain-verifier downgrade.
-4. **G2-B3:** obtain the real Materios operator/full-node witness at the approved target; independently authenticate genesis, historical authority transition, GRANDPA finality, runtime and storage proof; define and adversarially verify the AnchorRecord key/value-to-round relation and target selector. The existing external B3/Materios branch remains separate and is not modified here.
-5. **Only after the above:** return to the existing owner decision/serialized implementation gate. No production source, schema, ABI, script artifact, branch, workflow, deployment, wallet or ledger action is authorized by this feasibility section.
+4. **G2-B3 (only if a B3/B4 publisher-independent profile is selected):** obtain the real Materios operator/full-node witness at the approved target; independently authenticate genesis, historical authority transition, GRANDPA finality, runtime and storage proof; define and adversarially verify the AnchorRecord key/value-to-round relation and target selector. The existing external B3/Materios branch remains separate and is not modified here. This work is not a prerequisite for the B1-only Factory profile unless the adopted B1 target rule expressly relies on those Materios consensus claims.
+5. **Only after items 1–3 and the B1 target-selection rule are closed:** return to the existing owner decision/serialized implementation gate. If a B3/B4 profile is selected, its separate proof gate must also close before that profile is enabled. No production source, schema, ABI, script artifact, branch, workflow, deployment, wallet or ledger action is authorized by this feasibility section.
 
 **Final feasibility status:** G1 = **PROTOTYPE ONLY / NO CARDANO-VERIFIABLE PRE CENSUS OR GOVERNANCE CONFIG**. G2 = **PARTIAL CAPTURE/VERIFICATION TOOLING / NO END-TO-END CANONICAL TARGET PROOF**. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
 
