@@ -1800,3 +1800,71 @@ The G1-CORE CI runs remain PASS as test execution results. They must not be summ
 6. Implement the on-chain SnapshotState and, separately, the adopted application-config state only after the above semantics and evidence are qualified.
 
 **G1 remains BLOCKED for Factory use.** This audit found a concrete normative mismatch in a test path that previously passed, not a reason to reopen governance rules. No Haskell source, Aiken validator, datum/redeemer ABI, workflow, shared source branch, host, wallet, deployment or ledger state was changed; no new branch was created and only the existing documentation PR branch advanced.
+
+
+### 10.28 Kody/Kodus generated rules and actual review coverage (2026-12-26)
+
+This section separates three different things that must not be conflated: generated Kody Rules, repository coding-agent instructions, and a completed Kody PR review.
+
+#### A. Kody Code Review is installed, but this PR was explicitly skipped
+
+For the current PR #70 HEAD `b8e692564d232ee8c1c54fd0ec0b2308b1bbc5d6`, GitHub check run `160730810285` is:
+
+- Check: `Kody Code Review`
+- App: `Kody AI`
+- Status: `completed`
+- Conclusion: `skipped`
+- Output title: `Code Review Skipped`
+- Output reason: `Branch Mismatch — Review only runs on specific target branches (Target branch 'work/immortal-green-closure' is not the repository default branch, and no base branches are configured)`
+- Annotations: `0`
+
+This is not a clean Kody review and not a failure finding. It is an explicit coverage/configuration skip. To obtain Kody reviews on this existing integration lane, the Kodus repository review configuration must include `work/immortal-green-closure` among its allowed target/base branches. Do not change the PR base, create another branch, or promote the source branch merely to satisfy the reviewer configuration. No Kodus setting was changed by this audit.
+
+GitHub evidence: [Kody Code Review check run #160730810285](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160730810285).
+
+#### B. Generated Kody Rules are separate from PR review notifications
+
+Kodus documentation describes Automatic Rules Generation as reading human reviewer comments on closed PRs (excluding bot comments and Kody's own comments), initially over the preceding three months. Subsequent generation runs consider the preceding week. Generated rules are listed with origin `Kody-generated`. By default they become active immediately; enabling `Kody knowledge approval` makes new rules wait in `Pending review` until a person approves or discards them. See [How to generate code review rules automatically](https://docs.kodus.io/en/knowledge_base/how-to-generate-rules-automatically).
+
+Kodus separately identifies the `Kody Rules Generated` email/in-app event as an informational notification sent to every active member. It is not the same event as a PR review result, and it does not establish that a specific PR was reviewed. See [Kodus Notifications](https://docs.kodus.io/en/how_to_use/organization/notifications).
+
+Therefore an email about generated rules is evidence of a rules-generation notification only. It must not be recorded as a Kody review PASS, nor as proof that the generated rules were inspected or approved.
+
+#### C. Repository files that Kody may read versus dashboard-only rules
+
+The inspected shared source tree at `work/immortal-green-closure @ fa6bc29a230cd84027c1163f75996adbb066f0eb` contains:
+
+- `AGENTS.md` — present as a tracked repository-wide agent operating instruction file.
+- No `.kody/rules/` directory.
+- No `kodus-config.yml`.
+- No tracked `CLAUDE.md`, `.cursorrules`, `.cursor/rules/`, `.windsurfrules` or `.github/copilot-instructions.md`.
+
+Kodus documents `Coding-agent instructions` as a separate setting, off by default; when enabled it reads files such as `AGENTS.md`, `CLAUDE.md` and Cursor rules to check changes against them. This does not turn those files into generated Kody Rules. See [What to review](https://docs.kodus.io/en/how_to_use/code_review/configs/what_to_review).
+
+The absence of `.kody/rules/` in this Git tree does **not** prove that the Kodus dashboard has no active Global, Repository or Directory rules. Dashboard-managed rules can exist outside this repository's Git tree; a centralized config repository could also hold versioned rule files. The actual rule set, its active/pending/paused states, inheritance, severity, paths and instructions remain **NOT INSPECTED** because no Kodus dashboard/rules export or email content was available in this repository audit.
+
+#### D. Minimum read-only Kody rule audit before treating generated rules as project policy
+
+Capture the Kody Rules list at Global, Repository and Directory scopes, including for every rule:
+
+1. name/ID and origin (`Kody-generated`, manually created, library, or file/MCP origin);
+2. scope, inheritance source and path globs;
+3. severity, enabled/paused/locked/pending state;
+4. complete instruction text and examples;
+5. creation/update date and whether `Kody knowledge approval` was enabled when generated.
+
+Then compare the active instructions against `AGENTS.md`, the current Coordination Baseline, frozen GOV/BeaconRegistry constraints and the exact code paths under review. Flag duplicated or contradictory rules, stale branch-specific assumptions, rules that silently impose implementation authority, and false-positive patterns. Do not approve, delete, pause or rewrite any rule as part of this read-only audit.
+
+Until that inventory is inspected, generated Kody Rules are **external review inputs, not ratified IMMORTAL policy**. The notification emails alone are insufficient to establish their content, scope or approval state.
+
+#### E. Review coverage disposition
+
+| Reviewer/evidence channel | Current evidence | Disposition |
+|---|---|---|
+| Kody Code Review on PR #70 HEAD `b8e69256` | Explicitly skipped due to target/base branch mismatch | **NOT REVIEWED** |
+| Kody-generated Rules | Notification mechanism documented; actual Global/Repository/Directory rule inventory not supplied by Git tree | **NOT INSPECTED / STATUS UNKNOWN** |
+| Repository agent instructions | `AGENTS.md` exists; Kody coding-agent-instructions setting is not observable from GitHub | **FILE PRESENT / KODY CONSUMPTION UNKNOWN** |
+| CodeRabbit | Prior review of older PR head exists; latest request hit review-capacity limit and no review of HEAD `b8e69256` is recorded | **LATEST HEAD NOT REVIEWED** |
+| GitHub Actions on PR #70 HEAD | `docs-link-check`, `no-result-dependent-authority`, `declaration-conformance` succeeded | **WORKFLOW CHECKS PASS; NOT AI REVIEW** |
+
+No Kody or CodeRabbit result changes the G1 dispositions in §10.27. No source, workflow, branch, Kodus workspace setting, generated rule, ABI, deployment or ledger state was changed.
