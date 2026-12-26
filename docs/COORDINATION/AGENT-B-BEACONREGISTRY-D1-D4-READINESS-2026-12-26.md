@@ -40,7 +40,7 @@ D4 then defines the compatibility and migration boundary.
 
 The following are retained; this design does not reopen them:
 
-- Issue #48 selects the isolated **Aiken V3 package as the primary migration candidate**. Haskell V2 is a differential reference only. Haskell V2 size-optimization experiments remain frozen.
+- Issue #48 selects the isolated **Aiken V3 package as the primary PrizeValidator migration candidate**. Haskell V2 `PrizeValidator` remains its differential reference and Haskell PrizeValidator size-optimization experiments remain frozen. This does not automatically replace the separately active Haskell V2 `BeaconRegistry` spending validator or `MintPolicy` ticket-minting policy; both remain in the current application path until separately qualified replacements/remediation are approved.
 - Round execution must remain permissionless and automatic. Any eligible participant may submit a valid OpenRound transaction. The transaction submitter is not the authority.
 - No per-round privileged signer, `RoundDefinitionAuthority` PKH, B1 publisher, relayer, keeper, maintainer wallet, API, server, or manual approval may authorize OpenRound.
 - A one-shot seed may establish a Factory identity at bootstrap only. It must not create continuing admin, pause, upgrade, target-selection, mint, or recovery authority.
@@ -238,7 +238,7 @@ A Factory reference input may be used to bind RegistryPublish to the configured 
 - `src/registryFlow.ts` includes the seven-field datum and off-chain GameRoundCommitment checks; it expressly acknowledges that GameRoundCommitment is not authenticated by the current on-chain datum/validator.
 - Therefore Factory issuance, RegistryPublish authentication/Value conservation, and mint-time Registry authentication are separate requirements. Neither the active Haskell V2 Registry/Mint scripts nor the isolated Aiken PrizeValidator prototype can be treated as a completed Factory-backed lifecycle.
 
-**D3 disposition:** design contract specified; implementation absent. Haskell V2 remains differential reference only.
+**D3 disposition:** design contract specified; implementation absent. Haskell V2 `PrizeValidator` is the differential reference for Issue #48; Haskell V2 `BeaconRegistry` and `MintPolicy` remain active script boundaries that Issue #49 must explicitly secure or replace under a separately scoped qualification path.
 
 ## 8. D4 — Datum, versioning, migration, and deployment identity
 
@@ -294,7 +294,7 @@ The migration policy must then explicitly specify per class whether the old path
 | G1 authority | Ledger-verifiable adopted PRE-RICH config; no privileged round signer | Haskell model exists; no Cardano-verifiable governance/config UTxO or complete PRE snapshot proof | BLOCKED |
 | G2 target | Deterministic, Cardano-verifiable BeaconTarget and Materios finality/storage proof | Target rule and on-chain proof not established | BLOCKED |
 | D2 read | Exact Registry identity asset + exact address + unique reference + full target/status checks | Aiken uniqueness guard exists; identity authentication absent | NOT IMPLEMENTED |
-| D3 create/publish | Factory-authenticated Pending creation; publisher-bound token-preserving Publish | Pending is ordinary payment; Registry validator has no authenticated initialization/token checks | NOT IMPLEMENTED |
+| D3 create/publish | Factory-authenticated Pending creation; publisher-bound token-preserving Publish | Pending is ordinary payment; active Haskell Registry validator and MintPolicy have no Factory identity-token checks or authenticated Factory initialization | NOT IMPLEMENTED |
 | D4 migration | Seven-field datum retained; identity in Value; versioned hashes; explicit legacy policy | Migration and rollout policy unresolved | OPEN |
 
 ## 10. Acceptance and adversarial test matrix
