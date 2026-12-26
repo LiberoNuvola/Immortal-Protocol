@@ -21,7 +21,7 @@ import PlutusTx (ToData, liftCodeDef, unsafeApplyCode)
 import PlutusCore.Annotation (SrcSpans)
 import PlutusCore.Default qualified as PLC
 import PlutusCore.Error (ApplyProgramError)
-import PlutusTx.Code (CompiledCode, DeserializedCode (..), getCovIdx, getPlc)
+import PlutusTx.Code (CompiledCode, CompiledCodeIn (DeserializedCode), getCovIdx, getPlc)
 import UntypedPlutusCore qualified as UPLC
 import PlutusTx.Prelude
   ( BuiltinUnit
