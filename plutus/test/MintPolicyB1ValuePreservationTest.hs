@@ -14,6 +14,9 @@ import qualified PlutusLedgerApi.V1.Interval as Interval
 import PlutusLedgerApi.V1.Value (adaSymbol, adaToken, singleton)
 
 import PlutusTx (ToData, liftCodeDef, unsafeApplyCode)
+import PlutusCore.Annotation (SrcSpans)
+import PlutusCore.Default qualified as PLC
+import PlutusCore.Error (ApplyProgramError)
 import PlutusTx.Code (CompiledCode, DeserializedCode (..), getCovIdx, getPlc)
 import UntypedPlutusCore qualified as UPLC
 import PlutusTx.Prelude
@@ -246,7 +249,14 @@ applyRawCode
   -> CompiledCode b
   -> CompiledCode c
 applyRawCode function argument =
-  case UPLC.applyProgram (getPlc function) (getPlc argument) of
+  let
+    appliedProgram
+      :: Either ApplyProgramError
+        (UPLC.Program UPLC.NamedDeBruijn PLC.DefaultUni PLC.DefaultFun SrcSpans)
+    appliedProgram =
+      UPLC.applyProgram (getPlc function) (getPlc argument)
+  in
+  case appliedProgram of
     Right applied ->
       DeserializedCode
         applied
@@ -298,11 +308,11 @@ compiledPolicyForDataHashAt dataIndex counterAddress poolInputValue poolOutputVa
       applyHashParameterAsData (dataIndex == 4) p3 treasuryHash
     p5 =
       applyHashParameterAsData (dataIndex == 5) p4 poolHash
-    p6 = unsafeApplyCode p5 (liftCodeDef (toBuiltinData oracleState))
-    p7 = unsafeApplyCode p6 (liftCodeDef (toBuiltinData oraclePublisher))
-    p8 = unsafeApplyCode p7 (liftCodeDef (toBuiltinData ()))
+    p6 = applyRawCode p5 (liftCodeDef (toBuiltinData oracleState))
+    p7 = applyRawCode p6 (liftCodeDef (toBuiltinData oraclePublisher))
+    p8 = applyRawCode p7 (liftCodeDef (toBuiltinData ()))
   in
-    unsafeApplyCode p8 (liftCodeDef (toBuiltinData context))
+    applyRawCode p8 (liftCodeDef (toBuiltinData context))
 
 main :: IO ()
 main = do
