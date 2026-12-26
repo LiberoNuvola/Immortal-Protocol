@@ -29,6 +29,7 @@ import {
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { buildScriptsFromLucid, counterValidator } from '../../src/loadValidator'
 import { defaultPrizeTable } from '../../src/gameRules'
+import { bindPublishedReferenceScript, type RevealReferencePurpose } from './revealReferenceScripts'
 import { encodeTicketSerial } from '../../src/ticketIdentity'
 import {
   encodeBeaconTarget,
@@ -181,11 +182,34 @@ async function publishReferenceScript(
   await lucid.awaitTx(txHash)
   const outputs = await waitFor(
     () => lucid.utxosAt(address),
-    (utxos) => utxos.some((u) => u.txHash === txHash && Boolean(u.scriptRef)),
-    label + ' reference-script output',
+    (utxos) => utxos.some((u) => u.txHash.toLowerCase() === txHash.toLowerCase() && u.address === address),
+    label + ' reference-script publishing output',
   )
-  const utxo = outputs.find((u) => u.txHash === txHash && Boolean(u.scriptRef))
-  if (!utxo?.scriptRef) throw new Error(label + ' reference-script UTxO was not resolved')
+  const candidates = outputs.filter(
+    (u) => u.txHash.toLowerCase() === txHash.toLowerCase() && u.address === address,
+  )
+  let utxo: UTxO | undefined
+  const bindingErrors: string[] = []
+  for (const candidate of candidates) {
+    try {
+      utxo = bindPublishedReferenceScript({
+        purpose: label as RevealReferencePurpose,
+        publishedTxCbor: txCbor,
+        expectedScript: script,
+        referenceAddress: address,
+        utxo: candidate,
+      })
+      break
+    } catch (error) {
+      bindingErrors.push(error instanceof Error ? error.message : String(error))
+    }
+  }
+  if (!utxo?.scriptRef) {
+    throw new Error(
+      label + ' reference-script output could not be bound to the exact publishing CBOR: ' +
+      bindingErrors.join(' | '),
+    )
+  }
   const scriptHash = hashKind === 'policy'
     ? mintingPolicyToId(utxo.scriptRef as Script)
     : validatorToScriptHash(utxo.scriptRef as Script)

@@ -5,7 +5,11 @@ import {
   type UTxO,
 } from '@lucid-evolution/lucid'
 
-export type RevealReferencePurpose = 'PrizeValidator' | 'B1PrizePool'
+export type RevealReferencePurpose =
+  | 'PrizeValidator'
+  | 'B1PrizePool'
+  | 'MintPolicy'
+  | 'CounterValidator'
 
 export type PublishedReferenceScriptBinding = {
   purpose: RevealReferencePurpose
