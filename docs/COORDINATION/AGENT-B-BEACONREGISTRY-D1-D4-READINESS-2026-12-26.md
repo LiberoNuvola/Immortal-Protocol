@@ -716,3 +716,20 @@ The protocol owner added a diagnostic CEK test on the existing shared branch; th
 
 **Evidence classification:** the source/evaluator diagnosis from #3139 remains established. The five-index CEK result is **NOT YET OBSERVED** on the latest HEAD. Do not mark the probe PASS, infer which index produced #3139's bytestring/Data error, or use these CEK cases as a ledger verdict. Even after the probe succeeds, the MintPolicy wrapper remains incompatible with the application Data[] path until a separately authorized ABI correction is made, and Issue #49's Registry authenticity/provenance findings remain independent blockers.
 
+### 10.13 MintPolicy Registry first-match behavior — exact-head CEK characterization in #3141
+
+The indexed ABI probe in step 12 did not compile, but the earlier `Compile Claim validator source conformance` step in the same #3141 job ran `cabal test beacon-registry-adversarial-tests` successfully. The exact current source is `plutus/test/BeaconRegistryAdversarialTest.hs`, blob `7821bfc2e4cb04f2456b1793b6a6250d8ae4c68a`, on HEAD `2034ce1ba9d98729aa70e53f23114c9dd603e5c7`.
+
+The test calls the actual compiled `MintPolicy.compiledPolicyFactory` through a synthetic `ScriptContext` and emitted these observations:
+
+- A positive-price MintPolicy CEK accepts a buyer-controlled Pending Registry reference without spending Registry or requiring relayer authorization; the Oracle quote in this fixture is synthetic.
+- Two matching Pending Registry references are accepted and the first is used.
+- A valid Registry reference followed by a conflicting second reference is accepted because the second is ignored.
+- The same conflicting Registry first, followed by a valid one, is rejected. This confirms that the CEK result depends on reference-input order for the tested fixture.
+- The suite also characterizes RegistryPublish accepting a continuing-output Value delta under a deliberately unbalanced CEK context; this is explicitly a CEK characterization, not balanced transaction or ledger evidence.
+
+The workflow log reports the `beacon-registry-adversarial-tests` suite as **PASS**; its `CHARACTERIZATION` lines are the observed security gaps, not assertions that those behaviors are desirable. This is **E2 compiled-Plutus CEK evidence** on the exact #3141 HEAD.
+
+**Boundary:** this does not promote the first-match/order findings to E3 native-ledger evidence. Cardano Integration Lab #3141 step 32, `Execute Haskell MintPolicy Registry first-match Yaci characterization`, was skipped after the earlier step 12 test-compilation failure. The Yaci acceptance/rejection result therefore remains **NOT RUN / UNKNOWN**. The CEK test also applies the five hash constants through the typed Haskell application path, so it does not resolve or bypass the separate Lucid Data[] ABI failure established by #3139.
+
+**Disposition:** the current Haskell MintPolicy has an executed CEK characterization of first-match acceptance and reference-order dependence; it still has no #3141 Yaci ledger verdict. A valid ABI factory application and a separately executed Yaci twin set remain required. Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.
