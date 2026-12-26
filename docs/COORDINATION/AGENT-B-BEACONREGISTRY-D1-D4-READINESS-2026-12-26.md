@@ -12,7 +12,7 @@
 
 ## 1. Executive disposition
 
-The Aiken V3 SyncBeacon authenticity failure is a real P0 security property failure, not a harness/setup failure. The exact-head Cardano Integration Lab run #3135 reproduced acceptance of a fake Ready-shaped Registry reference whose creation did not attach or execute the Registry validator and whose provenance was unauthenticated.
+The Aiken V3 SyncBeacon authenticity failure is a real P0 security property failure, not a harness/setup failure. Cardano Integration Lab run #3135 was executed against commit `004c7c484a481fd134ad60da5c772e07e3dec98a`, the head of PR #68 branch `agent-b/reveal-queue-collateral-scope-fix-2026-12-25`. PR #68 was based on `work/immortal-green-closure` at `45d8d041e84fecd4585d4361592a7319c596173b`, which is also the shared-branch base recorded for this readiness audit. Thus #3135 is exact evidence for the tested PR #68 head, not a run on the later PR #70 document commit.
 
 Evidence:
 - Run [#3135](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51828899995), commit `004c7c484a481fd134ad60da5c772e07e3dec98a`.
@@ -188,9 +188,10 @@ Off-chain selectors may pre-filter for user experience but are not authority. If
 
 - Aiken `sync_beacon_transaction.ak` filters Registry references by payment script hash and requires exactly one matching reference; it decodes inline/hashed datum fail-closed. It does not inspect a Factory identity asset or authenticate Registry provenance.
 - Aiken `reveal.ak` is parameterized by Registry script hash and Oracle identity/publisher inputs; the package currently has no Aiken Registry Factory or Registry validator.
-- `src/gameFlow.ts` currently selects Registry by numeric round/status.
+- `src/mint.ts` selects a Pending Registry candidate by round/status before adding that UTxO as a reference input; this is an off-chain selector, not an authentication boundary.
+- `src/gameFlow.ts` also selects Registry by numeric round/status.
 - `relayer/beaconRegistrySelection.js` groups Pending entries by numeric target round; it has no Factory/game namespace identity.
-- Haskell `PrizeValidator.hs` is a legacy differential reference under Issue #48, not the production migration target.
+- Haskell `PrizeValidator.hs::readRegistry` and `MintPolicy.hs::readRegistry` are confirmed Registry readers in the legacy differential code path; neither is the production migration target under Issue #48. The Haskell readers must be assessed separately for differential coverage, not optimized as the production candidate.
 
 **D2 disposition:** contract specified; Aiken V3 implementation and complete consumer inventory/update are not done.
 
@@ -361,7 +362,10 @@ This is an inventory for a future scoped task only. No path is authorized for co
 - `src/loadValidator.ts` and generated script artifacts/configuration — rebind script topology and exact hashes only after the Factory/Registry topology is frozen.
 
 ### Legacy differential reference
-- `plutus/Types.hs`, `plutus/BeaconRegistry.hs`, `plutus/PrizeValidator.hs`, and any proven Registry consumer in `plutus/MintPolicy.hs` are impact-audit/differential-reference candidates only.
+- `plutus/Types.hs`, `plutus/BeaconRegistry.hs`, and `plutus/PrizeValidator.hs` are impact-audit/differential-reference candidates only.
+- `plutus/MintPolicy.hs::readRegistry` is a confirmed Haskell Registry reader and must be included in the differential consumer inventory; it remains a legacy reference, not the production target.
+- `src/mint.ts` is an off-chain Pending Registry selector by round/status and must be updated with the same namespace/identity lookup for usability, while remaining non-authoritative.
+- The inventory is intentionally provisional and must be completed by a repository-wide symbol/call-site audit before a future implementation task is scoped.
 - No Haskell V2 size optimization or renewed production-candidate work is implied.
 - Any Haskell source change must be explicitly scoped to differential conformance and cannot silently supersede Aiken V3.
 
