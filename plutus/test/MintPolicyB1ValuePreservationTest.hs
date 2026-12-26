@@ -15,7 +15,8 @@ import PlutusLedgerApi.V1.Value (adaSymbol, adaToken, singleton)
 
 import PlutusTx (CompiledCode, ToData, liftCodeDef, unsafeApplyCode)
 import PlutusTx.Prelude
-  ( BuiltinUnit
+  ( BuiltinData
+  , BuiltinUnit
   , consByteString
   , emptyByteString
   , toBuiltinData
@@ -25,6 +26,7 @@ import PlutusTx.Test.Run.Code
   ( assertEvaluatesSuccessfully
   , assertEvaluatesWithError
   )
+import Unsafe.Coerce (unsafeCoerce)
 
 import Beacon (encodeBeaconTarget, ticketCommitment)
 import qualified CounterValidator as CounterValidatorModule
@@ -235,6 +237,61 @@ compiledPolicyFor counterAddress poolInputValue poolOutputValue =
   in
     unsafeApplyCode p8 (liftCodeDef (toBuiltinData context))
 
+
+-- Apply exactly one of the five typed ScriptHash factory arguments in the
+-- same BuiltinData shape used by Lucid's Data[] applyParamsToScript boundary.
+-- unsafeCoerce is confined to this diagnostic test: it lets the evaluator see
+-- the raw Data term at a position whose compiled factory type is ScriptHash.
+applyHashParameterAsData
+  :: Bool
+  -> CompiledCode (ScriptHash -> a)
+  -> ScriptHash
+  -> CompiledCode a
+applyHashParameterAsData useData code scriptHash =
+  if useData
+    then
+      let
+        ScriptHash rawBytes = scriptHash
+        dataFunction =
+          unsafeCoerce code :: CompiledCode (BuiltinData -> a)
+      in
+        unsafeApplyCode dataFunction (liftCodeDef (toBuiltinData rawBytes))
+    else
+      unsafeApplyCode code (liftCodeDef scriptHash)
+
+-- Parameter indices are 1-based and correspond to the production factory:
+-- 1 CounterHash, 2 PrizeHash, 3 RegistryHash, 4 TreasuryHash, 5 B1PoolHash.
+-- All non-selected parameters retain the typed Haskell application used by
+-- the positive CEK control above.
+compiledPolicyForDataHashAt
+  :: Int
+  -> Address
+  -> Value
+  -> Value
+  -> CompiledCode BuiltinUnit
+compiledPolicyForDataHashAt dataIndex counterAddress poolInputValue poolOutputValue =
+  let
+    context =
+      ScriptContext
+        (mkTxInfo counterAddress poolInputValue poolOutputValue)
+        (Minting ticketPolicy)
+
+    p1 =
+      applyHashParameterAsData (dataIndex == 1) compiledPolicyFactory counterHash
+    p2 =
+      applyHashParameterAsData (dataIndex == 2) p1 prizeHash
+    p3 =
+      applyHashParameterAsData (dataIndex == 3) p2 registryHash
+    p4 =
+      applyHashParameterAsData (dataIndex == 4) p3 treasuryHash
+    p5 =
+      applyHashParameterAsData (dataIndex == 5) p4 poolHash
+    p6 = unsafeApplyCode p5 (liftCodeDef (toBuiltinData oracleState))
+    p7 = unsafeApplyCode p6 (liftCodeDef (toBuiltinData oraclePublisher))
+    p8 = unsafeApplyCode p7 (liftCodeDef (toBuiltinData ()))
+  in
+    unsafeApplyCode p8 (liftCodeDef (toBuiltinData context))
+
 main :: IO ()
 main = do
   assertEvaluatesSuccessfully
@@ -295,4 +352,24 @@ main = do
     (compiledPolicyFor counterLookalikeAddress poolValue poolValue)
   putStrLn "PASS: compiled MintPolicy accepts Counter payment hash at an alternate staking credential"
 
-  putStrLn "ALL COMPILED MINTPOLICY B1 VALUE-PRESERVATION TESTS PASSED"
+  -- The typed positive control above passes. Now inject a single Lucid-shaped
+  -- Data(B bytes) argument at each hash position, leaving every other factory
+  -- argument typed and the transaction context unchanged. Each isolated
+  -- rejection identifies an ABI-incompatible parameter position.
+  mapM_
+    (\\parameterIndex -> do
+      assertEvaluatesWithError
+        (compiledPolicyForDataHashAt
+          parameterIndex
+          (scriptAddress counterHash)
+          poolValue
+          poolValue)
+      putStrLn
+        ( "CONFIRMED ABI MISMATCH: hash parameter "
+            ++ show parameterIndex
+            ++ " rejects a Data-wrapped bytestring"
+        )
+    )
+    [1..5]
+
+  putStrLn "ALL COMPILED MINTPOLICY B1 VALUE-PRESERVATION AND PARAMETER-ABI PROBES PASSED"
