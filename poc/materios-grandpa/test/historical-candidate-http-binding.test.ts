@@ -8,7 +8,13 @@ import {
 const CANDIDATE_HASH = "0x" + "ab".repeat(32);
 const OTHER_HASH = "0x" + "cd".repeat(32);
 
-const HEADER = {
+const HEADER: {
+  parentHash: string;
+  number: string;
+  stateRoot: string;
+  extrinsicsRoot: string;
+  digest: { logs: string[] };
+} = {
   parentHash: "0x" + "11".repeat(32),
   number: "0x264c00",
   stateRoot: "0x" + "22".repeat(32),
