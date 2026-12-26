@@ -1134,3 +1134,160 @@ Next evidence work, without implementation or new branch creation:
 5. **Only after the above:** return to the existing owner decision/serialized implementation gate. No production source, schema, ABI, script artifact, branch, workflow, deployment, wallet or ledger action is authorized by this feasibility section.
 
 **Final feasibility status:** G1 = **PROTOTYPE ONLY / NO CARDANO-VERIFIABLE PRE CENSUS OR GOVERNANCE CONFIG**. G2 = **PARTIAL CAPTURE/VERIFICATION TOOLING / NO END-TO-END CANONICAL TARGET PROOF**. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
+
+
+### 10.22 M1-B promotion matrix and PRE census executable contract (2026-12-26)
+
+**Classification:** docs-only promotion/readiness analysis and non-normative technical contract. This section does not authorize a new branch, a direct write to protected main, a source promotion, provider provisioning, a Preprod restore, Mithril signer deployment, or on-chain implementation. It preserves all owner decisions in §10.20.
+
+## A. M1-B independent host preflight — exact file-by-file boundary
+
+### A.1 Current ref comparison
+
+Observed current curated main: `b6abdff453ce45c8ba8fbf4de425ced9b7825f32`.
+
+Observed working branch: `work/immortal-green-closure @ fa6bc29a230cd84027c1163f75996adbb066f0eb`.
+
+The recursive Git tree at the current main SHA does **not** contain the M1-B independent-host workflow, its script, its tests or its coordination record. All four exist on the working branch. The GitHub Actions workflow metadata endpoint still lists the workflow as active and points to a main-branch URL, but that metadata is not evidence that the file exists in the inspected main tree or that a run succeeded. The exact tree check controls this status.
+
+| Port order | Exact path | Working-branch blob SHA | Imports / dependencies | Main-tree status | Purpose |
+|---:|---|---|---|---|---|
+| 1 | `.github/workflows/m1-b-independent-preprod-host-preflight.yml` | `0d6c530fc9d5feb1a322853cd34c5244adb4da65` | `actions/checkout@v4`, `actions/setup-node@v4`, `actions/upload-artifact@v4`; Node 22 | ABSENT | Manual-only, read-only host preflight on `self-hosted, linux, x64, m1b-independent-cardano-preprod`; workflow guard requires `workflow_dispatch` and `refs/heads/main`; contents permission read-only. |
+| 2 | `audit/cardano-integration/m1bIndependentHostPreflight.mjs` | `06b1f15e7f449c9d9b6e2fe8431e7f7e63ccf865` | Node built-ins only (`node:crypto/fs/os/path/child_process/url`) | ABSENT | Measures host profile; verifies pinned node/client versions, package/VKey digests and external/private file constraints; emits a report that deliberately retains source authority and host independence as NOT_ESTABLISHED. |
+| 3 | `audit/cardano-integration/m1bIndependentHostPreflight.test.mjs` | `f05c5fa20635a399909f003a3c089a5daacb8118` | `node:test`, `node:assert`, the local preflight module | ABSENT | Negative/positive contract tests for host capacity, runtime, attestation, external VKey, operator separation and non-promotion of source authority. |
+| 4 | `docs/COORDINATION/AGENT-B-M1B-INDEPENDENT-PREPROD-HOST-PREFLIGHT-2026-12-21.md` | `b7a75dcd0a0583d5b73959249fdcbbe275111781` | Markdown evidence/runbook | ABSENT | Host prerequisites, private attestation schema, manual review and post-preflight restore gates. |
+
+**Dependency conclusion:** the script and tests are Node built-in-only; there is no package manifest change or application runtime dependency required by these four files. The workflow itself uses standard GitHub-maintained Actions. This makes four files the minimal observed source/document set for a bounded promotion review; it does not make the promotion itself authorized.
+
+### A.2 What the workflow would and would not do
+
+The workflow is `workflow_dispatch` only. It has `contents: read`, a fixed dedicated self-hosted runner label, a concurrency group, and a `github.ref == refs/heads/main` guard. It runs the Node contract tests and the local host-measurement script. It does **not** start Cardano, download/restore the database, connect to Preprod, submit transactions, or mutate ledger state. Its report is required to retain `restorePerformed: false`, `sourceAuthority: NOT_ESTABLISHED`, `hostOperatorIndependence: NOT_ESTABLISHED`, and `fullUtxoCompleteness: NOT_ESTABLISHED`.
+
+A preflight PASS is only a capacity/evidence-presence result. Provider/physical-host ownership, source-vs-reference host identity, node-operator separation, third-party attester independence and out-of-band trust-anchor provenance still require independent human review. The script's boolean attestation fields are claims to review, not cryptographic remote attestation. Known container markers are a fail-closed heuristic, not proof that the runner is an independent physical host or VM.
+
+Even after the workflow is promoted and a preflight passes, a separate restore experiment remains necessary. The current runbook excludes Mithril ancillary data, verifies the core immutable range, lets the independent Cardano node reconstruct/catch up from consensus peers, and only then captures a complete Whole-UTxO state at an exact common point. It retains the limitation that this is an independent computational reference, not a succinct non-membership proof for every absent UTxO.
+
+### A.3 Why the existing PR is not a promotion vehicle
+
+The current [PR #19](https://github.com/LiberoNuvola/Immortal-Protocol/pull/19) still carries the whole working branch: 813 changed files, 220,901 additions and 2,832 deletions; it is not mergeable. Its recorded base SHA `8c6873e1d50115659727c82c294426b9a946f1fa` is not the inspected current main SHA `b6abdff453ce45c8ba8fbf4de425ced9b7825f32`. The current compare reports `main...work/immortal-green-closure` as diverged (4,405 commits ahead, 13 behind).
+
+Therefore:
+- Do not merge PR #19 to obtain these four files.
+- Do not put M1-B source/workflow files into docs-only PR #70.
+- Do not dispatch the workflow based only on its Actions metadata or from the topic branch.
+- Do not bypass main's existing review/promotion process or write directly to protected main.
+- Do not create another branch or PR as an implicit consequence of this audit.
+
+**Promotion disposition: BLOCKED BY THE EXISTING BRANCH/REVIEW BOUNDARY.** The minimal file manifest and dependency audit are ready, but no already-authorized narrow promotion vehicle exists under the current no-new-branch rule. The next valid action requires an explicit owner/coordination decision naming an existing approved promotion path or authorizing a bounded isolated promotion. The user-facing `vai` is not treated as that scoped branch authorization.
+
+## B. PRE census — executable module contract draft (NON-NORMATIVE)
+
+### B.1 What exists today and why it is test-only
+
+The reviewed reducer `audit/cardano-integration/preSnapshotUtxoIndex.mjs`, blob `3f04bfe77cbee0f6374053a1b07a5c5244243b2c`, implements useful deterministic behavior:
+- exact asset matching by 28-byte policy ID and asset name up to 32 bytes;
+- exact integer quantity handling;
+- TxIn deduplication and deterministic ordering;
+- ledger-selected input/collateral handling, collateral-return output handling and per-block asset conservation;
+- block parent/sequence checks and rollback to a retained ancestor;
+- aggregation and a Merkle-sum root.
+
+But it is deliberately not the production identity/module: `PRE_SNAPSHOT_MODULE_ID = immortal-pre-snapshot-test-v1`; `identityRule = raw-address-bytes-test-only-v1`; leaves are keyed by raw `addressHex`; the message is JSON serialization; and the fixture is the synthetic M1TEST asset. The replica conformance code explicitly says replica IDs are operator-supplied labels, not cryptographic evidence of independent Cardano nodes. Reusing these values or labels as production PRE authority would violate the code's own comments and the previous normative gap analysis.
+
+### B.2 Proposed logical statement — fields are required, values remain owner-controlled
+
+A custom module message must be one deterministic, domain-separated, versioned statement. The exact byte encoding and production IDs must be frozen with test vectors before signer implementation. At the logical level, it must bind:
+
+| Group | Required fields | Why |
+|---|---|---|
+| Module and network | module ID, module version, encoding version, Cardano network/magic, genesis/configuration identity | Prevent cross-module, cross-network, genesis or encoding replay. |
+| Ledger point | slot, block number, block hash, and the adopted snapshot-point/finality-rule identifier | All signers must attest the exact same immutable ledger point, not their local latest tip. |
+| Asset | exact PRE policy ID and asset name | Prevent another token, token-name collision or synthetic test asset from standing in for PRE. |
+| Proposal and governance | proposal ID, snapshot ID, voting-start instant, ruleset version and commitment | Bind the certificate to one proposal and frozen GOV rules. |
+| Identity and eligibility | canonical entity-mapping version/commitment and eligibility/exclusion-rule version/commitment | Prevent silent changes in what counts as an entity or eligible balance. |
+| Census result | total PRE quantity observed, eligible voting-weight total, excluded quantity/commitment, UTxO count, entity-leaf count | Make totals and exclusions explicit; do not silently discard unsupported holdings. |
+| Commitment | Merkle-sum root, leaf-schema/domain version, canonical ordering rule | Allow voter membership/weight proofs against the exact aggregate. |
+
+No production policy ID/name, entity identity, exclusions, snapshot time-to-slot rule, or finality/challenge interval is selected here. The following fields are a contract checklist, not a frozen ABI or serialized schema.
+
+### B.3 Signer-local deterministic computation
+
+Each conforming Mithril signer must independently derive the same statement from its own trusted Cardano node/ledger state:
+
+1. Resolve the exact network and exact snapshot point under the adopted timestamp/slot/finality rule. A signer may not replace an unavailable or stale point with its current tip.
+2. Obtain the complete ledger UTxO state at that exact point. A third-party indexer, Kupo projection, publisher, RPC response supplied by the aggregator, or caller-provided holder list may be used for diagnostics/transport only, never as the authoritative holder/balance input.
+3. Select only the exact PRE policy/name pair. Decode quantities as non-negative exact integers; reject malformed values, unknown eras/encodings, duplicate TxIns, duplicate asset entries, inconsistent point/network and unsupported output forms.
+4. Apply the owner-adopted entity mapping and eligibility rules. Aggregate all outputs belonging to one canonical entity before building leaves; split/merge UTxOs must not change its weight. A single entity must never be duplicated by address fragmentation.
+5. Classify every PRE-bearing output as eligible or explicitly excluded under the adopted policy. Unknown or ambiguous ownership, unsupported script/programmable-token custody or an unclassified output must block the certificate rather than disappear from the denominator.
+6. Sort canonical entity identifiers using the frozen byte-order rule, construct the domain-separated Merkle-sum tree, and verify that the sum of eligible leaves equals the eligible voting-weight total in the message.
+7. Reconcile gross PRE quantity = eligible quantity + explicitly excluded quantity at the same point. A mismatch, incomplete local state or inability to reconstruct that point yields no message/no signature.
+8. Return identical canonical message bytes on every conforming signer. The aggregator may relay/aggregate signatures; it may not provide or repair balances, entity IDs, the root or total.
+
+The current M1-A reducer is a useful test harness for transaction replay, mint/burn, split/merge and rollback, but its `raw-address-bytes-test-only-v1` identity and same-runner replica labels cannot satisfy the production entity/independence contract.
+
+### B.4 Snapshot-time selection is still a normative input
+
+GOV-16/17/18 require the voting-start snapshot. A wall-clock instant is not itself a Cardano block point. Before implementation, the owner must ratify a deterministic mapping from the voting-start instant to one slot and one canonical block point, using the network's system start and era/slot history, and define when that point is final enough to certify.
+
+The spec must distinguish:
+- the voting-start timestamp;
+- the slot boundary/cutoff derived from the network time model;
+- the selected block hash/number/slot at or before that cutoff;
+- the finality/depth/challenge condition under which that point becomes certifiable.
+
+Do not use “latest tip when each signer queries”, and do not let an aggregator select the block. The candidate rule (for owner review only) is to calculate one cutoff slot from the canonical network time model, select one canonical block at/before that cutoff, then wait the adopted finality/challenge condition before signers certify that **same** point. Whether this precise cutoff interpretation preserves the existing normative meaning of “at voting start” is an owner decision, not a default introduced here. Reorg/rollback before finalization must invalidate the candidate and cause a fresh deterministic selection only if the normative rule explicitly permits it; after the snapshot is frozen it must never be silently replaced.
+
+### B.5 Canonical entity and custody classification — explicit unresolved matrix
+
+| Ledger output form | Required behavior before certification | Normative choice still open |
+|---|---|---|
+| Key payment credential with stake credential | Aggregate across all addresses/UTxOs under the adopted canonical identity | Whether stake credential alone or a credential bundle defines one entity. |
+| Enterprise address / no stake credential | Do not merge by guess; require the adopted fallback identity rule | Whether payment credential is an entity or the output is unsupported/ineligible. |
+| Script payment credential | Do not infer beneficial ownership from a script hash or address | Whether script-controlled PRE is one script entity, an explicit exclusion, or supported through a separate authenticated ownership model. |
+| Same credential spread across multiple addresses | Aggregate once under the frozen identity | Which credential components define equivalence. |
+| Multiple different credentials allegedly controlled by one person | Do not heuristically link them | No identity-linking rule is currently adopted. |
+| Treasury / LP / exchange / protocol addresses | Apply only a frozen, versioned exclusion rule and report the excluded amount | Exact list/perimeter and proof that exclusions cannot be caller-injected. |
+| Unknown era, malformed output or unknown script custody | Fail closed; do not omit from gross total | No silent “best effort” fallback is allowed. |
+
+The on-chain vote must prove control of the same credential/entity represented by the leaf, not merely present a leaf proof. How an adopted stake-credential identity is authorized in a Cardano transaction must be specified and tested separately from payment-key identity. Script-controlled identities require their own explicit rule; they cannot be silently treated as a single human voter. No choice may change the frozen linear PRE weight or direct, non-recursive, weight-conserving delegation semantics.
+
+### B.6 Merkle-sum and certificate semantics — important completeness limitation
+
+A Merkle-sum tree gives membership and sum consistency for the leaves actually committed. It does **not**, by itself, prove that no PRE holder/UTxO was omitted from those leaves. In this candidate architecture, the completeness claim comes from the custom module's deterministic full-ledger traversal by each signer plus the adopted Mithril stake-weighted threshold and the correctness/consistent deployment of that module.
+
+A recursive Mithril proof would establish the validity of the relevant certificate chain and its signed message under the required Genesis/circuit-key roots. It does not magically prove that the custom module executed the full UTxO enumeration correctly, nor does it replace signer-local ledger reconstruction. A common bug in the module can lead all conforming signers to certify the same wrong census. State the trust model accurately: Cardano consensus-backed signer inputs + a stake-weighted Mithril threshold + custom-module correctness + on-chain verifier correctness, not assumption-free completeness.
+
+The current official Mithril documentation states that custom modules require significant engineering and full deployment on the signers (the majority of registered SPOs), aggregators and clients ([certification framework](https://mithril.network/doc/mithril/advanced/mithril-certification/)). Standard Cardano DB certification signs immutable-file hashes; the last immutable file, ledger state and volatile are not in the signed message ([Cardano node DB](https://mithril.network/doc/mithril/advanced/mithril-certification/cardano-node-database/)). Standard blocks/transactions certification is membership evidence, not a complete PRE balance census. Recursive SNARK remains documented as unstable ([recursive SNARK](https://mithril.network/doc/mithril/advanced/mithril-protocol/aggregation/recursive-snark/)). Since 2026-12-14, Mithril publishes a dual Genesis verification key: Ed25519 remains the current client-verification key, while the Schnorr half is intended for SNARK-circuit verification when the SNARK feature is activated ([dual Genesis keys](https://mithril.network/doc/dev-blog/2026/12/14/dual-genesis-keys/)). The required key/circuit registry, era activation and network profile must be pinned for the actual target network; a Preview success is not a Preprod/Mainnet deployment qualification.
+
+### B.7 Cardano governance consumption — two separate on-chain states
+
+A successful custom certificate is only the snapshot input. It must not be conflated with the canonical adopted application configuration required by Factory.
+
+The governance path still needs two separate state machines:
+
+1. **Frozen proposal snapshot state:** one-time transition binds proposal ID, snapshot ID, exact Cardano point, PRE policy/name, identity/eligibility versions, root, eligible total, module/certificate identity and GOV ruleset commitment. The transition must be non-replayable and cannot be replaced after voting begins.
+2. **Canonical adopted application-config state:** only after the existing GOV-16/17/18 decision, finality/challenge, adoption, conformance and canonicalization transitions are valid may the canonical config commitment/version advance. Factory reads the current authenticated config and independently checks the next-round transition. Snapshot finalization alone is not application-config adoption.
+
+Existing `Governance.hs` remains a pure Haskell reference model with `EntityId = Integer`; `GovernanceAuthorization.authorizationValid` checks event/actor class pairing rather than Cardano credential signatures; `evidenceValid` checks non-empty reference strings, not evidence authenticity. The current event schema vocabulary also remains short of the full Phase-2 event identity set as previously recorded. None of these become a ledger governance validator simply because the PRE certificate is verified. Implementation must follow the project's selected Aiken V3 path; this section does not reopen Haskell/Plutus V2 as a substitute on-chain governance implementation.
+
+### B.8 M1/M2 acceptance matrix
+
+| Gate | Minimum positive evidence | Mandatory negative twins | Current state |
+|---|---|---|---|
+| M1-A test reducer | Deterministic complete test-ledger replay, exact point, mint/burn, collateral and rollback | Missing holder, duplicate TxIn, truncated block, wrong point, fork rollback, malformed quantity | PRIVATE TEST PROTOTYPE; raw-address identity only |
+| M1-B independent reconstruction | Distinct external host/operator, independently pinned Mithril trust key, verified core immutable range, consensus catch-up and full Whole-UTxO comparison at same point | Host/operator alias, wrong genesis key, wrong network, incomplete immutable range, copied ledger state, omitted UTxO, truncated response, duplicate TxIn, false quantity, fork/point mismatch | PREFLIGHT NOT RUN; RESTORE NOT RUN |
+| M1-C custom module | Same canonical production-like message independently computed by separate signer nodes and real custom-module certificate | Wrong module/version, missing/duplicate/split holder, wrong asset, entity split, unclassified script, wrong total/root, signer disagreement, stale/replayed snapshot | NOT IMPLEMENTED / NOT DEPLOYED |
+| M2-A Mithril proof | Official client verifies exact certificate/proof chain, dual Genesis/circuit-key registry as applicable and exact public message | Wrong genesis, unknown/revoked key, wrong circuit, altered public input/message, unsupported era/protocol, invalid recursive proof | BOUNDED M2-A0 Preview transaction-inclusion vector PASS only |
+| M2-B Cardano verifier | Aiken V3 verifier accepts the real custom PRE certificate and binds all message fields; actual target-network CEK CPU/memory and transaction-size results | Every M2-A negative plus wrong proposal/asset/point/ruleset, replay, duplicate freeze, mutated total/root, unauthorized voter credential | NOT IMPLEMENTED / NOT BENCHMARKED |
+| G1 governance/config | Ledger validates GOV lifecycle and one authenticated adopted config state consumed by Factory | Forged/duplicate vote, delegation double count, early/late event, invalid challenge, adoption without finality/conformance, stale config | NOT IMPLEMENTED ON CARDANO |
+
+The current Cardano transaction ceiling (16,384 bytes) remains a hard budget. The recursive proof's documented approximate size (~13 KB) leaves little room for datum/redeemer/public inputs/witnesses if carried directly. A reference-input/data arrangement may change the serialized envelope but must be measured end-to-end; it is not a size exemption. CPU/memory and transaction size must be measured on the exact candidate Aiken V3 validator and target network parameters. No estimate or test-only Rust/Mithril client result may be promoted to a Plutus/Aiken PASS.
+
+## C. Operational disposition after this audit
+
+1. **M1-B promotion:** four-file manifest is ready; promotion remains blocked because current main lacks the files, PR #19 is an unmergeable 813-file aggregate, PR #70 is docs-only, and no existing narrow approved source-promotion path was identified. No branch or main write was made.
+2. **M1-B execution:** no external host/operator or third-party attestation was supplied; no host/provider was selected or provisioned; no preflight, restore or Preprod state query was run.
+3. **M1-C/M2 design:** the PRE census module contract is now decomposed into deterministic message fields, signer computation, identity policy, completeness boundary, certificate verification and GOV consumers. Normative decisions remain unresolved; this is not implementation-ready.
+4. **G2/B3:** separate workstream remains unchanged and is not modified by the M1/G1 work.
+5. **Issue #49:** remains P0 / OPEN / IMPLEMENTATION BLOCKED. No validator, datum/redeemer ABI, Factory, production PRE asset, governance rules, workflow, host, wallet, deployment or ledger state was changed.
+
