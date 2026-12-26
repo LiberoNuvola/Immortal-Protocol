@@ -187,11 +187,13 @@ Off-chain selectors may pre-filter for user experience but are not authority. If
 ### Current source gaps
 
 - Aiken `sync_beacon_transaction.ak` filters Registry references by payment script hash and requires exactly one matching reference; it decodes inline/hashed datum fail-closed. It does not inspect a Factory identity asset or authenticate Registry provenance.
-- Aiken `reveal.ak` is parameterized by Registry script hash and Oracle identity/publisher inputs; the package currently has no Aiken Registry Factory or Registry validator.
-- `src/mint.ts` selects a Pending Registry candidate by round/status before adding that UTxO as a reference input; this is an off-chain selector, not an authentication boundary.
-- `src/gameFlow.ts` also selects Registry by numeric round/status.
-- `relayer/beaconRegistrySelection.js` groups Pending entries by numeric target round; it has no Factory/game namespace identity.
-- Haskell `PrizeValidator.hs::readRegistry` and `MintPolicy.hs::readRegistry` are confirmed Registry readers in the legacy differential code path; neither is the production migration target under Issue #48. The Haskell readers must be assessed separately for differential coverage, not optimized as the production candidate.
+- Aiken `reveal.ak` is parameterized by Registry script hash and Oracle identity/publisher inputs; the package currently has no Aiken Registry Factory, Registry spending validator, or replacement minting policy.
+- `src/mint.ts` selects a Pending Registry candidate by round/status before adding that UTxO as a reference input. It has an optional client-side `RELAYER_PKH` consistency check, but neither selection nor that check authenticates provenance on-chain.
+- `plutus/MintPolicy.hs::readRegistry` is an **active ticket-minting consumer in the current Haskell V2 path**: it scans reference inputs and returns the datum from the first input matching the configured Registry payment script hash. It does not require exactly one matching reference or a Factory identity asset. `newPrizeDatumValid` then checks Pending status and the complete target/round relation against the new PrizeDatum, but inherits the first-match and missing-provenance weaknesses.
+- This MintPolicy path is still loaded by `src/loadValidator.ts` from `mintPolicyFactoryJson` and constructed/used by `src/mint.ts`. Issue #48 qualifies the Aiken V3 PrizeValidator candidate; it does **not** by itself migrate or replace this MintPolicy.
+- `src/gameFlow.ts` also selects a Registry by numeric round/status before SyncBeacon; the Aiken spending predicate is a separate on-chain boundary and must authenticate the identity independently.
+- `relayer/beaconRegistrySelection.js` groups Pending entries by numeric target round and rejects duplicate numeric rounds, but has no authenticated Factory/game namespace. The active `relayer/relayer.js` uses this selector and retrieves Materios observations through a configured external endpoint.
+- `plutus/PrizeValidator.hs::readRegistry` is a confirmed Haskell V2 Registry reader retained as the differential reference for the Aiken PrizeValidator qualification under Issue #48. It must not be confused with the still-active Haskell V2 MintPolicy path.
 
 **D2 disposition:** contract specified; Aiken V3 implementation and complete consumer inventory/update are not done.
 
@@ -230,9 +232,11 @@ A Factory reference input may be used to bind RegistryPublish to the configured 
 ### Current source gaps
 
 - `src/createRound.ts` currently creates Pending through an ordinary `payToContract`; the source itself records that initial creation is not constrained by an on-chain initialization validator.
-- Haskell `BeaconRegistry.hs` currently contains RegistryPublish logic but no authenticated Factory/OpenRound initialization. It checks Pending, B1 relayer signature, beacon derivation and a sole continuing Registry output; it does not check or preserve a per-round identity token or full Value.
+- Haskell `BeaconRegistry.hs` is still the Registry spending validator loaded by the current application path: `src/loadValidator.ts` imports `beaconRegistry.plutus.json`, `src/createRound.ts` derives its address, and `src/registryFlow.ts` attaches it for Pending → Ready publication. The validator has no authenticated Factory/OpenRound initialization. It checks Pending, B1 relayer signature and beacon derivation, and finds a sole continuing datum at its own address; it does not authenticate a per-round identity token or enforce complete `Value` equality.
+- `relayer/registryPublisher.js` and `relayer/relayer.js` build/submit RegistryPublish transactions. The lower-level builder currently forwards `registryUtxo.assets` into the continuation output, but this off-chain copy is not an on-chain Value-preservation predicate. `relayer/beaconProvider.js` only fetches/validates hex-shaped `mcHash` and `materiosContext` from a configured endpoint; it does not prove Materios finality or canonical target selection.
+- `plutus/MintPolicy.hs` is still the Haskell V2 minting policy factory used for ticket issuance. Its `readRegistry` selects the first matching Registry reference by payment script hash; the mint predicate checks Pending status and target/round but has no Factory identity-token requirement or unique-reference guard.
 - `src/registryFlow.ts` includes the seven-field datum and off-chain GameRoundCommitment checks; it expressly acknowledges that GameRoundCommitment is not authenticated by the current on-chain datum/validator.
-- The current Haskell validator's successful Publish path is not a substitute for Factory issuance or a proven Aiken V3 implementation.
+- Therefore Factory issuance, RegistryPublish authentication/Value conservation, and mint-time Registry authentication are separate requirements. Neither the active Haskell V2 Registry/Mint scripts nor the isolated Aiken PrizeValidator prototype can be treated as a completed Factory-backed lifecycle.
 
 **D3 disposition:** design contract specified; implementation absent. Haskell V2 remains differential reference only.
 
@@ -361,13 +365,26 @@ This is an inventory for a future scoped task only. No path is authorized for co
 - `relayer/beaconRegistrySelection.js` — use the same identity and reject ambiguity; remains a convenience selector, not authority.
 - `src/loadValidator.ts` and generated script artifacts/configuration — rebind script topology and exact hashes only after the Factory/Registry topology is frozen.
 
+### Active Haskell V2 compatibility/security path — NOT replaced by Issue #48
+- `plutus/BeaconRegistry.hs` remains the current RegistryPublish spending validator used by `src/registryFlow.ts`; `plutus/Types.hs` remains its seven-field wire schema.
+- `plutus/MintPolicy.hs::readRegistry` is a confirmed Registry reader in the active ticket-minting policy loaded by `src/loadValidator.ts` and used by `src/mint.ts`. It needs an explicit security/conformance disposition under Issue #49; Issue #48's Aiken PrizeValidator qualification does not replace it.
+- Until a separately qualified replacement is approved, tests and implementation planning must account for these active Haskell V2 script boundaries. No new Haskell size optimization is implied or authorized.
+
 ### Legacy differential reference
-- `plutus/Types.hs`, `plutus/BeaconRegistry.hs`, and `plutus/PrizeValidator.hs` are impact-audit/differential-reference candidates only.
-- `plutus/MintPolicy.hs::readRegistry` is a confirmed Haskell Registry reader and must be included in the differential consumer inventory; it remains a legacy reference, not the production target.
-- `src/mint.ts` is an off-chain Pending Registry selector by round/status and must be updated with the same namespace/identity lookup for usability, while remaining non-authoritative.
-- The inventory is intentionally provisional and must be completed by a repository-wide symbol/call-site audit before a future implementation task is scoped.
-- No Haskell V2 size optimization or renewed production-candidate work is implied.
-- Any Haskell source change must be explicitly scoped to differential conformance and cannot silently supersede Aiken V3.
+- `plutus/PrizeValidator.hs` and its `readRegistry` path remain the Haskell V2 differential reference for the Aiken V3 PrizeValidator candidate under Issue #48.
+- Any Haskell source change must be explicitly scoped: Registry/MintPolicy remediation or differential fixtures are not a license to resume Haskell PrizeValidator size optimization or silently supersede Aiken V3.
+
+### Application, Adapter and relayer integration
+- `src/createRound.ts` currently creates unauthenticated Pending by ordinary payment; it must eventually be replaced by permissionless Factory OpenRound.
+- `src/registryFlow.ts` serializes/publishes the seven-field Registry datum; `src/registryDatum.ts` is the canonical TypeScript encoding helper and deliberately drops off-chain-only GameRoundCommitment.
+- `src/mint.ts` selects Pending by round/status and carries an optional publisher consistency check; update for Factory identity but never treat it as authority.
+- `src/gameFlow.ts` selects Ready by numeric round/status for SyncBeacon; update for identity/namespace and full target.
+- `relayer/relayer.js` polls/selects Pending Registry entries and orchestrates Materios observation/publication; `relayer/beaconRegistrySelection.js` is its pure candidate selector.
+- `relayer/registryPublisher.js` constructs RegistryPublish and currently forwards the input assets; on-chain equality must still be enforced.
+- `relayer/beaconProvider.js` fetches external observation fields only; `src/beacon.ts` mirrors deterministic Beacon encoding/derivation but does not authenticate the external source.
+- `src/loadValidator.ts`, `plutus/export/Export.hs`, `src/plutusScripts/beaconRegistry.plutus.json`, and `src/plutusScripts/mintPolicyFactory.plutus.json` bind/export/load the current script topology and must be updated/rebound only under a reviewed script-hash/ABI plan.
+- `scripts/predeploy-check.mjs` verifies exported artifact presence/envelopes and must be included in artifact-manifest impact analysis.
+- The consumer inventory is materially improved by this pass but remains provisional until repository-wide symbol/call-site and deployment-reference audit is completed before implementation.
 
 ### Evidence/workflow
 - A dedicated adversarial fixture and JEV checks must identify fake Ready, wrong/missing/duplicate identity tokens, unauthorized Factory creation, wrong target, publisher substitution, and full-Value preservation.
