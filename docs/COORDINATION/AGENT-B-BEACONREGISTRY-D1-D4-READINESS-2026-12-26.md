@@ -795,6 +795,32 @@ Exact run disposition:
 
 The automatic JEV field `COUNTER_LOOKALIKE_CEK_OUTCOME: failure` represents the failing workflow step. Its exact source log establishes **HARNESS_IMPORT_FAILURE / NO CEK RESULT**. It must not be interpreted as a MintPolicy predicate failure or a confirmation of the five-index ABI mismatch.
 
-Haskell Semantic Conformance [#480](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51905879512), run ID `51905879512`, on the same `eea01afb` HEAD was still in step 6, `Compiled MintPolicy B1 Value-preservation conformance`, at the time of this update. Its outcome remains pending; do not infer its result from #3143.
+Haskell Semantic Conformance [#480](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51905879512), run ID `51905879512`, job `160479738507`, on the same `eea01afb` HEAD has now completed with failure at step 6, `Compiled MintPolicy B1 Value-preservation conformance`. Its own log independently reports the same `PlutusTx.Code` import/export-list error as Cardano Lab #3143: `DeserializedCode` is a constructor of `CompiledCodeIn` and must be imported through `CompiledCodeIn(DeserializedCode)` (or `CompiledCodeIn(..)`). The failure occurs while compiling `MintPolicyB1ValuePreservationTest.hs:24:37`, before `evaluateCompiledCode`; #480 therefore provides no per-index CEK result. Do not copy the #3143 outcome by inference: #480 has now been independently checked from job `160479738507` logs.
 
 **Current disposition:** the corrected #3143 test source still has not executed. The five individual parameter indices remain unconfirmed. The independent E2 first-match/order characterization in §10.13 remains valid, while the Yaci Registry reference twin result remains NOT RUN / UNKNOWN. The next minimal diagnostic is the compiler-indicated import correction in the test only, followed by exact-head CI. No production script/ABI/loader/workflow/deployment code has been changed. Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.
+
+
+### 10.16 Haskell Semantic Conformance #480 — independent confirmation of the test import failure (2026-12-26)
+
+Haskell Semantic Conformance [#480](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51905879512), run ID `51905879512`, job `160479738507`, checked out exact shared HEAD `eea01afb9f4ab38268cbfafe661c70193fd64c35`. The run completed with overall **FAILURE**. Step 6, `Compiled MintPolicy B1 Value-preservation conformance`, failed while compiling `plutus/test/MintPolicyB1ValuePreservationTest.hs`:
+
+```text
+MintPolicyB1ValuePreservationTest.hs:24:37: error:
+In module ‘PlutusTx.Code’:
+  ‘DeserializedCode’ is a data constructor of ‘CompiledCodeIn’
+To import it use
+  import PlutusTx.Code( CompiledCodeIn( DeserializedCode ) )
+or
+  import PlutusTx.Code( CompiledCodeIn(..) )
+```
+
+This is independently observed in the Haskell Semantic Conformance job log (error emitted at 2026-12-26T06:22:21Z), not inferred from Cardano Lab #3143. The compiler identifies an invalid import shape: the test imports `DeserializedCode(..)` as a top-level name, although it is a constructor of `CompiledCodeIn`. The minimal compiler-indicated test-only adjustment is to import `CompiledCodeIn (DeserializedCode)` (or `CompiledCodeIn(..)`) while retaining the other required names.
+
+**Classification: HARNESS_IMPORT_FAILURE / NO CEK RESULT.** The compile failed before the evaluator was invoked. There are no per-index `CONFIRMED ABI TYPE MISMATCH` lines and no E2 indexed ABI result. Haskell #480 and Cardano Lab #3143 now independently establish the same test-harness import defect on the same exact HEAD; they do not establish the five parameter indices, repair the production ABI, or provide an E3 result.
+
+**Current evidence disposition:**
+1. The source/evaluator mismatch observed in Cardano Lab #3138/#3139 remains the production Data-versus-bytestring ABI evidence.
+2. The E2 Registry first-match/order characterization in §10.13 remains valid independently.
+3. The indexed five-parameter CEK probe remains **NOT EXECUTED** because the test harness does not compile.
+4. Cardano Lab #3143 step 32 (Yaci Registry first-match twin) was skipped; E3 remains **NOT RUN / UNKNOWN**.
+5. The production MintPolicy, PrizeValidator, TypeScript loader, script artifacts, hashes, workflow and deployed state remain unchanged by this diagnostic sequence. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
