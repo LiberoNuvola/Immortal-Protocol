@@ -645,3 +645,40 @@ This is consistent with the factory ABI: Lucid supplies Plutus Data constants, w
 4. Any wrapper change alters the compiled script and parameterized script hash. It is an ABI/script-hash change, not a harness-only patch: update the changed-path manifest, build/hash evidence, dependent addresses/reference scripts and migration analysis before any deployment consideration.
 
 **Authorization boundary:** this diagnosis is documentation-only. Issue #49 explicitly says that the D1–D4 design direction does not yet authorize validator changes, ABI changes, MintPolicy changes, deployment configuration or on-chain state. Do not edit `MintPolicy.hs`, `PrizeValidator.hs`, the shared `work/immortal-green-closure` line, or any deployed script on the basis of this diagnosis alone. **Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.**
+
+### 10.10 Loader/factory parameter ABI matrix — cross-check of the loaded Haskell V2 scripts
+
+**Classification:** source-level ABI inventory. The MintPolicy mismatch is corroborated by the #3139 Ogmios evaluator response. The PrizeValidator findings below are static compatibility risks only; #3139 did not execute or fail PrizeValidator.
+
+#### Serialization contract
+
+- `Adapter/CARDANO/serialization/ScriptSerialization.ts` (blob `2b76be9558a88a7caaa6a670dd59aeea7a6cd2b5`, lines 26–35) declares `applyScriptParams(cborHex, params: Data[])` and passes those parameters to Lucid `applyParamsToScript`.
+- `src/loadValidator.ts` (blob `004c8d2281da0cb062b2e7387b597b6bd7578ae3`) supplies raw hexadecimal strings for hash/key values and explicit `Constr` values for structured Plutus data. A raw string is therefore still a Plutus Data byte-string constant at the apply-parameter boundary; it is not automatically unwrapped into a Haskell `ScriptHash` or `PubKeyHash` newtype.
+
+#### Cross-script matrix
+
+| Script factory | Applied argument(s) from TypeScript | Haskell factory ingress | Static disposition |
+|---|---|---|---|
+| Haskell V2 MintPolicy | 1–5: raw hex strings for Counter, Prize, Registry, Treasury and B1PrizePool hashes; 6: OracleState `Constr`; 7: publisher hash string | `ScriptHash × 5`, then `BuiltinData × 4` (OracleState, publisher, redeemer, context) | **Confirmed mismatch class.** Arguments 1–5 are declared as typed `ScriptHash` at the wrapper boundary but arrive through `Data[]`. The #3139 evaluator proves a bytestring-versus-Data mismatch in this factory; it does not identify the argument index. Argument 1 / Counter hash is the first source-path candidate, not an established index. |
+| Haskell V2 PrizeValidator | 1: raw Registry hash; 2: `prizeTableToData(table)`; 3: OracleState `Constr`; 4: raw publisher hash | `ScriptHash`, `PrizeTable`, `BuiltinData`, `PubKeyHash`, then `BuiltinData × 3` (datum, redeemer, context) | **Two unqualified risks:** arguments 1 (`ScriptHash`) and 4 (`PubKeyHash`) are directly typed at the Haskell wrapper boundary while the loader supplies them through `Data[]`. No evaluator or ledger failure for these arguments is established by #3139. Argument 2 is structurally aligned: `PrizeTable` is a custom Plutus data type with `unstableMakeIsData`, and the TypeScript helper encodes constructor 0 with five integer fields. Argument 3 enters as `BuiltinData` and is decoded in the wrapper. |
+| Haskell V2 B1PrizePool | 1: Prize hash; 2: OracleState `Constr`; 3: publisher; 4–5: pool token policy/name | `BuiltinData × 8` (five applied constants, datum, redeemer, context) | **Ingress shape aligned:** all factory parameters enter as `BuiltinData`; the wrapper performs the typed decodes before validator use. This is the comparison pattern for Data[]-based parameterization. |
+| Haskell V2 CounterValidator | No applied factory constants in the current loader; datum, redeemer and context are runtime arguments | `BuiltinData × 3` | Runtime wrapper boundary aligned; not a parameterized-factory comparison. |
+| Haskell V2 BeaconRegistry | No applied factory constants in the current loader; datum, redeemer and context are runtime arguments | `BuiltinData × 3` | Runtime wrapper boundary aligned; not a parameterized-factory comparison. |
+
+#### Evidence boundaries and consequences
+
+1. The #3139 error establishes that the active MintPolicy factory reaches an unwrapping/type mismatch before transaction submission. It does **not** establish which of its five hash parameters is first to fail, nor whether first-match or reference-order ambiguity would be accepted by the ledger.
+2. The PrizeValidator wrapper presents the same *shape of risk* for its Registry hash and publisher key. This is an E0 source-level finding only. It must not be reported as a reproduced evaluator failure, a ledger rejection, or a cause of any skipped PrizeValidator gate.
+3. The `PrizeTable` parameter is not classified as a mismatch: the Haskell type derives Plutus Data encoding and the TypeScript helper constructs the matching constructor/field shape. A byte-for-byte compiled-factory probe is still appropriate before claiming full qualification.
+4. The B1PrizePool wrapper is a positive source-pattern comparator because its applied arguments are all accepted as `BuiltinData` and decoded at the wrapper boundary. This does not independently qualify its application economics or ledger behavior.
+5. Any change to either Haskell wrapper changes the compiled script and parameterized script hash. It therefore changes dependent policy IDs, addresses/reference scripts and the deployment manifest; it cannot be treated as a harness-only adjustment.
+
+#### Next bounded diagnostic — subject to explicit implementation authorization
+
+- First, build a parameter-indexed factory probe with distinguishable sentinels for MintPolicy arguments 1–5 and capture the compiled factory signature/evaluator result for each index independently. Resolve whether the observed `5872...` bytes map to argument 1 or another parameter.
+- Separately probe PrizeValidator arguments 1 and 4; keep the PrizeTable/OracleState controls as positive shape controls.
+- Only after a factory can be parameterized and a valid synthetic Issue evaluates should the MintPolicy Registry first-match twins be submitted to Yaci. Record build, evaluation, submission and ledger outcome separately.
+- Do not modify `MintPolicy.hs`, `PrizeValidator.hs`, generated scripts, hashes, workflow configuration, or the shared branch without the separate protocol-owner authorization required by Issue #49.
+
+**Current disposition:** MintPolicy ABI diagnosis is source-and-evaluator corroborated; PrizeValidator hash/key ingress is an unqualified static risk; no script source or on-chain behavior has been changed by this section. Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.
+
