@@ -13,10 +13,11 @@ import PlutusLedgerApi.V2.Contexts
 import qualified PlutusLedgerApi.V1.Interval as Interval
 import PlutusLedgerApi.V1.Value (adaSymbol, adaToken, singleton)
 
-import PlutusTx (CompiledCode, ToData, liftCodeDef, unsafeApplyCode)
+import PlutusTx (ToData, liftCodeDef, unsafeApplyCode)
+import PlutusTx.Code (CompiledCode, DeserializedCode (..), getCovIdx, getPlc)
+import UntypedPlutusCore qualified as UPLC
 import PlutusTx.Prelude
-  ( BuiltinData
-  , BuiltinUnit
+  ( BuiltinUnit
   , consByteString
   , emptyByteString
   , toBuiltinData
@@ -26,7 +27,6 @@ import PlutusTx.Test.Run.Code
   ( assertEvaluatesSuccessfully
   , assertEvaluatesWithError
   )
-import Unsafe.Coerce (unsafeCoerce)
 
 import Beacon (encodeBeaconTarget, ticketCommitment)
 import qualified CounterValidator as CounterValidatorModule
@@ -231,33 +231,45 @@ compiledPolicyFor counterAddress poolInputValue poolOutputValue =
     p3 = unsafeApplyCode p2 (liftCodeDef registryHash)
     p4 = unsafeApplyCode p3 (liftCodeDef treasuryHash)
     p5 = unsafeApplyCode p4 (liftCodeDef poolHash)
-    p6 = unsafeApplyCode p5 (liftCodeDef (toBuiltinData oracleState))
-    p7 = unsafeApplyCode p6 (liftCodeDef (toBuiltinData oraclePublisher))
-    p8 = unsafeApplyCode p7 (liftCodeDef (toBuiltinData ()))
+    p6 = applyRawCode p5 (liftCodeDef (toBuiltinData oracleState))
+    p7 = applyRawCode p6 (liftCodeDef (toBuiltinData oraclePublisher))
+    p8 = applyRawCode p7 (liftCodeDef (toBuiltinData ()))
   in
-    unsafeApplyCode p8 (liftCodeDef (toBuiltinData context))
+    applyRawCode p8 (liftCodeDef (toBuiltinData context))
 
+
+-- Apply raw UPLC programs without consulting their optional typed PIR
+-- annotations. This is diagnostic-only: it deliberately permits supplying a
+-- BuiltinData constant where the compiled MintPolicy factory declares ScriptHash.
+applyRawCode
+  :: CompiledCode a
+  -> CompiledCode b
+  -> CompiledCode c
+applyRawCode function argument =
+  case UPLC.applyProgram (getPlc function) (getPlc argument) of
+    Right applied ->
+      DeserializedCode
+        applied
+        Nothing
+        (getCovIdx function <> getCovIdx argument)
+    Left err ->
+      error (show err)
 
 -- Apply exactly one of the five typed ScriptHash factory arguments in the
 -- same BuiltinData shape used by Lucid's Data[] applyParamsToScript boundary.
--- unsafeCoerce is confined to this diagnostic test: it lets the evaluator see
--- the raw Data term at a position whose compiled factory type is ScriptHash.
+-- All other hash parameters retain their typed ScriptHash constant.
 applyHashParameterAsData
   :: Bool
   -> CompiledCode (ScriptHash -> a)
   -> ScriptHash
   -> CompiledCode a
 applyHashParameterAsData useData code scriptHash =
-  if useData
-    then
-      let
-        ScriptHash rawBytes = scriptHash
-        dataFunction =
-          unsafeCoerce code :: CompiledCode (BuiltinData -> a)
-      in
-        unsafeApplyCode dataFunction (liftCodeDef (toBuiltinData rawBytes))
-    else
-      unsafeApplyCode code (liftCodeDef scriptHash)
+  let
+    ScriptHash rawBytes = scriptHash
+  in
+    if useData
+      then applyRawCode code (liftCodeDef (toBuiltinData rawBytes))
+      else applyRawCode code (liftCodeDef scriptHash)
 
 -- Parameter indices are 1-based and correspond to the production factory:
 -- 1 CounterHash, 2 PrizeHash, 3 RegistryHash, 4 TreasuryHash, 5 B1PoolHash.
