@@ -1,0 +1,398 @@
+# BeaconRegistry D1–D4 Design Readiness — 2026-12-26
+
+**Classification:** DESIGN CONSOLIDATION / READ-ONLY SOURCE AUDIT / DOCS-ONLY PROPOSAL  
+**Issue:** [#49 — Authenticated per-round BeaconRegistry identity and publisher-bound lifecycle](https://github.com/LiberoNuvola/Immortal-Protocol/issues/49)  
+**Related decision:** [#48 — Aiken V3 primary migration candidate](https://github.com/LiberoNuvola/Immortal-Protocol/issues/48)  
+**Reviewed shared-branch HEAD:** `work/immortal-green-closure @ 45d8d041e84fecd4585d4361592a7319c596173b`  
+**Implementation status:** NOT AUTHORIZED  
+**Deployment status:** NOT AUTHORIZED  
+**Scope:** This document consolidates the D1–D4 architecture and source gaps. It does not modify on-chain code, ABI, parameters, workflows, wallet state, or ledger state.
+
+---
+
+## 1. Executive disposition
+
+The Aiken V3 SyncBeacon authenticity failure is a real P0 security property failure, not a harness/setup failure. The exact-head Cardano Integration Lab run #3135 reproduced acceptance of a fake Ready-shaped Registry reference whose creation did not attach or execute the Registry validator and whose provenance was unauthenticated.
+
+Evidence:
+- Run [#3135](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51828899995), commit `004c7c484a481fd134ad60da5c772e07e3dec98a`.
+- Artifact ID `17867402353`, SHA-256 `159ca2e980f7911bd32f745e312ee85380be1a7cc158bc2597734a641aa9442c`.
+- Fake Ready reference: `ad6e2694327539e1134bfb328748641e7351101567142e8880ed943334c93c4f#15`.
+- Creation metadata: `registryValidatorAttached=false`, `registryValidatorExecuted=false`, `authenticatedProvenance=false`.
+- Accepted SyncBeacon transaction: `f0f2b212e9a488768dac266084b0692c7ec57bf4dc8d0f4bd8606f2ffe38ccb8`.
+- JEV: `AIKEN.SYNC_BEACON.FAKE_READY_AUTHENTICITY = FAIL`.
+
+The central design conclusion is:
+
+> A per-round identity token can prove that a Registry instance was created through the authorized Factory path. It cannot, by itself, prove that the round target was correctly selected or that the application rules authorizing that target were canonically adopted.
+
+The design therefore has three independent security layers:
+
+1. **Governance/configuration authenticity (G1):** the ledger-verifiable adopted PRE-RICH rules/configuration that authorizes the application policy and target-selection rule.
+2. **Target authenticity/canonicality (G2):** the independently verifiable derivation of the exact `BeaconTarget`, including the meaning and source of `mainchainRef`.
+3. **Registry uniqueness and lifecycle (D1–D3):** a Factory state-thread identity, one per-round identity asset, authenticated Pending creation, and token-preserving publication.
+
+D4 then defines the compatibility and migration boundary.
+
+**Overall disposition: DESIGN CANDIDATE / NOT IMPLEMENTATION-READY.** D1 has a preferred uniqueness architecture, but G1 and G2 remain blocked. D2 and D3 have clear acceptance contracts but are not implemented in the Aiken V3 package. D4's legacy-state migration policy remains open.
+
+## 2. Normative and architectural constraints
+
+The following are retained; this design does not reopen them:
+
+- Issue #48 selects the isolated **Aiken V3 package as the primary migration candidate**. Haskell V2 is a differential reference only. Haskell V2 size-optimization experiments remain frozen.
+- Round execution must remain permissionless and automatic. Any eligible participant may submit a valid OpenRound transaction. The transaction submitter is not the authority.
+- No per-round privileged signer, `RoundDefinitionAuthority` PKH, B1 publisher, relayer, keeper, maintainer wallet, API, server, or manual approval may authorize OpenRound.
+- A one-shot seed may establish a Factory identity at bootstrap only. It must not create continuing admin, pause, upgrade, target-selection, mint, or recovery authority.
+- B1 publisher trust remains distinct from B3 publisher-independent canonicality. This issue's current implementation scope is B1 only; B3/G2 proof work must not be silently represented as solved by B1.
+- The seven-field `BeaconRegistryDatum` should remain unchanged if identity can be carried in `Value`. `GameRoundCommitment` remains off-chain under the current schema and must not be represented as ledger-authenticated.
+- No changes to V3 carrier, Reveal semantics, economic invariants, 500×, KA/KC/KD, EEV/USDM authority, R1/Kc, or B1 PrizePool bindings are in scope.
+
+The governance specification freezes the decision semantics: eligible ledger entities at a deterministic snapshot; linear PRE weight `V(P)=P`; direct, non-recursive, weight-conserving delegation; 25% quorum; ordinary approval strictly greater than 50% of Yes+No; abstention counts for quorum only; finite review/voting/finality windows; and separate finalization, adoption, conformance, and canonicalization. The missing work is ledger authentication and completeness, not a reason to change those rules.
+
+## 3. D1 — Per-round identity and issuance
+
+### 3.1 Preferred technical candidate: one Factory STT per deployment namespace
+
+Use one authenticated Factory state UTxO per PRE-RICH game/deployment namespace.
+
+- Bootstrap exactly one Factory thread token through a one-shot, pinned seed reference.
+- The Factory's state-thread validator/policy is the single namespace for the Factory token and per-round identity assets. An Aiken V3 multi-purpose STT design is a candidate and must be proved with actual serialization, hash, and ledger tests before adoption.
+- A successful OpenRound consumes the unique Factory state UTxO, validates the canonical application configuration and target proof, advances the Factory state, mints exactly one per-round identity token, and creates exactly one Pending Registry output carrying that token.
+- The Factory thread token quantity remains exactly one in exactly one continuing Factory state output. No duplicate, burn, substitute, or unexpected mint entry is allowed.
+- Registry UTxOs remain one-per-round and independent after creation. Only the act of opening rounds is serialized. Registry publication for already-open rounds must not require consuming the shared Factory UTxO.
+- A race between submitters is resolved by eUTXO consumption: at most one transaction can consume a given Factory predecessor. Any participant can rebuild against the new state; no keeper key or allowlist is introduced.
+
+The Factory policy ID supplies the deployment namespace. A domain-separated round token name derived from the numeric round is a candidate, but the exact encoding, hash domain, and golden vectors are not adopted by this document.
+
+This matches the compatibility constraint found in the repository: current worker/DApp selection groups Registry entries primarily by numeric round. The safe v1 boundary is therefore **one Factory/Registry namespace per game deployment**. Multiple games must not share one Factory namespace while consumers still select by numeric round alone.
+
+### 3.2 What the Factory does not prove
+
+The Factory STT proves state continuity and unique issuance within its own namespace. It does not prove:
+- that the PRE-RICH application rules were adopted through the frozen GOV lifecycle;
+- that a PRE snapshot is authentic and complete;
+- that the chosen Materios checkpoint is canonical for the round;
+- that `mainchainRef` was not selected by a caller, publisher, or keeper.
+
+The Factory must therefore consume authenticated G1 configuration and G2 target inputs. A submitter-supplied target, off-chain Haskell replay, JSON object, signed server response, bare hash, or API result is not sufficient.
+
+### 3.3 Bootstrap boundary
+
+The existing `PRE-RICH/onchain/GenesisCarrierMintPolicy.hs` is a one-shot seed-reference precedent, not an already qualified Aiken Factory implementation. It demonstrates single-use mint authorization but does not independently prove correct placement or the truth of an arbitrary initial datum.
+
+The Factory bootstrap must separately bind:
+- exact seed TxOutRef and consumed-once evidence;
+- exact Factory script/policy identity and token name;
+- exact initial Factory datum/config commitment;
+- exact Registry script credential/address pinned in that initial state;
+- exact application namespace and initial B1 trust profile;
+- reproducible deployment manifest and independent review evidence.
+
+After bootstrap the seed provides no ongoing authority. A counterfeit Factory under a different policy ID must be rejected by all consumers.
+
+**D1 disposition:** Factory STT + per-round identity in `Value` is the preferred uniqueness/replay design candidate. The opening authority and target correctness remain blocked by G1/G2; D1 is not closed.
+
+## 4. G1 dependency — Canonical application governance/configuration
+
+### 4.1 Required ledger-visible state
+
+The Factory needs a Cardano-verifiable, versioned application configuration that records at minimum:
+- Factory/game deployment namespace;
+- adopted PRE-RICH application ruleset and config commitment;
+- deterministic round progression and skip policy;
+- exact target-derivation contract/version;
+- B1 trust profile and publisher identity for the deployment;
+- predecessor/configuration version and canonical governance provenance.
+
+The Factory must read the current authenticated config state. A caller cannot select a different config, skip a lifecycle gate, or supply an arbitrary target.
+
+### 4.2 Current blocker
+
+The existing Haskell Governance engine is a chain-neutral deterministic model. It does not itself authenticate Cardano transaction credentials, prove the completeness of a historical PRE voting snapshot, or provide a canonical governance/configuration UTxO consumed by a Plutus/Aiken Factory. A replay result, event JSON, non-empty evidence reference, or off-chain signature cannot be promoted into ledger authority.
+
+The missing G1 proof obligations are:
+
+| G1 gate | Required proof | Current disposition |
+|---|---|---|
+| G1-A snapshot point | Deterministic voting-start instant → one exact Cardano point and finality rule | BLOCKED |
+| G1-B PRE census | Complete distribution of the exact PRE asset at that point, canonical entity mapping, no omissions/duplicates, reconciled total/root | PROTOTYPE / identity and completeness unresolved |
+| G1-C proof source | Authenticated certificate/proof and a Cardano-side verifier for the exact public inputs, with production trust assumptions explicit | NOT DEMONSTRATED |
+| G1-D voter/delegation identity | Snapshot entities bound to actual Cardano credentials; one effective vote and no direct/delegated double count | NOT IMPLEMENTED ON CARDANO |
+| G1-E lifecycle/config | Full frozen GOV lifecycle verified on-ledger; only finalized, adopted, conforming, canonical configuration advances | NOT IMPLEMENTED ON CARDANO |
+
+The exact historical snapshot completeness/identity mechanism is not selected. A publisher, signer committee, maintainer or off-chain indexer must not become the missing authority. If the required proof cannot be established within the intended ledger limits, OpenRound must fail closed.
+
+The governance specification's normative values remain unchanged. No lock-based voting, new committee, signer threshold, or revised quorum is implied by this document.
+
+### 4.3 Control Carrier exclusion
+
+The existing `PRE-RICH/onchain/PreRichControlCarrier.hs` requires `authoritySigned configuredAuthority` for transitions. Its singleton/value/nonce mechanics may be useful as an engineering reference, but it is not an acceptable runtime trust root for permissionless OpenRound. Reusing its signature gate would reintroduce the privileged signer that the protocol-owner direction rejected.
+
+**G1 disposition:** BLOCKED. No implementation shortcut or interim per-round signer is acceptable.
+
+## 5. G2 dependency — Deterministic and authenticated BeaconTarget
+
+### 5.1 Required target contract
+
+Before a Registry is opened, the adopted application configuration and authenticated source evidence must establish exactly one `BeaconTarget`:
+
+`(networkId, round, mainchainRef, version)`
+
+The target contract must define:
+- Materios genesis/chain identity and network;
+- what `mainchainRef` denotes (for example, block hash, anchor identifier, checkpoint/manifest commitment, or another explicitly selected object);
+- exact deterministic round → checkpoint/anchor selection;
+- target-selection rule and configuration version;
+- finality/timeout/conflict behavior;
+- exact network and Beacon version.
+
+The publisher, relayer, API, SDK default, keeper, and OpenRound submitter must not choose or rewrite these fields.
+
+### 5.2 External proof requirements
+
+A valid proof must let Cardano independently establish, directly or through a separately qualified succinct proof:
+- selected Materios header, block hash and StateRoot;
+- GRANDPA justification and the authority set/set ID valid for that justification;
+- authenticated authority-set/consensus history from the accepted trust anchor;
+- correct runtime/storage decoding version;
+- exact storage key and `AnchorRecord` under the proven StateRoot;
+- canonical relation among round, target, anchor key, root, manifest, and content;
+- freshness, replay prevention, and no conflicting canonical roots for one target.
+
+Current Materios source accepts caller-supplied `anchor_id`, `content_hash`, `root_hash`, and `manifest_hash` in `submit_anchor`; the Orynq SDK's observed `SHA256(rootHash || manifestHash)` convention is not enforced by that runtime. An arbitrary valid-looking storage record is not proof that it is the record canonically assigned to a PRE-RICH round.
+
+The target proof must also address first-submitter/round-key squatting: a deterministic storage key alone does not prevent an attacker from reserving it with an invalid record if the source runtime permits arbitrary values at that key.
+
+**G2 disposition:** BLOCKED. The meaning of `mainchainRef`, deterministic selection rule, Materios trust anchor, finality proof, and canonical key/value/round relation still require explicit protocol-owner decisions and Cardano-verifiable evidence.
+
+## 6. D2 — Canonical Registry read contract
+
+Every on-chain consumer that reads a Registry as a reference input must enforce the same canonical rule. A reference input does not execute the Registry spending validator.
+
+For a v1 Factory-backed Registry, the consumer must require:
+1. exactly one reference input at the exact configured Registry address/credential (not merely any output with a matching datum);
+2. exactly one expected per-round identity asset under the authenticated Factory policy, quantity exactly one, with no duplicate matching Registry reference;
+3. a decodable inline or witnessed hashed datum, failing closed when missing or malformed;
+4. `brRound == brTarget.round == ticket.target.round`;
+5. field-by-field equality of the complete `BeaconTarget`;
+6. the expected lifecycle state (`BeaconReady` for SyncBeacon);
+7. the complete publisher/identity binding established at OpenRound;
+8. no selection by first-match or reference-input order.
+
+Exact Address validation should include the configured Registry payment credential and any configured staking credential; payment-script-hash-only matching is not the complete address check.
+
+Off-chain selectors may pre-filter for user experience but are not authority. If they observe multiple candidates, they must report an ambiguity rather than choose one.
+
+### Current source gaps
+
+- Aiken `sync_beacon_transaction.ak` filters Registry references by payment script hash and requires exactly one matching reference; it decodes inline/hashed datum fail-closed. It does not inspect a Factory identity asset or authenticate Registry provenance.
+- Aiken `reveal.ak` is parameterized by Registry script hash and Oracle identity/publisher inputs; the package currently has no Aiken Registry Factory or Registry validator.
+- `src/gameFlow.ts` currently selects Registry by numeric round/status.
+- `relayer/beaconRegistrySelection.js` groups Pending entries by numeric target round; it has no Factory/game namespace identity.
+- Haskell `PrizeValidator.hs` is a legacy differential reference under Issue #48, not the production migration target.
+
+**D2 disposition:** contract specified; Aiken V3 implementation and complete consumer inventory/update are not done.
+
+## 7. D3 — Authenticated Pending creation and publisher-bound publication
+
+### 7.1 OpenRound output
+
+The Factory's accepted OpenRound transition must atomically:
+- consume exactly one valid Factory state input;
+- verify the current adopted G1 configuration and G2 target proof;
+- enforce the protocol-defined next-round/progression rule;
+- preserve exactly one Factory STT token in exactly one continuing Factory output;
+- mint exactly one new per-round identity token;
+- create exactly one Pending Registry output at the exact Registry script credential/address pinned by Factory state;
+- put the new identity token in that Registry output with quantity exactly one;
+- set the seven existing datum fields from the authenticated target and Factory's B1 profile, including the configured publisher identity;
+- reject any extra Registry output, duplicate token, wrong target, wrong publisher, wrong state version, or unauthorized mint.
+
+The submitter remains permissionless. There is no separate per-round signer.
+
+### 7.2 RegistryPublish transition
+
+RegistryPublish must:
+- consume exactly one authenticated Registry input carrying exactly one expected per-round identity token;
+- require the existing B1 publisher authorization for the already-fixed Registry datum;
+- preserve the complete Registry `Value`, including the identity token, from input to the sole continuing Registry output;
+- preserve the exact Registry address and immutable round/target/publisher identity fields;
+- enforce Pending → Ready only, no duplicate continuation, no token loss, no extra matching Registry output;
+- retain the existing B1 beacon derivation and non-empty receipt/context checks;
+- reject publisher substitution, copied or changed round, and any reduced/inflated/substituted Value.
+
+The B1 publisher is bound when OpenRound creates the token-bearing Pending output. RegistryPublish cannot change that identity. For the initial v1 deployment, publisher rotation must not be silently performed through a mutable off-chain setting; it requires an explicitly versioned and authorized configuration/deployment transition.
+
+A Factory reference input may be used to bind RegistryPublish to the configured Factory state, but it must be exactly authenticated and must not serialize publication by consuming the Factory state. The final choice between immutable Factory publisher parameters and a reference to a versioned Factory/config state is a D3/D4 design detail requiring review; neither may create a publisher's authority to select the target or open rounds.
+
+### Current source gaps
+
+- `src/createRound.ts` currently creates Pending through an ordinary `payToContract`; the source itself records that initial creation is not constrained by an on-chain initialization validator.
+- Haskell `BeaconRegistry.hs` currently contains RegistryPublish logic but no authenticated Factory/OpenRound initialization. It checks Pending, B1 relayer signature, beacon derivation and a sole continuing Registry output; it does not check or preserve a per-round identity token or full Value.
+- `src/registryFlow.ts` includes the seven-field datum and off-chain GameRoundCommitment checks; it expressly acknowledges that GameRoundCommitment is not authenticated by the current on-chain datum/validator.
+- The current Haskell validator's successful Publish path is not a substitute for Factory issuance or a proven Aiken V3 implementation.
+
+**D3 disposition:** design contract specified; implementation absent. Haskell V2 remains differential reference only.
+
+## 8. D4 — Datum, versioning, migration, and deployment identity
+
+### 8.1 Preferred compatibility boundary
+
+Keep the existing seven-field `BeaconRegistryDatum` unchanged and carry the authenticated per-round identity in `Value`.
+
+Benefits:
+- no extra datum field is needed merely to identify the Registry instance;
+- the Registry policy ID provides the deployment namespace;
+- the asset name distinguishes the round within that namespace;
+- the full `BeaconTarget` continues to be checked field-by-field;
+- the existing `GameRoundCommitment` limitation remains explicit rather than being presented as authenticated state.
+
+The policy/token encoding must be versioned and domain-separated, with shared TypeScript/Aiken golden vectors and an exact script/hash manifest. No token-name formula or script parameter set is fixed by this document.
+
+### 8.2 Script-hash dependency/circularity
+
+A candidate acyclic construction is:
+1. build the Factory STT validator/policy without parameterizing it by the resulting Registry script hash;
+2. derive the Factory policy ID from that artifact;
+3. construct the Registry validator using the Factory policy ID as its identity namespace;
+4. derive the Registry script hash/address;
+5. bind that Registry credential in the authenticated initial Factory datum;
+6. parameterize the Aiken Prize validator and all consumers with the resulting Registry hash and Factory identity.
+
+The Factory's Registry address is stored in its authenticated state rather than included as a parameter in the Factory script hash, avoiding a direct Factory-hash ↔ Registry-hash cycle. This is a proposed topology, not yet validated by Aiken compilation, serialization or deployment tests.
+
+All dependent script hashes and references must be rebound atomically in the implementation manifest: Prize validator, B1 Pool, MintPolicy, reference scripts, Adapter/DApp consumers, Registry address, Factory policy ID and any deployment references. No mixed old/new hashes or stale script-reference UTxOs are acceptable.
+
+### 8.3 Legacy Registry/ticket state
+
+A Registry UTxO without the authenticated Factory identity token must not qualify as a v1 authenticated Registry.
+
+No trustless in-place migration has been demonstrated for old Pending/Ready entries. Ordinary payment initialization was the source of the current weakness; accepting an old datum as authenticated or retroactively adding a token without a separately proven issuance path would reintroduce it.
+
+Before any rollout, inventory every affected network and classify:
+- old Pending Registry UTxOs;
+- old Ready Registry UTxOs;
+- outstanding tickets referencing those entries;
+- applicable old Prize script hashes and expiry/settlement paths;
+- whether any old entry or ticket has already been published/consumed.
+
+The migration policy must then explicitly specify per class whether the old path is retired, allowed only under a bounded legacy rule, terminally settled/expired, or handled by a separately authenticated migration. No option is selected here. Do not silently strand outstanding tickets, and do not silently trust old Registry outputs.
+
+**D4 disposition:** datum-preserving identity-in-Value is preferred; token/version/script-hash binding and legacy migration remain OPEN.
+
+## 9. Consolidated D1–D4 status matrix
+
+| Area | Preferred design | Evidence/state | Readiness |
+|---|---|---|---|
+| D1 uniqueness | Factory STT + one round identity asset per Factory namespace | Prior design analysis; not implemented in Aiken | CANDIDATE |
+| G1 authority | Ledger-verifiable adopted PRE-RICH config; no privileged round signer | Haskell model exists; no Cardano-verifiable governance/config UTxO or complete PRE snapshot proof | BLOCKED |
+| G2 target | Deterministic, Cardano-verifiable BeaconTarget and Materios finality/storage proof | Target rule and on-chain proof not established | BLOCKED |
+| D2 read | Exact Registry identity asset + exact address + unique reference + full target/status checks | Aiken uniqueness guard exists; identity authentication absent | NOT IMPLEMENTED |
+| D3 create/publish | Factory-authenticated Pending creation; publisher-bound token-preserving Publish | Pending is ordinary payment; Registry validator has no authenticated initialization/token checks | NOT IMPLEMENTED |
+| D4 migration | Seven-field datum retained; identity in Value; versioned hashes; explicit legacy policy | Migration and rollout policy unresolved | OPEN |
+
+## 10. Acceptance and adversarial test matrix
+
+A future implementation must test the following on the exact candidate SHA and with actual Aiken V3/ledger artifacts.
+
+### Bootstrap and Factory
+- wrong, missing, or already-consumed seed;
+- wrong Factory script/policy ID, token name, quantity, or placement;
+- counterfeit Factory under another policy;
+- wrong initial datum/config commitment or Registry address;
+- duplicate Factory thread token, missing continuation, duplicate continuation;
+- unauthorized mint entry, burn, token substitution, altered Value;
+- unauthorized/stale governance config or predecessor;
+- concurrent OpenRound transactions against one Factory predecessor.
+
+### Round identity and target
+- same round opened twice; duplicate/replayed permit or proof;
+- wrong network, round, mainchain reference, version, application namespace or config version;
+- invalid/stale Materios header, wrong StateRoot, missing/invalid GRANDPA justification, wrong authority set/set ID;
+- malformed/wrong storage key, invalid proof, changed AnchorRecord, noncanonical anchor ID/value relation;
+- front-run/squat of a round-derived Materios key;
+- target selected by caller, publisher, API, SDK, keeper or submitter;
+- progression/skip/reopen that violates the adopted canonical rule.
+
+### D2 Registry reference
+- missing, counterfeit, or duplicate matching reference;
+- fake Ready-shaped output without identity asset;
+- wrong Factory policy ID, wrong token name, quantity zero or quantity greater than one;
+- same datum at wrong address or wrong staking credential;
+- malformed datum, missing hashed-datum witness, wrong full BeaconTarget, wrong round/status;
+- two different Registry references in any ordering;
+- off-chain selector returning ambiguity; no first-match behavior.
+
+### D3 publisher and Value
+- wrong/absent B1 publisher signature;
+- altered `brRelayerPkh`, substituted publisher, changed target or round;
+- RegistryPublish from non-Pending or replayed Registry;
+- missing/duplicated continuing Registry output;
+- identity token removed, duplicated, burned, or replaced;
+- any reduction, inflation, or substitution of the complete Registry Value;
+- valid independent publication for two different already-open rounds.
+
+### D4 compatibility/migration
+- old Registry datum without identity token fails the new v1 authenticated-read contract;
+- no silent migration of legacy Pending/Ready states;
+- old outstanding ticket lifecycle/expiry behavior is explicit and reproducible;
+- all TypeScript/Aiken identity encodings match exact golden vectors;
+- all consumers use the same Factory namespace and round identity;
+- all deployed script hashes/reference-script identities match one reviewed manifest.
+
+No negative test may pass merely because a provider or harness rejected the transaction before Plutus execution. Evidence must distinguish construction, evaluation, ledger acceptance/rejection, and semantic assertion.
+
+## 11. Provisional implementation impact map — NOT A WRITE AUTHORIZATION
+
+This is an inventory for a future scoped task only. No path is authorized for code changes by this document.
+
+### Aiken V3 primary candidate
+- `poc/aiken-reveal-parity/lib/immortal/sync_beacon_transaction.ak` — authenticate Registry reference identity and exact target.
+- `poc/aiken-reveal-parity/lib/immortal/reveal_types.ak` — keep wire-compatible seven-field datum unless a separately approved schema decision requires otherwise; add explicitly versioned Factory/authorization types as appropriate.
+- `poc/aiken-reveal-parity/validators/reveal.ak` — bind verified Factory/Registry identity inputs to the Prize validator.
+- New Factory STT and Registry validator/mint-spend logic under the Aiken package — exact file topology to be selected after the design gates close.
+
+### Application/Adapter callers and selectors
+- `src/createRound.ts` — replace unauthenticated Pending creation only after Factory/OpenRound is qualified.
+- `src/registryFlow.ts`, `src/registryDatum.ts` — publisher-bound Publish and identity-aware serialization/builders.
+- `src/gameFlow.ts` — select by authenticated namespace/identity and full target, not numeric round alone.
+- `relayer/beaconRegistrySelection.js` — use the same identity and reject ambiguity; remains a convenience selector, not authority.
+- `src/loadValidator.ts` and generated script artifacts/configuration — rebind script topology and exact hashes only after the Factory/Registry topology is frozen.
+
+### Legacy differential reference
+- `plutus/Types.hs`, `plutus/BeaconRegistry.hs`, `plutus/PrizeValidator.hs`, and any proven Registry consumer in `plutus/MintPolicy.hs` are impact-audit/differential-reference candidates only.
+- No Haskell V2 size optimization or renewed production-candidate work is implied.
+- Any Haskell source change must be explicitly scoped to differential conformance and cannot silently supersede Aiken V3.
+
+### Evidence/workflow
+- A dedicated adversarial fixture and JEV checks must identify fake Ready, wrong/missing/duplicate identity tokens, unauthorized Factory creation, wrong target, publisher substitution, and full-Value preservation.
+- The evidence packet must bind exact source SHA, compiled Aiken script hash, Factory policy ID, Registry script hash, transaction bytes, ledger parameters, transaction IDs, UTxO transitions and artifact digests.
+
+## 12. Owner decisions required before implementation
+
+The following are not resolved by source code or test results and must not be silently chosen by an agent:
+
+1. Confirm the Factory STT + per-round identity asset as the selected uniqueness architecture, with one Factory namespace per game/deployment.
+2. Approve the exact canonical G1 mechanism that proves the frozen PRE snapshot, credential binding, lifecycle, adoption and app-config state on Cardano. This must preserve GOV-16/17/18; no privileged per-round signer or off-chain approval.
+3. Approve the exact G2 meaning of `mainchainRef`, round-to-checkpoint/anchor selection rule, Materios genesis/trust anchor, and Cardano-verifiable finality/storage-proof route.
+4. Adopt the deterministic progression/skip semantics; no operator-selected skip, arbitrary reordering, or silent reopen.
+5. Freeze B1 publisher binding and its rotation/redeployment rule for the Factory namespace.
+6. Approve the initial Factory bootstrap commitment, seed reference publication, script/token manifest, and deployment trust boundary.
+7. Approve the exact legacy Registry/ticket migration policy after a per-network live-state inventory.
+8. Confirm the D4 compatibility decision to keep the seven-field datum and carry identity in `Value`.
+9. After those design choices and independent review, issue a separate implementation authorization with exact starting SHA, branch, path allowlist, single-writer handoff, ABI/hash impact, test/evidence gates, and explicit stop conditions.
+
+## 13. Stop conditions
+
+Stop without writing code when:
+- G1 PRE snapshot authenticity/completeness or credential binding is not proved;
+- G2 target derivation/finality/storage proof is not established;
+- a proposal introduces a privileged per-round signer, publisher-controlled target, keeper allowlist, off-chain Boolean, or manual approval;
+- the Factory cannot bind the correct initial datum/address without circular script-hash dependencies;
+- token mint/burn/quantity/Value invariants are ambiguous;
+- any legacy-state migration would strand or silently trust existing tickets/Registry outputs;
+- a required change touches paths without the separate scoped handoff;
+- Aiken V3 ledger-era/cost-model/resource qualification or dependency rebinding is not complete.
+
+**Final status: ISSUE #49 REMAINS P0 / OPEN / IMPLEMENTATION BLOCKED.** The next valid engineering step is independent design review and explicit resolution of G1/G2 and the owner decisions above—not a validator patch.
