@@ -1,0 +1,847 @@
+# BeaconRegistry D1–D4 Design Readiness — 2026-12-26
+
+**Classification:** DESIGN CONSOLIDATION / READ-ONLY SOURCE AUDIT / DOCS-ONLY PROPOSAL  
+**Issue:** [#49 — Authenticated per-round BeaconRegistry identity and publisher-bound lifecycle](https://github.com/LiberoNuvola/Immortal-Protocol/issues/49)  
+**Related decision:** [#48 — Aiken V3 primary migration candidate](https://github.com/LiberoNuvola/Immortal-Protocol/issues/48)  
+**Original design baseline:** `work/immortal-green-closure @ 45d8d041e84fecd4585d4361592a7319c596173b`  
+**Latest shared-branch follow-up reviewed (test-only ABI probe):** [`work/immortal-green-closure @ eea01afb9f4ab38268cbfafe661c70193fd64c35`](https://github.com/LiberoNuvola/Immortal-Protocol/commit/eea01afb9f4ab38268cbfafe661c70193fd64c35)  
+**Implementation status:** NOT AUTHORIZED  
+**Deployment status:** NOT AUTHORIZED  
+**Scope:** This document consolidates the D1–D4 architecture and source gaps. It does not modify on-chain code, ABI, parameters, workflows, wallet state, or ledger state.
+
+---
+
+## 1. Executive disposition
+
+The Aiken V3 SyncBeacon authenticity failure is a real P0 security property failure, not a harness/setup failure. Cardano Integration Lab run #3135 was executed against commit `004c7c484a481fd134ad60da5c772e07e3dec98a`, the head of PR #68 branch `agent-b/reveal-queue-collateral-scope-fix-2026-12-25`. PR #68 was based on `work/immortal-green-closure` at `45d8d041e84fecd4585d4361592a7319c596173b`, which is also the shared-branch base recorded for this readiness audit. Thus #3135 is exact evidence for the tested PR #68 head, not a run on the later PR #70 document commit.
+
+Evidence:
+- Run [#3135](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51828899995), commit `004c7c484a481fd134ad60da5c772e07e3dec98a`.
+- Artifact ID `17867402353`, SHA-256 `159ca2e980f7911bd32f745e312ee85380be1a7cc158bc2597734a641aa9442c`.
+- Fake Ready reference: `ad6e2694327539e1134bfb328748641e7351101567142e8880ed943334c93c4f#15`.
+- Creation metadata: `registryValidatorAttached=false`, `registryValidatorExecuted=false`, `authenticatedProvenance=false`.
+- Accepted SyncBeacon transaction: `f0f2b212e9a488768dac266084b0692c7ec57bf4dc8d0f4bd8606f2ffe38ccb8`.
+- JEV: `AIKEN.SYNC_BEACON.FAKE_READY_AUTHENTICITY = FAIL`.
+
+The central design conclusion is:
+
+> A per-round identity token can prove that a Registry instance was created through the authorized Factory path. It cannot, by itself, prove that the round target was correctly selected or that the application rules authorizing that target were canonically adopted.
+
+The design therefore has three independent security layers:
+
+1. **Governance/configuration authenticity (G1):** the ledger-verifiable adopted PRE-RICH rules/configuration that authorizes the application policy and target-selection rule.
+2. **Target authenticity/canonicality (G2):** the independently verifiable derivation of the exact `BeaconTarget`, including the meaning and source of `mainchainRef`.
+3. **Registry uniqueness and lifecycle (D1–D3):** a Factory state-thread identity, one per-round identity asset, authenticated Pending creation, and token-preserving publication.
+
+D4 then defines the compatibility and migration boundary.
+
+**Overall disposition: DESIGN CANDIDATE / NOT IMPLEMENTATION-READY.** D1 has a preferred uniqueness architecture, but G1 and G2 remain blocked. D2 and D3 have clear acceptance contracts but are not implemented in the Aiken V3 package. D4's legacy-state migration policy remains open.
+
+## 2. Normative and architectural constraints
+
+The following are retained; this design does not reopen them:
+
+- Issue #48 selects the isolated **Aiken V3 package as the primary PrizeValidator migration candidate**. Haskell V2 `PrizeValidator` remains its differential reference and Haskell PrizeValidator size-optimization experiments remain frozen. This does not automatically replace the separately active Haskell V2 `BeaconRegistry` spending validator or `MintPolicy` ticket-minting policy; both remain in the current application path until separately qualified replacements/remediation are approved. The checked-in TypeScript loader also still imports the generated `prizeValidatorFactoryJson` artifact as Plutus V2; this is an unresolved dependency-rebinding/integration gap, not a reversal of the Aiken V3 decision.
+- Round execution must remain permissionless and automatic. Any eligible participant may submit a valid OpenRound transaction. The transaction submitter is not the authority.
+- No per-round privileged signer, `RoundDefinitionAuthority` PKH, B1 publisher, relayer, keeper, maintainer wallet, API, server, or manual approval may authorize OpenRound.
+- A one-shot seed may establish a Factory identity at bootstrap only. It must not create continuing admin, pause, upgrade, target-selection, mint, or recovery authority.
+- B1 publisher trust remains distinct from B3 publisher-independent canonicality. This issue's current implementation scope is B1 only; B3/G2 proof work must not be silently represented as solved by B1.
+- The seven-field `BeaconRegistryDatum` should remain unchanged if identity can be carried in `Value`. `GameRoundCommitment` remains off-chain under the current schema and must not be represented as ledger-authenticated.
+- No changes to V3 carrier, Reveal semantics, economic invariants, 500×, KA/KC/KD, EEV/USDM authority, R1/Kc, or B1 PrizePool bindings are in scope.
+
+The governance specification freezes the decision semantics: eligible ledger entities at a deterministic snapshot; linear PRE weight `V(P)=P`; direct, non-recursive, weight-conserving delegation; 25% quorum; ordinary approval strictly greater than 50% of Yes+No; abstention counts for quorum only; finite review/voting/finality windows; and separate finalization, adoption, conformance, and canonicalization. The missing work is ledger authentication and completeness, not a reason to change those rules.
+
+## 3. D1 — Per-round identity and issuance
+
+### 3.1 Preferred technical candidate: one Factory STT per deployment namespace
+
+Use one authenticated Factory state UTxO per PRE-RICH game/deployment namespace.
+
+- Bootstrap exactly one Factory thread token through a one-shot, pinned seed reference.
+- The Factory's state-thread validator/policy is the single namespace for the Factory token and per-round identity assets. An Aiken V3 multi-purpose STT design is a candidate and must be proved with actual serialization, hash, and ledger tests before adoption.
+- A successful OpenRound consumes the unique Factory state UTxO, validates the canonical application configuration and target proof, advances the Factory state, mints exactly one per-round identity token, and creates exactly one Pending Registry output carrying that token.
+- The Factory thread token quantity remains exactly one in exactly one continuing Factory state output. No duplicate, burn, substitute, or unexpected mint entry is allowed.
+- Registry UTxOs remain one-per-round and independent after creation. Only the act of opening rounds is serialized. Registry publication for already-open rounds must not require consuming the shared Factory UTxO.
+- A race between submitters is resolved by eUTXO consumption: at most one transaction can consume a given Factory predecessor. Any participant can rebuild against the new state; no keeper key or allowlist is introduced.
+
+The Factory policy ID supplies the deployment namespace. A domain-separated round token name derived from the numeric round is a candidate, but the exact encoding, hash domain, and golden vectors are not adopted by this document.
+
+This matches the compatibility constraint found in the repository: current worker/DApp selection groups Registry entries primarily by numeric round. The safe v1 boundary is therefore **one Factory/Registry namespace per game deployment**. Multiple games must not share one Factory namespace while consumers still select by numeric round alone.
+
+### 3.2 What the Factory does not prove
+
+The Factory STT proves state continuity and unique issuance within its own namespace. It does not prove:
+- that the PRE-RICH application rules were adopted through the frozen GOV lifecycle;
+- that a PRE snapshot is authentic and complete;
+- that the chosen Materios checkpoint is canonical for the round;
+- that `mainchainRef` was not selected by a caller, publisher, or keeper.
+
+The Factory must therefore consume authenticated G1 configuration and G2 target inputs. A submitter-supplied target, off-chain Haskell replay, JSON object, signed server response, bare hash, or API result is not sufficient.
+
+### 3.3 Bootstrap boundary
+
+The existing `PRE-RICH/onchain/GenesisCarrierMintPolicy.hs` is a one-shot seed-reference precedent, not an already qualified Aiken Factory implementation. It demonstrates single-use mint authorization but does not independently prove correct placement or the truth of an arbitrary initial datum.
+
+The Factory bootstrap must separately bind:
+- exact seed TxOutRef and consumed-once evidence;
+- exact Factory script/policy identity and token name;
+- exact initial Factory datum/config commitment;
+- exact Registry script credential/address pinned in that initial state;
+- exact application namespace and initial B1 trust profile;
+- reproducible deployment manifest and independent review evidence.
+
+After bootstrap the seed provides no ongoing authority. A counterfeit Factory under a different policy ID must be rejected by all consumers.
+
+**D1 disposition:** Factory STT + per-round identity in `Value` is the preferred uniqueness/replay design candidate. The opening authority and target correctness remain blocked by G1/G2; D1 is not closed.
+
+## 4. G1 dependency — Canonical application governance/configuration
+
+### 4.1 Required ledger-visible state
+
+The Factory needs a Cardano-verifiable, versioned application configuration that records at minimum:
+- Factory/game deployment namespace;
+- adopted PRE-RICH application ruleset and config commitment;
+- deterministic round progression and skip policy;
+- exact target-derivation contract/version;
+- B1 trust profile and publisher identity for the deployment;
+- predecessor/configuration version and canonical governance provenance.
+
+The Factory must read the current authenticated config state. A caller cannot select a different config, skip a lifecycle gate, or supply an arbitrary target.
+
+### 4.2 Current blocker
+
+The existing Haskell Governance engine is a chain-neutral deterministic model. It does not itself authenticate Cardano transaction credentials, prove the completeness of a historical PRE voting snapshot, or provide a canonical governance/configuration UTxO consumed by a Plutus/Aiken Factory. A replay result, event JSON, non-empty evidence reference, or off-chain signature cannot be promoted into ledger authority.
+
+The missing G1 proof obligations are:
+
+| G1 gate | Required proof | Current disposition |
+|---|---|---|
+| G1-A snapshot point | Deterministic voting-start instant → one exact Cardano point and finality rule | BLOCKED |
+| G1-B PRE census | Complete distribution of the exact PRE asset at that point, canonical entity mapping, no omissions/duplicates, reconciled total/root | PROTOTYPE / identity and completeness unresolved |
+| G1-C proof source | Authenticated certificate/proof and a Cardano-side verifier for the exact public inputs, with production trust assumptions explicit | NOT DEMONSTRATED |
+| G1-D voter/delegation identity | Snapshot entities bound to actual Cardano credentials; one effective vote and no direct/delegated double count | NOT IMPLEMENTED ON CARDANO |
+| G1-E lifecycle/config | Full frozen GOV lifecycle verified on-ledger; only finalized, adopted, conforming, canonical configuration advances | NOT IMPLEMENTED ON CARDANO |
+
+The exact historical snapshot completeness/identity mechanism is not selected. A publisher, signer committee, maintainer or off-chain indexer must not become the missing authority. If the required proof cannot be established within the intended ledger limits, OpenRound must fail closed.
+
+The governance specification's normative values remain unchanged. No lock-based voting, new committee, signer threshold, or revised quorum is implied by this document.
+
+### 4.3 Control Carrier exclusion
+
+The existing `PRE-RICH/onchain/PreRichControlCarrier.hs` requires `authoritySigned configuredAuthority` for transitions. Its singleton/value/nonce mechanics may be useful as an engineering reference, but it is not an acceptable runtime trust root for permissionless OpenRound. Reusing its signature gate would reintroduce the privileged signer that the protocol-owner direction rejected.
+
+**G1 disposition:** BLOCKED. No implementation shortcut or interim per-round signer is acceptable.
+
+## 5. G2 dependency — Deterministic and authenticated BeaconTarget
+
+### 5.1 Required target contract
+
+Before a Registry is opened, the adopted application configuration and authenticated source evidence must establish exactly one `BeaconTarget`:
+
+`(networkId, round, mainchainRef, version)`
+
+The target contract must define:
+- Materios genesis/chain identity and network;
+- what `mainchainRef` denotes (for example, block hash, anchor identifier, checkpoint/manifest commitment, or another explicitly selected object);
+- exact deterministic round → checkpoint/anchor selection;
+- target-selection rule and configuration version;
+- finality/timeout/conflict behavior;
+- exact network and Beacon version.
+
+The publisher, relayer, API, SDK default, keeper, and OpenRound submitter must not choose or rewrite these fields.
+
+### 5.2 External proof requirements
+
+A valid proof must let Cardano independently establish, directly or through a separately qualified succinct proof:
+- selected Materios header, block hash and StateRoot;
+- GRANDPA justification and the authority set/set ID valid for that justification;
+- authenticated authority-set/consensus history from the accepted trust anchor;
+- correct runtime/storage decoding version;
+- exact storage key and `AnchorRecord` under the proven StateRoot;
+- canonical relation among round, target, anchor key, root, manifest, and content;
+- freshness, replay prevention, and no conflicting canonical roots for one target.
+
+Current Materios source accepts caller-supplied `anchor_id`, `content_hash`, `root_hash`, and `manifest_hash` in `submit_anchor`; the Orynq SDK's observed `SHA256(rootHash || manifestHash)` convention is not enforced by that runtime. An arbitrary valid-looking storage record is not proof that it is the record canonically assigned to a PRE-RICH round.
+
+The target proof must also address first-submitter/round-key squatting: a deterministic storage key alone does not prevent an attacker from reserving it with an invalid record if the source runtime permits arbitrary values at that key.
+
+**G2 disposition:** BLOCKED. The meaning of `mainchainRef`, deterministic selection rule, Materios trust anchor, finality proof, and canonical key/value/round relation still require explicit protocol-owner decisions and Cardano-verifiable evidence.
+
+## 6. D2 — Canonical Registry read contract
+
+Every on-chain consumer that reads a Registry as a reference input must enforce the same canonical rule. A reference input does not execute the Registry spending validator.
+
+For a v1 Factory-backed Registry, the consumer must require:
+1. exactly one reference input at the exact configured Registry address/credential (not merely any output with a matching datum);
+2. exactly one expected per-round identity asset under the authenticated Factory policy, quantity exactly one, with no duplicate matching Registry reference;
+3. a decodable inline or witnessed hashed datum, failing closed when missing or malformed;
+4. `brRound == brTarget.round == ticket.target.round`;
+5. field-by-field equality of the complete `BeaconTarget`;
+6. the expected lifecycle state (`BeaconReady` for SyncBeacon);
+7. the complete publisher/identity binding established at OpenRound;
+8. no selection by first-match or reference-input order.
+
+Exact Address validation should include the configured Registry payment credential and any configured staking credential; payment-script-hash-only matching is not the complete address check.
+
+Off-chain selectors may pre-filter for user experience but are not authority. If they observe multiple candidates, they must report an ambiguity rather than choose one.
+
+### Current source gaps
+
+- Aiken `sync_beacon_transaction.ak` filters Registry references by payment script hash and requires exactly one matching reference; it decodes inline/hashed datum fail-closed. It does not inspect a Factory identity asset or authenticate Registry provenance.
+- Aiken `reveal.ak` is parameterized by Registry script hash and Oracle identity/publisher inputs; the package currently has no Aiken Registry Factory, Registry spending validator, or replacement minting policy.
+- `src/mint.ts` selects a Pending Registry candidate by round/status before adding that UTxO as a reference input. It has an optional client-side `RELAYER_PKH` consistency check, but neither selection nor that check authenticates provenance on-chain.
+- `plutus/MintPolicy.hs::readRegistry` is an **active ticket-minting consumer in the current Haskell V2 path**: it scans reference inputs and returns the datum from the first input matching the configured Registry payment script hash. It does not require exactly one matching reference or a Factory identity asset. `newPrizeDatumValid` then checks Pending status and the complete target/round relation against the new PrizeDatum, but inherits the first-match and missing-provenance weaknesses.
+- This MintPolicy path is still loaded by `src/loadValidator.ts` from `mintPolicyFactoryJson` and constructed/used by `src/mint.ts`. Issue #48 qualifies the Aiken V3 PrizeValidator candidate; it does **not** by itself migrate or replace this MintPolicy.
+- `src/gameFlow.ts` also selects a Registry by numeric round/status before SyncBeacon; the Aiken spending predicate is a separate on-chain boundary and must authenticate the identity independently.
+- `relayer/beaconRegistrySelection.js` groups Pending entries by numeric target round and rejects duplicate numeric rounds, but has no authenticated Factory/game namespace. The active `relayer/relayer.js` uses this selector and retrieves Materios observations through a configured external endpoint.
+- `plutus/PrizeValidator.hs::readRegistry` is the Haskell V2 differential source for the Aiken PrizeValidator qualification under Issue #48. However, the checked-in DApp loader still imports `prizeValidatorFactoryJson` and constructs a Plutus V2 Prize validator in the existing TypeScript application path. That old generated-artifact wiring must be replaced/rebound only when the Aiken migration gates close; its presence is not approval to resume Haskell size optimization. It must also not be confused with the separately active Haskell V2 MintPolicy path.
+
+**D2 disposition:** contract specified; Aiken V3 implementation and complete consumer inventory/update are not done.
+
+## 7. D3 — Authenticated Pending creation and publisher-bound publication
+
+### 7.1 OpenRound output
+
+The Factory's accepted OpenRound transition must atomically:
+- consume exactly one valid Factory state input;
+- verify the current adopted G1 configuration and G2 target proof;
+- enforce the protocol-defined next-round/progression rule;
+- preserve exactly one Factory STT token in exactly one continuing Factory output;
+- mint exactly one new per-round identity token;
+- create exactly one Pending Registry output at the exact Registry script credential/address pinned by Factory state;
+- put the new identity token in that Registry output with quantity exactly one;
+- set the seven existing datum fields from the authenticated target and Factory's B1 profile, including the configured publisher identity;
+- reject any extra Registry output, duplicate token, wrong target, wrong publisher, wrong state version, or unauthorized mint.
+
+The submitter remains permissionless. There is no separate per-round signer.
+
+### 7.2 RegistryPublish transition
+
+RegistryPublish must:
+- consume exactly one authenticated Registry input carrying exactly one expected per-round identity token;
+- require the existing B1 publisher authorization for the already-fixed Registry datum;
+- preserve the complete Registry `Value`, including the identity token, from input to the sole continuing Registry output;
+- preserve the exact Registry address and immutable round/target/publisher identity fields;
+- enforce Pending → Ready only, no duplicate continuation, no token loss, no extra matching Registry output;
+- retain the existing B1 beacon derivation and non-empty receipt/context checks;
+- reject publisher substitution, copied or changed round, and any reduced/inflated/substituted Value.
+
+The B1 publisher is bound when OpenRound creates the token-bearing Pending output. RegistryPublish cannot change that identity. For the initial v1 deployment, publisher rotation must not be silently performed through a mutable off-chain setting; it requires an explicitly versioned and authorized configuration/deployment transition.
+
+A Factory reference input may be used to bind RegistryPublish to the configured Factory state, but it must be exactly authenticated and must not serialize publication by consuming the Factory state. The final choice between immutable Factory publisher parameters and a reference to a versioned Factory/config state is a D3/D4 design detail requiring review; neither may create a publisher's authority to select the target or open rounds.
+
+### Current source gaps
+
+- `src/createRound.ts` currently creates Pending through an ordinary `payToContract`; the source itself records that initial creation is not constrained by an on-chain initialization validator.
+- Haskell `BeaconRegistry.hs` is still the Registry spending validator loaded by the current application path: `src/loadValidator.ts` imports `beaconRegistry.plutus.json`, `src/createRound.ts` derives its address, and `src/registryFlow.ts` attaches it for Pending → Ready publication. The validator has no authenticated Factory/OpenRound initialization. It checks Pending, B1 relayer signature and beacon derivation, and finds a sole continuing datum at its own address; it does not authenticate a per-round identity token or enforce complete `Value` equality.
+- `relayer/registryPublisher.js` and `relayer/relayer.js` build/submit RegistryPublish transactions. The lower-level builder currently forwards `registryUtxo.assets` into the continuation output, but this off-chain copy is not an on-chain Value-preservation predicate. `relayer/beaconProvider.js` only fetches/validates hex-shaped `mcHash` and `materiosContext` from a configured endpoint; it does not prove Materios finality or canonical target selection.
+- `plutus/MintPolicy.hs` is still the Haskell V2 minting policy factory used for ticket issuance. Its `readRegistry` selects the first matching Registry reference by payment script hash; the mint predicate checks Pending status and target/round but has no Factory identity-token requirement or unique-reference guard.
+- `src/registryFlow.ts` includes the seven-field datum and off-chain GameRoundCommitment checks; it expressly acknowledges that GameRoundCommitment is not authenticated by the current on-chain datum/validator.
+- Therefore Factory issuance, RegistryPublish authentication/Value conservation, and mint-time Registry authentication are separate requirements. Neither the active Haskell V2 Registry/Mint scripts nor the isolated Aiken PrizeValidator prototype can be treated as a completed Factory-backed lifecycle.
+
+**D3 disposition:** design contract specified; implementation absent. Haskell V2 `PrizeValidator` is the differential reference for Issue #48; Haskell V2 `BeaconRegistry` and `MintPolicy` remain active script boundaries that Issue #49 must explicitly secure or replace under a separately scoped qualification path.
+
+## 8. D4 — Datum, versioning, migration, and deployment identity
+
+### 8.1 Preferred compatibility boundary
+
+Keep the existing seven-field `BeaconRegistryDatum` unchanged and carry the authenticated per-round identity in `Value`.
+
+Benefits:
+- no extra datum field is needed merely to identify the Registry instance;
+- the Registry policy ID provides the deployment namespace;
+- the asset name distinguishes the round within that namespace;
+- the full `BeaconTarget` continues to be checked field-by-field;
+- the existing `GameRoundCommitment` limitation remains explicit rather than being presented as authenticated state.
+
+The policy/token encoding must be versioned and domain-separated, with shared TypeScript/Aiken golden vectors and an exact script/hash manifest. No token-name formula or script parameter set is fixed by this document.
+
+### 8.2 Script-hash dependency/circularity
+
+A candidate acyclic construction is:
+1. build the Factory STT validator/policy without parameterizing it by the resulting Registry script hash;
+2. derive the Factory policy ID from that artifact;
+3. construct the Registry validator using the Factory policy ID as its identity namespace;
+4. derive the Registry script hash/address;
+5. bind that Registry credential in the authenticated initial Factory datum;
+6. parameterize the Aiken Prize validator and all consumers with the resulting Registry hash and Factory identity.
+
+The Factory's Registry address is stored in its authenticated state rather than included as a parameter in the Factory script hash, avoiding a direct Factory-hash ↔ Registry-hash cycle. This is a proposed topology, not yet validated by Aiken compilation, serialization or deployment tests.
+
+All dependent script hashes and references must be rebound atomically in the implementation manifest: Prize validator, B1 Pool, MintPolicy, reference scripts, Adapter/DApp consumers, Registry address, Factory policy ID and any deployment references. No mixed old/new hashes or stale script-reference UTxOs are acceptable.
+
+### 8.3 Legacy Registry/ticket state
+
+A Registry UTxO without the authenticated Factory identity token must not qualify as a v1 authenticated Registry.
+
+No trustless in-place migration has been demonstrated for old Pending/Ready entries. Ordinary payment initialization was the source of the current weakness; accepting an old datum as authenticated or retroactively adding a token without a separately proven issuance path would reintroduce it.
+
+Before any rollout, inventory every affected network and classify:
+- old Pending Registry UTxOs;
+- old Ready Registry UTxOs;
+- outstanding tickets referencing those entries;
+- applicable old Prize script hashes and expiry/settlement paths;
+- whether any old entry or ticket has already been published/consumed.
+
+The migration policy must then explicitly specify per class whether the old path is retired, allowed only under a bounded legacy rule, terminally settled/expired, or handled by a separately authenticated migration. No option is selected here. Do not silently strand outstanding tickets, and do not silently trust old Registry outputs.
+
+**D4 disposition:** datum-preserving identity-in-Value is preferred; token/version/script-hash binding and legacy migration remain OPEN.
+
+## 9. Consolidated D1–D4 status matrix
+
+| Area | Preferred design | Evidence/state | Readiness |
+|---|---|---|---|
+| D1 uniqueness | Factory STT + one round identity asset per Factory namespace | Prior design analysis; not implemented in Aiken | CANDIDATE |
+| G1 authority | Ledger-verifiable adopted PRE-RICH config; no privileged round signer | Haskell model exists; no Cardano-verifiable governance/config UTxO or complete PRE snapshot proof | BLOCKED |
+| G2 target | Deterministic, Cardano-verifiable BeaconTarget and Materios finality/storage proof | Target rule and on-chain proof not established | BLOCKED |
+| D2 read | Exact Registry identity asset + exact address + unique reference + full target/status checks | Aiken uniqueness guard exists; identity authentication absent | NOT IMPLEMENTED |
+| D3 create/publish | Factory-authenticated Pending creation; publisher-bound token-preserving Publish | Pending is ordinary payment; active Haskell Registry validator and MintPolicy have no Factory identity-token checks or authenticated Factory initialization | NOT IMPLEMENTED |
+| D4 migration | Seven-field datum retained; identity in Value; versioned hashes; explicit legacy policy | Migration and rollout policy unresolved | OPEN |
+
+## 10. Acceptance and adversarial test matrix
+
+A future implementation must test the following on the exact candidate SHA and with actual Aiken V3/ledger artifacts.
+
+### Bootstrap and Factory
+- wrong, missing, or already-consumed seed;
+- wrong Factory script/policy ID, token name, quantity, or placement;
+- counterfeit Factory under another policy;
+- wrong initial datum/config commitment or Registry address;
+- duplicate Factory thread token, missing continuation, duplicate continuation;
+- unauthorized mint entry, burn, token substitution, altered Value;
+- unauthorized/stale governance config or predecessor;
+- concurrent OpenRound transactions against one Factory predecessor.
+
+### Round identity and target
+- same round opened twice; duplicate/replayed permit or proof;
+- wrong network, round, mainchain reference, version, application namespace or config version;
+- invalid/stale Materios header, wrong StateRoot, missing/invalid GRANDPA justification, wrong authority set/set ID;
+- malformed/wrong storage key, invalid proof, changed AnchorRecord, noncanonical anchor ID/value relation;
+- front-run/squat of a round-derived Materios key;
+- target selected by caller, publisher, API, SDK, keeper or submitter;
+- progression/skip/reopen that violates the adopted canonical rule.
+
+### D2 Registry reference — all on-chain readers
+- missing, counterfeit, or duplicate matching reference;
+- fake Ready-shaped output without identity asset;
+- wrong Factory policy ID, wrong token name, quantity zero or quantity greater than one;
+- same datum at wrong address or wrong staking credential;
+- malformed datum, missing hashed-datum witness, wrong full BeaconTarget, wrong round/status;
+- two different Registry references in any ordering;
+- off-chain selector returning ambiguity; no first-match behavior.
+
+### Ticket mint / current Haskell V2 MintPolicy reader
+- a counterfeit Pending Registry with matching numeric round and target but no Factory identity token must not permit ticket mint;
+- a valid Pending Registry plus a second conflicting Registry reference must fail in both reference-input orders; first-match selection is forbidden;
+- multiple Registry refs with the same round but different `mainchainRef`, network, version, or publisher must fail closed;
+- wrong Registry credential, missing datum witness, duplicated/missing identity token, or wrong quantity must reject the mint;
+- client-side `RELAYER_PKH` checks may improve UX but must not be required for or substitute for the on-chain decision;
+- on failure, no Ticket NFT, Treasury payment, PrizePool reservation, or partial economic output may be created.
+
+### D3 RegistryPublish — active Haskell V2 validator until replaced
+- RegistryPublish must preserve the identity asset and the complete input `Value` in the sole continuing output, even though the current relayer builder already copies the input assets;
+- all negative cases must reach the Registry validator/ledger predicate rather than being classified only by a client-side builder.
+
+### D3 publisher and Value
+- wrong/absent B1 publisher signature;
+- altered `brRelayerPkh`, substituted publisher, changed target or round;
+- RegistryPublish from non-Pending or replayed Registry;
+- missing/duplicated continuing Registry output;
+- identity token removed, duplicated, burned, or replaced;
+- any reduction, inflation, or substitution of the complete Registry Value;
+- valid independent publication for two different already-open rounds.
+
+### D4 compatibility/migration
+- old Registry datum without identity token fails the new v1 authenticated-read contract;
+- no silent migration of legacy Pending/Ready states;
+- old outstanding ticket lifecycle/expiry behavior is explicit and reproducible;
+- all TypeScript/Aiken identity encodings match exact golden vectors;
+- all consumers use the same Factory namespace and round identity;
+- all deployed script hashes/reference-script identities match one reviewed manifest.
+
+No negative test may pass merely because a provider or harness rejected the transaction before Plutus execution. Evidence must distinguish construction, evaluation, ledger acceptance/rejection, and semantic assertion.
+
+## 11. Provisional implementation impact map — NOT A WRITE AUTHORIZATION
+
+This is an inventory for a future scoped task only. No path is authorized for code changes by this document.
+
+### Aiken V3 primary candidate
+- `poc/aiken-reveal-parity/lib/immortal/sync_beacon_transaction.ak` — authenticate Registry reference identity and exact target.
+- `poc/aiken-reveal-parity/lib/immortal/reveal_types.ak` — keep wire-compatible seven-field datum unless a separately approved schema decision requires otherwise; add explicitly versioned Factory/authorization types as appropriate.
+- `poc/aiken-reveal-parity/validators/reveal.ak` — bind verified Factory/Registry identity inputs to the Prize validator.
+- New Factory STT and Registry validator/mint-spend logic under the Aiken package — exact file topology to be selected after the design gates close.
+
+### Application/Adapter callers and selectors
+- `src/createRound.ts` — replace unauthenticated Pending creation only after Factory/OpenRound is qualified.
+- `src/registryFlow.ts`, `src/registryDatum.ts` — publisher-bound Publish and identity-aware serialization/builders.
+- `src/gameFlow.ts` — select by authenticated namespace/identity and full target, not numeric round alone.
+- `relayer/beaconRegistrySelection.js` — use the same identity and reject ambiguity; remains a convenience selector, not authority.
+- `src/loadValidator.ts` and generated script artifacts/configuration — rebind script topology and exact hashes only after the Factory/Registry topology is frozen.
+
+### Active Haskell V2 compatibility/security path — NOT replaced by Issue #48
+- `plutus/BeaconRegistry.hs` remains the current RegistryPublish spending validator used by `src/registryFlow.ts`; `plutus/Types.hs` remains its seven-field wire schema.
+- `plutus/MintPolicy.hs::readRegistry` is a confirmed Registry reader in the active ticket-minting policy loaded by `src/loadValidator.ts` and used by `src/mint.ts`. It needs an explicit security/conformance disposition under Issue #49; Issue #48's Aiken PrizeValidator qualification does not replace it.
+- `src/loadValidator.ts` still imports `prizeValidatorFactoryJson` and exposes/builds the legacy Haskell-generated Plutus V2 Prize validator. This current checked-in application wiring remains a dependency-rebinding gap under Issue #48. It does not change Aiken V3's status as the primary migration candidate or justify new Haskell optimization work.
+- Until separately qualified replacements are approved and all dependent hashes/references are rebound, tests and implementation planning must account for these active/legacy Haskell V2 script boundaries. No new Haskell size optimization is implied or authorized.
+
+### Legacy differential reference
+- `plutus/PrizeValidator.hs` and its `readRegistry` path remain the Haskell V2 differential reference for the Aiken V3 PrizeValidator candidate under Issue #48.
+- Any Haskell source change must be explicitly scoped: Registry/MintPolicy remediation or differential fixtures are not a license to resume Haskell PrizeValidator size optimization or silently supersede Aiken V3.
+
+### Application, Adapter and relayer integration
+- `src/createRound.ts` currently creates unauthenticated Pending by ordinary payment; it must eventually be replaced by permissionless Factory OpenRound.
+- `src/registryFlow.ts` serializes/publishes the seven-field Registry datum; `src/registryDatum.ts` is the canonical TypeScript encoding helper and deliberately drops off-chain-only GameRoundCommitment.
+- `src/mint.ts` selects Pending by round/status and carries an optional publisher consistency check; update for Factory identity but never treat it as authority.
+- `src/gameFlow.ts` selects Ready by numeric round/status for SyncBeacon; update for identity/namespace and full target.
+- `relayer/relayer.js` polls/selects Pending Registry entries and orchestrates Materios observation/publication; `relayer/beaconRegistrySelection.js` is its pure candidate selector.
+- `relayer/registryPublisher.js` constructs RegistryPublish and currently forwards the input assets; on-chain equality must still be enforced.
+- `relayer/beaconProvider.js` fetches external observation fields only; `src/beacon.ts` mirrors deterministic Beacon encoding/derivation but does not authenticate the external source.
+- `src/loadValidator.ts`, `plutus/export/Export.hs`, `src/plutusScripts/beaconRegistry.plutus.json`, and `src/plutusScripts/mintPolicyFactory.plutus.json` bind/export/load the current script topology and must be updated/rebound only under a reviewed script-hash/ABI plan.
+- `scripts/predeploy-check.mjs` verifies exported artifact presence/envelopes and must be included in artifact-manifest impact analysis.
+- The consumer inventory is materially improved by this pass but remains provisional until repository-wide symbol/call-site and deployment-reference audit is completed before implementation.
+
+### Evidence/workflow
+- A dedicated adversarial fixture and JEV checks must identify fake Ready, wrong/missing/duplicate identity tokens, unauthorized Factory creation, wrong target, publisher substitution, and full-Value preservation.
+- The evidence packet must bind exact source SHA, compiled Aiken script hash, Factory policy ID, Registry script hash, transaction bytes, ledger parameters, transaction IDs, UTxO transitions and artifact digests.
+
+## 12. Owner decisions required before implementation
+
+The following are not resolved by source code or test results and must not be silently chosen by an agent:
+
+1. Confirm the Factory STT + per-round identity asset as the selected uniqueness architecture, with one Factory namespace per game/deployment.
+2. Approve the exact canonical G1 mechanism that proves the frozen PRE snapshot, credential binding, lifecycle, adoption and app-config state on Cardano. This must preserve GOV-16/17/18; no privileged per-round signer or off-chain approval.
+3. Approve the exact G2 meaning of `mainchainRef`, round-to-checkpoint/anchor selection rule, Materios genesis/trust anchor, and Cardano-verifiable finality/storage-proof route.
+4. Adopt the deterministic progression/skip semantics; no operator-selected skip, arbitrary reordering, or silent reopen.
+5. Freeze B1 publisher binding and its rotation/redeployment rule for the Factory namespace.
+6. Approve the initial Factory bootstrap commitment, seed reference publication, script/token manifest, and deployment trust boundary.
+7. Approve the exact legacy Registry/ticket migration policy after a per-network live-state inventory.
+8. Confirm the D4 compatibility decision to keep the seven-field datum and carry identity in `Value`.
+9. Record the separate migration/security disposition for the currently loaded Haskell V2 `BeaconRegistry` and `MintPolicy`, and rebind the legacy TypeScript loader away from its Haskell-generated PrizeValidator artifact only when the Aiken V3 qualification/dependency gates are closed.
+10. After those design choices and independent review, issue a separate implementation authorization with exact starting SHA, branch, path allowlist, single-writer handoff, ABI/hash impact, test/evidence gates, and explicit stop conditions.
+
+## 13. Stop conditions
+
+Stop without writing code when:
+- G1 PRE snapshot authenticity/completeness or credential binding is not proved;
+- G2 target derivation/finality/storage proof is not established;
+- a proposal introduces a privileged per-round signer, publisher-controlled target, keeper allowlist, off-chain Boolean, or manual approval;
+- the Factory cannot bind the correct initial datum/address without circular script-hash dependencies;
+- token mint/burn/quantity/Value invariants are ambiguous;
+- any legacy-state migration would strand or silently trust existing tickets/Registry outputs;
+- a required change touches paths without the separate scoped handoff;
+- Aiken V3 ledger-era/cost-model/resource qualification or dependency rebinding is not complete.
+
+**Final status: ISSUE #49 REMAINS P0 / OPEN / IMPLEMENTATION BLOCKED.** The next valid engineering step is independent design review and explicit resolution of G1/G2 and the owner decisions above—not a validator patch.
+
+
+---
+
+## 10. Follow-up evidence — Cardano Integration Lab #3138 / #3139 (2026-12-26)
+
+**Purpose:** append exact local-Yaci evidence and its limits to this design-readiness record. This is a documentation-only update. It does not authorize or implement D1–D4, change the seven-field datum, alter any script/ABI, change Issue #48's Aiken V3 direction, or open a deployment path.
+
+### 10.1 BeaconRegistry V2 — permissionless Pending and RegistryPublish boundaries (E3)
+
+Cardano Integration Lab [#3138](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51888233074) ran the B0 trace against shared-branch HEAD `e2130972965515112c38f75e741d61881b2cefcb`. Step 31, `Execute B0 BeaconRegistry adversarial Yaci ledger characterization`, completed successfully. The trace source is `audit/cardano-integration/beacon-registry-adversarial-ledger-trace.ts`; it explicitly uses synthetic local-devnet data and ordinary wallet payments for the initial Registry outputs.
+
+The retained log evidence identifies these accepted, confirmed local-Yaci transitions:
+
+- Bootstrap transaction `00d9be9612d6a8f22759cc33002edf93d302cd48b62d74360273ddbce3ac3968` created three distinct Pending Registry outputs through ordinary payments, with no Registry minting policy, Registry spend, or authenticated deployment authority. The competing Pending output remained unspent after publication of another instance.
+- `RegistryPublish` value-delta transaction `4022fc8aa40ea12db9e1fe53ba236b840a7b7b7b70b7712f0def4305fa6d6bd8` was accepted. The trace starts with 6,000,000 lovelace in the Pending Registry output and confirms a Ready continuation with 5,000,000 lovelace, while returning the removed 1,000,000 lovelace to the signing wallet. The whole transaction is balanced; the missing invariant is preservation of the Registry output Value.
+- `RegistryPublish` round-mismatch transaction `886a82d998569fc6e45aec426b24c9c3ccecc9b19e78fc3078ece29bedfbf680` was accepted. Its Ready continuation preserves `brRound = target.round - 1` while the embedded `BeaconTarget.round` remains `target.round`.
+- The creator-nominated relayer key was the same key used to sign publication. This proves only that the creator can nominate a key and that key can publish; it does not prove that the nominated publisher was authorized by an independent protocol authority.
+
+These are **E3 local-Yaci ledger characterizations** of the current Haskell V2 Registry path, not Preprod/Mainnet evidence. They establish permissionless competing Pending creation, creator-selected publisher authority, acceptance of a balanced Registry Value reduction, and acceptance of a Registry/target round mismatch in the tested fixture. They do not prove payout extraction or any production deployment's current UTxO topology.
+
+### 10.2 Aiken V3 SyncBeacon — unauthenticated Ready reference remains E3
+
+The same run #3138 completed step 47, `Execute Aiken V3 SyncBeacon adversarial local-Yaci characterization`. The test emitted 14 cases and reported:
+
+- Evidence ID: `d0a8727bd19686c9ee430cee6fb652100e3b4ec5dee88e805141aa47f2112c1d`.
+- The `fake-ready-ordinary-payment` case was **accepted by the native local ledger**, transaction `6349bc81d7ee7b62410968d861bb2e19bb3a8362a20496f6d5b45eb9aba9871b`.
+- `fakeReadyAccepted = true`.
+- `multipleRegistryReferencesAccepted = false`; invalid Registry reference, duplicate structure, immutable-commitment mutation, and continuing-Value mutation were also reported false for these fixtures.
+- Security finding: `UNAUTHENTICATED_READY_REFERENCE_ACCEPTED_BY_AIKEN_SYNCBEACON`; `deploymentGateClosed = true`.
+
+This is a specific **E3 authenticity failure**: the Aiken V3 SyncBeacon path accepted a Ready-shaped reference created by ordinary payment without executing BeaconRegistry and without authenticated provenance. The duplicate-reference checks are working for the tested cases; uniqueness alone does not authenticate the sole reference. The result is limited to the exact local-Yaci fixture and does not establish a deployed Registry identity or publisher authority.
+
+The run tested `e213097...`. The subsequent shared-branch commit `580c16eec77f9f78fcbd6ad4027cfa3c78ab437c` changed only `audit/cardano-integration/mint-policy-registry-first-match-ledger-trace.ts` and `audit/cardano-integration/revealReferenceScripts.ts`; it did not change the Aiken SyncBeacon source. Exact-head recharacterization is still tracked in run #3139.
+
+### 10.3 Haskell V2 MintPolicy first-match — CEK finding versus ledger evidence
+
+The compiled Haskell adversarial CEK tests in #3138 printed these source-level execution characterizations:
+
+- two matching Pending Registry references are accepted and the first is used;
+- valid-then-conflicting references are accepted because the second reference is ignored;
+- conflicting-then-valid references are rejected, showing order dependence.
+
+These are **CEK characterization results**, not native-ledger submission evidence.
+
+The dedicated Yaci step 32, `Execute Haskell MintPolicy Registry first-match Yaci characterization`, failed before transaction submission. Ogmios/Yaci returned HTTP 400 during evaluation with `Could not unlift a value: Type mismatch: expected: bytestring; actual: data` in the Mint purpose. The run summary therefore left both `MINT_POLICY_REGISTRY_REFERENCE_AMBIGUITY_ACCEPTED` and `MINT_POLICY_REGISTRY_ORDER_DEPENDENCE_ACCEPTED` as `unknown`. No Haskell MintPolicy ledger acceptance/rejection is established by that step. Classify it as **HARNESS_OR_SETUP_FAILURE / NO LEDGER VERDICT**, not as confirmation or refutation of the first-match issue.
+
+The run's evidence artifact was ID `17889446555`, SHA-256 `caaa11fc64ee858a681a7fe6e27a17e7ad0dfa3bf2e9a536c0bd3bb7685f18d1`. Run #3138 was later cancelled after the shared branch advanced; the completed step outputs above remain scoped to its exact tested HEAD.
+
+### 10.4 Exact-head rerun #3139
+
+Cardano Integration Lab [#3139](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51889465500) is testing shared-branch HEAD `580c16eec77f9f78fcbd6ad4027cfa3c78ab437c`. At the time of this documentation refresh:
+
+- setup, fresh Plutus artifact generation, universal economic portability vectors, Claim source conformance, compiled MintPolicy Counter-lookalike CEK, Yaci Store readiness, Ogmios qualification, wallet derivation, cluster observation, Aiken Reveal build/publication, Reveal ledger twins, and the ledger smoke transaction had completed successfully;
+- B0 BeaconRegistry Yaci characterization step 31 completed successfully on the new HEAD;
+- Haskell MintPolicy first-match step 32 failed again; the workflow had advanced to Aiken V3 Reveal preflight at step 36;
+- the full job was still in progress, its artifact was not yet present, and the failed step's new log was not yet retrievable. Its exact failure cause and ledger boundary therefore remain unclassified pending the completed run log.
+
+Do not infer that the #3139 failure has the same root cause as #3138 until the new step log is available. Do not treat skipped downstream steps as negative ledger results.
+
+### 10.5 Design disposition and next gates
+
+These results strengthen the evidence for Issue #49 but do not change its authorization boundary:
+
+1. D1 remains a **design candidate**, not an implemented or approved Factory.
+2. D2 still needs an authenticated RegistryPublish transition with identity-token continuity and full Registry Value preservation.
+3. D3 still needs every active mint/consume reader to authenticate the exact per-round identity, not merely select the first or sole script-address match.
+4. G1 canonical governance/configuration authenticity and G2 deterministic target authenticity remain independent blockers.
+5. D4 legacy-state and script-hash migration remain open.
+
+The checked-in Haskell V2 `BeaconRegistry` and `MintPolicy` remain active application boundaries; Issue #48's Aiken V3 PrizeValidator migration candidate does not replace them. **Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.** The above local-Yaci results authorize no validator patch, ABI change, deployment, Preprod/Mainnet transaction, signing, or migration.
+
+
+
+### 10.6 Aiken V3 SyncBeacon — exact source-level reason for fake-Ready acceptance
+
+Reviewed against shared branch `work/immortal-green-closure @ 580c16eec77f9f78fcbd6ad4027cfa3c78ab437c`:
+
+- `poc/aiken-reveal-parity/lib/immortal/sync_beacon_transaction.ak`, blob `521c652e4f465080863bcbd78864baf9b39037d0`:
+  - `registry_reference_matches()` checks only that a reference input's payment credential equals `Script(registry_hash)`.
+  - `read_registry()` filters matching reference inputs, requires exactly one, and decodes its datum as `BeaconRegistryDatum`. This correctly rejects zero or multiple matches, but provides no proof that the output was created by executing BeaconRegistry or by an authorized Factory.
+  - `sync_output_matches()` then checks `BeaconReady`, round equality, exact `BeaconTarget`, non-empty beacon bytes, and equality of the copied beacon/receipt fields.
+  - `sync_beacon_transaction_is_valid()` checks one own Prize input, the unique matching Registry reference, one continuing Prize output, datum consistency, and exact Prize Value continuity. It has no Registry identity asset/policy check, Factory state-thread proof, authenticated creation token, or other provenance predicate.
+- `poc/aiken-reveal-parity/validators/reveal.ak`, blob `273ebc541aa1b91cb5c49516da8d05aa6b7e1659`, passes the parameterized `registry_script_hash` to this function. That parameter pins *where* to read; it does not prove *how* a particular UTxO at that address was created.
+- `audit/cardano-integration/aiken-sync-beacon-ledger-trace.ts`, blob `eda93eb049cda6c9a515facc110640bba22b6903`, deliberately bootstraps the `fake-ready-positive` datum through an ordinary wallet `pay.ToContract` to the genuine Registry script address. The test records `registryValidatorAttached=false`, `registryValidatorExecuted=false`, and `authenticatedProvenance=false`. The accepted case therefore isolates the exact missing predicate; it is not caused by a wrong script credential, malformed datum, duplicate references, or a bypass of the Prize validator.
+
+**Root-cause classification:** the V3 candidate authenticates Registry *address/credential and datum shape/content*, but not Registry *instance provenance*. A Cardano script address does not itself force every output sent to that address to have been produced by running the script. An ordinary payment can create a UTxO at that address with an arbitrary datum; the spending validator is evaluated only when that UTxO is later spent. A single fake Ready UTxO can therefore pass the current SyncBeacon reader even while the duplicate-reference and datum-consistency checks work.
+
+**Design implication:** D1 must bind each round to an authenticated per-round identity created through the authorized, permissionless Factory lifecycle; D3 must require that identity in every active Registry consumer, including Aiken V3 SyncBeacon and the still-active Haskell V2 MintPolicy/BeaconRegistry paths until they are explicitly replaced or qualified. The identity mechanism must reject both a fake Ready output with no identity asset and a counterfeit Factory/identity namespace. It does not by itself close G1 governance/configuration authenticity or G2 target authenticity/canonicality.
+
+This is an E0 source-level explanation of the E3 local-Yaci acceptance already recorded in §10.2. It does not authorize implementation, datum/ABI changes, script parameterization, deployment, or migration. The existing D1–D4 design remains a candidate only; Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.
+
+
+### 10.7 Final exact-head disposition — Integration Lab #3139 (2026-12-26)
+
+Run [#3139](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51889465500) completed on the exact shared-branch HEAD `580c16eec77f9f78fcbd6ad4027cfa3c78ab437c`. Overall workflow conclusion: **FAILURE**, with exactly one failed step: step 32, `Execute Haskell MintPolicy Registry first-match Yaci characterization`. This section supersedes the provisional in-progress description in §10.4. The completed step outcomes remain scoped to this exact commit and ephemeral local devnet.
+
+#### B0 BeaconRegistry — reproduced on the new exact HEAD (E3)
+
+Step 31 completed successfully and emitted `BEACON_REGISTRY_B0_YACI_OUTCOME=success`:
+
+- Bootstrap transaction: `557b46272069b149ce0806c5cd7397721af766b4eeb1c230dbab1f8d730031e5`.
+- Accepted `RegistryPublish` value-delta transaction: `919d2a07afb1b4b1e94d08fa3406fa3497410fcbb01321fc43e1ca854777b21a`.
+- Accepted `RegistryPublish` round-mismatch transaction: `01f8aa10f9d714e0935b793e5a2c9380a3263aba943a619af1e038af39e26387`.
+- The competing Pending Registry UTxO remained unspent.
+- Registry continuation Value changed from `6,000,000` to `5,000,000` lovelace; the removed `1,000,000` lovelace was returned to the signing wallet. This is a balanced transaction, but the Registry state itself does not preserve its full Value.
+- The round-mismatch case retained `brRound = target.round - 1` while the embedded target retained `target.round`.
+
+This is a second **E3 local-Yaci reproduction** of permissionless competing Pending creation, publisher-selected publication, Registry continuation Value reduction, and Registry/target round mismatch. It is not Preprod/Mainnet evidence and does not establish payout extraction or any deployed instance's topology.
+
+#### Aiken V3 SyncBeacon — exact-head fake Ready accepted (E3)
+
+Step 47 completed with `aikenSyncBeacon=CHARACTERIZATION_COMPLETED`, 14 cases and `harnessComplete=true`:
+
+- Evidence ID: `a95f2b147d07fdb99428671b871b7118553b6e8efd152523e255875d2d29ca03`.
+- The `fake-ready-ordinary-payment` transaction was accepted by local Yaci: `cf98467c5c85a9b26ac8c59bb0b318387ba3393bc6e97db3850d4cac7edfb48a`.
+- `fakeReadyAccepted=true`; the other tested properties were false: multiple Registry references, invalid Registry reference, duplicate structure, immutable-commitment mutation, and continuing-Value mutation.
+- Security finding: `UNAUTHENTICATED_READY_REFERENCE_ACCEPTED_BY_AIKEN_SYNCBEACON`; `deploymentGateClosed=true`.
+
+The exact-head rerun therefore confirms that the single Ready-shaped output at the genuine Registry script address can be created through an ordinary wallet payment and accepted as a SyncBeacon reference without executing BeaconRegistry or proving authenticated Registry provenance. The duplicate-reference and datum/Value checks remain effective for the tested cases; they do not authenticate the sole reference. §10.6 records the source-level cause and the D1/D3 implication.
+
+#### Haskell V2 MintPolicy first-match — still no ledger verdict
+
+Step 32 failed during Ogmios evaluation, before submission. The response identified the Mint purpose and reported:
+
+`Could not unlift a value: Type mismatch: expected: bytestring; actual: data`
+
+The CEK expression compared a bytestring constant with a Data-wrapped byte string. This is an evaluator/parameter-ABI failure, not a transaction accepted or rejected by the Cardano ledger. The run registry consequently records:
+
+- `MINT_POLICY_REGISTRY_YACI_OUTCOME=failure`
+- `MINT_POLICY_REGISTRY_REFERENCE_AMBIGUITY_ACCEPTED=unknown`
+- `MINT_POLICY_REGISTRY_ORDER_DEPENDENCE_ACCEPTED=unknown`
+
+The failure signature is the same class as #3138, but the current exact-head log is the evidence for #3139. The shared-branch reference-script CBOR binding change did not remove the remaining parameter/Data type mismatch. The CEK source-level first-match cases remain characterization only. **Do not report Haskell V2 MintPolicy ambiguity or order dependence as ledger-reproduced.** Classify step 32 as `HARNESS_OR_SETUP_FAILURE / NO LEDGER VERDICT`.
+
+#### Other exact-head outcomes and skipped gates
+
+The following local tests completed successfully on this exact run:
+
+- TypeScript serial golden vectors (step 5) and compiled Plutus serial boundary CEK tests (step 13).
+- Paired Aiken V3 Prize + B1 Pool TicketRevealed, FundTreasury, TicketIssued, Pending EXPIRE, Revealed Loss EXPIRE, Revealed Win EXPIRE and TicketClaimed traces (steps 38, 41, 43–46 and 51).
+- The Aiken V3 SyncBeacon adversarial characterization (step 47), with the fake-Ready finding described above.
+
+Scope limits: the Aiken TicketIssued result is the paired candidate test using a synthetic 1:1 USDM/native-policy fixture; it does not qualify the production Haskell MintPolicy, authoritative economic admission, EEV or a Preprod Issue. The other Aiken transition passes are likewise local candidate-fixture results, not Haskell V2 parity or Preprod qualification.
+
+Because step 32 failed, the V3 carrier and subsequent Haskell V2 EXPIRE comparison gates were skipped. Their state is **NOT TESTED / SKIPPED**, not pass and not negative ledger evidence. In particular, no exact-head Haskell V2 EXPIRE result and no V3 carrier ledger verdict is produced by #3139.
+
+#### Final evidence packet and disposition
+
+The workflow completed its evidence-preservation, redaction/provenance checks, JEV registry generation, packet build, upload, and Notion evidence-ledger registration steps successfully. Uploaded artifact:
+
+- Name: `immortal-cardano-lab-evidence`
+- Artifact ID: `17888704397`
+- Size: `303,428` bytes
+- SHA-256: `c56a9c87c965ef2601a5b81d898405b3c7569cc6c27969c47d5f281bfa2bd9d9`
+- Run: [#3139 evidence artifact](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51889465500/artifacts/17888704397)
+
+The run is therefore **partially evidentiary and overall red**, not a failed devnet bootstrap: Yaci/Ogmios setup and the later Aiken local-ledger scenarios completed, while the Haskell MintPolicy evaluator gate prevented the downstream V3/Haskell comparison path.
+
+**Design disposition remains unchanged:** D1 is a candidate only; D2 still needs authenticated RegistryPublish identity continuity and full Registry Value preservation; D3 still needs the identity proof checked by every active Registry consumer; G1 and G2 remain independent blockers; D4 migration remains open. **Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.** The run authorizes no validator patch, ABI or datum change, script parameter change, deployment, Preprod/Mainnet transaction, signing, or migration.
+
+
+### 10.8 Notion JEV ledger cross-check — run #3139
+
+The workflow's final step explicitly reported: **“Notion evidence ledger updated with run #3139.”** The target page was fetched after the run:
+
+- Page: [IMMORTAL — Autonomous Verification Control Plane v0.1](https://app.notion.com/p/3e2c4454d6d5819cbec1c6edede714b3)
+- Page ID: `3e2c4454-d6d5-819c-bec1-c6edede714b3`
+- Last edited: `2026-12-26T03:35:10.511Z`
+- The page contains the run-scoped JEV operational prompt with exact shared-branch SHA, run URL, artifact ID and digest, plus the observed-check registry.
+
+The Notion registry corroborates the exact classification:
+
+- `B0.BEACON_REGISTRY.YACI.CHARACTERIZATION`: **PASS**.
+- `MINT_POLICY.REGISTRY_REFERENCE.YACI.HARNESS`: **FAIL**.
+- `MINT_POLICY.REGISTRY_REFERENCE_UNIQUENESS`: **BLOCKED**.
+- `MINT_POLICY.REGISTRY_REFERENCE_ORDER_DEPENDENCE`: **BLOCKED**.
+- `AIKEN.SYNC_BEACON.YACI.HARNESS`: **PASS**.
+- `AIKEN.SYNC_BEACON.FAKE_READY_AUTHENTICITY`: **FAIL**.
+- `AIKEN.SYNC_BEACON.REGISTRY_REFERENCE_UNIQUENESS`, `INVALID_REGISTRY_REJECTION`, `INPUT_OUTPUT_UNIQUENESS`, `IMMUTABLE_IDENTITY`, and `VALUE_CONTINUITY`: **PASS**.
+- The paired Aiken V3 FundTreasury, TicketClaimed and EXPIRE checks are recorded **PASS**; V3 carrier and Haskell V2 EXPIRE checks are **NOT_RUN**.
+
+The JEV prompt states `Registry overall result: FAIL` and `20 check(s) are not PASS`. This is a run-scoped verification registry, not a protocol-wide GREEN declaration. It agrees with the GitHub run and the evidence artifact described in §10.7; it does not upgrade the blocked Haskell MintPolicy properties or authorize implementation/deployment.
+
+
+### 10.9 Haskell MintPolicy applyParams ABI diagnosis — source-level root cause of step 32
+
+**Classification:** reproducible source-level ABI mismatch causing an evaluator failure before ledger submission. It explains the #3138/#3139 MintPolicy harness failure; it is **not** a Haskell first-match ledger verdict.
+
+#### Exact source crosswalk
+
+- `Adapter/CARDANO/serialization/ScriptSerialization.ts`, blob `2b76be9558a88a7caaa6a670dd59aeea7a6cd2b5`: `applyScriptParams(cborHex, params: Data[])` passes Lucid Data parameters to `applyParamsToScript`.
+- `src/loadValidator.ts`, blob `004c8d2281da0cb062b2e7387b597b6bd7578ae3`: `buildMintPolicy` supplies seven Lucid parameters in order: five raw hex strings for `counterHash`, `prizeHash`, `registryHash`, `treasuryHash`, `b1PrizePoolHash`; then the OracleState constructor Data; then the raw publisher key-hash string.
+- `plutus/MintPolicy.hs`, blob `dd4e156346db641db24849998f84e56baf5b4d6b`: `wrap` and `compiledPolicyFactory` declare the first five parameters as typed `ScriptHash`, not `BuiltinData`. The wrapper applies `unsafeFromBuiltinData` only to OracleState, publisher, redeemer and context; the five ScriptHash parameters are passed directly into `mkPolicy`.
+- The evaluator's #3139 failure is exactly `equalsByteString` receiving `con bytestring #5872caf2750c89966162e356a21e191c14b209abfdeb6e13e953c61f` on one side and `con data (B #5872caf2750c89966162e356a21e191c14b209abfdeb6e13e953c61f)` on the other. The same bytes are present, but the UPLC values have different types. Ogmios reports `expected: bytestring; actual: data`, Mint purpose, HTTP 400, before the trace reaches submission.
+
+This is consistent with the factory ABI: Lucid supplies Plutus Data constants, while the Haskell factory declares raw ScriptHash arguments. The trace's first policy path after the burn check is `findCounterInputs counterHash`; therefore `counterHash` is the first parameter to inspect, but the retained evaluator error does not label the argument position. **Do not claim that the hash `5872...` is conclusively mapped to `counterHash` without a parameter-by-parameter evaluator probe.**
+
+#### Internal control comparisons
+
+- `plutus/B1PrizePool.hs`, blob `175be60b8f01ef214c92d7527191bcebb66ad656`: its factory wrapper accepts every applied parameter as `BuiltinData`, then explicitly decodes the Prize hash, Oracle identity, publisher, Pool token policy/name, datum, redeemer and context. This is compatible with the same `Data[]` builder contract.
+- `plutus/CounterValidator.hs`, blob `29d3bcf6d6a4a0b4348cfa5e17a61ec822093870`, and `plutus/BeaconRegistry.hs`, blob `184f4178139dde01845853dcc0ab51371949ec9b`, likewise receive their applied values as `BuiltinData` and decode them at the wrapper boundary.
+- The already-ratified bootstrap donor PR #61 contains the same ABI discipline in `PRE-RICH/onchain/V3EconomicStateCarrierMintPolicy.hs`, blob `1aab9d531308cce65f6f71a4a0300387c69d2308`: its comment explicitly says Lucid supplies Plutus Data constants, changes `TxOutRef` and `TokenName` wrapper parameters to `BuiltinData`, and decodes each with `unsafeFromBuiltinData`. PR #61 does **not** change `plutus/MintPolicy.hs` or `plutus/PrizeValidator.hs`; this issue is not repaired by its bootstrap port.
+- A related, unqualified factory-boundary risk exists in `plutus/PrizeValidator.hs`, blob `45f4158c84587db5a3cd3851f35f0d1472d35700`: `wrap` declares argument 1 `regHash :: ScriptHash`, argument 2 `table :: PrizeTable`, and argument 4 `oraclePublisher :: PubKeyHash` as typed Haskell values, while `src/loadValidator.ts` sends all four supplied parameters through Lucid `Data[]` (Registry hash, `prizeTableToData(table)`, OracleState `Constr`, publisher hash). `PrizeTable` has an `IsData` encoding in `plutus/GameRules.hs` (blob `b4f4ee344c8ce46020b975c62179c118a40c96fc`), but that fact alone does not establish that a `Data` constant is compatible with the compiled factory's typed `PrizeTable` ingress. Parameters 1, 2 and 4 therefore remain unqualified static risks requiring independent probes; #3139 does not establish a PrizeValidator evaluator or ledger failure.
+
+#### Correct interpretation and next bounded action
+
+1. Reclassify the repeated #3138/#3139 MintPolicy blocker from a generic provider/setup unknown to **SCRIPT_PARAMETER_ABI_MISMATCH / PRE-SUBMISSION EVALUATOR FAILURE**. #3139 itself submitted no transaction, so it provides no first-match/order ledger verdict. A later exact-head CEK suite in #3141 provides E2 characterization of first-match acceptance and order dependence (see §10.13), but native-ledger/Yaci acceptance or rejection of those twins remains `unknown` because step 32 was skipped.
+2. The likely wrapper-only repair pattern is to make each Lucid-applied parameter enter the factory as `BuiltinData`, then decode it exactly once to the intended Haskell type before calling `mkPolicy`. Apply the same audit principle to PrizeValidator's typed hash/key parameters.
+3. Before any such source change, prepare a parameter-indexed ABI fixture that proves all seven supplied values' Data shapes against the compiled factory signature, then run one valid synthetic Issue through Yaci and record evaluation, submission and confirmation separately. Only after that succeeds should the three first-match/ordering Registry twins be evaluated.
+4. Any wrapper change alters the compiled script and parameterized script hash. It is an ABI/script-hash change, not a harness-only patch: update the changed-path manifest, build/hash evidence, dependent addresses/reference scripts and migration analysis before any deployment consideration.
+
+**Authorization boundary:** this diagnosis is documentation-only. Issue #49 explicitly says that the D1–D4 design direction does not yet authorize validator changes, ABI changes, MintPolicy changes, deployment configuration or on-chain state. Do not edit `MintPolicy.hs`, `PrizeValidator.hs`, the shared `work/immortal-green-closure` line, or any deployed script on the basis of this diagnosis alone. **Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.**
+
+### 10.10 Loader/factory parameter ABI matrix — cross-check of the loaded Haskell V2 scripts
+
+**Classification:** source-level ABI inventory. The MintPolicy mismatch is corroborated by the #3139 Ogmios evaluator response. The PrizeValidator findings below are static compatibility risks only; #3139 did not execute or fail PrizeValidator.
+
+#### Serialization contract
+
+- `Adapter/CARDANO/serialization/ScriptSerialization.ts` (blob `2b76be9558a88a7caaa6a670dd59aeea7a6cd2b5`, lines 26–35) declares `applyScriptParams(cborHex, params: Data[])` and passes those parameters to Lucid `applyParamsToScript`.
+- `src/loadValidator.ts` (blob `004c8d2281da0cb062b2e7387b597b6bd7578ae3`) supplies raw hexadecimal strings for hash/key values and explicit `Constr` values for structured Plutus data. A raw string is therefore still a Plutus Data byte-string constant at the apply-parameter boundary; it is not automatically unwrapped into a Haskell `ScriptHash` or `PubKeyHash` newtype.
+
+#### Cross-script matrix
+
+| Script factory | Applied argument(s) from TypeScript | Haskell factory ingress | Static disposition |
+|---|---|---|---|
+| Haskell V2 MintPolicy | 1–5: raw hex strings for Counter, Prize, Registry, Treasury and B1PrizePool hashes; 6: OracleState `Constr`; 7: publisher hash string | `ScriptHash × 5`, then `BuiltinData × 4` (OracleState, publisher, redeemer, context) | **Confirmed mismatch class.** Arguments 1–5 are declared as typed `ScriptHash` at the wrapper boundary but arrive through `Data[]`. The #3139 evaluator proves a bytestring-versus-Data mismatch in this factory; it does not identify the argument index. The latest shared branch now contains an isolated CEK probe for all five positions, but the latest matching CI run had not yet reached that test at the time of this document update. |
+| Haskell V2 PrizeValidator | 1: raw Registry hash; 2: `prizeTableToData(table)`; 3: OracleState `Constr`; 4: raw publisher hash | `ScriptHash`, `PrizeTable`, `BuiltinData`, `PubKeyHash`, then `BuiltinData × 3` (datum, redeemer, context) | **Three unqualified risks:** arguments 1 (`ScriptHash`), 2 (`PrizeTable`) and 4 (`PubKeyHash`) are typed at the Haskell factory boundary while the loader supplies them through `Data[]`. `GameRules.hs` derives `IsData`/`makeLift` for `PrizeTable` and TypeScript encodes constructor 0 with five integer fields, but schema-level encoding similarity does not prove UPLC factory-argument compatibility. Argument 3 enters as `BuiltinData` and is decoded in the wrapper. No PrizeValidator evaluator or ledger failure is established by #3139. |
+| Haskell V2 B1PrizePool | 1: Prize hash; 2: OracleState `Constr`; 3: publisher; 4–5: pool token policy/name | `BuiltinData × 8` (five applied constants, datum, redeemer, context) | **Ingress shape aligned:** all factory parameters enter as `BuiltinData`; the wrapper decodes the Prize hash, publisher and pool-token policy/name, while OracleState remains `BuiltinData` into `mkValidator` and is decoded there when used. This is the comparison pattern for Data[]-based parameterization. |
+| Haskell V2 CounterValidator | No applied factory constants in the current loader; datum, redeemer and context are runtime arguments | `BuiltinData × 3` | Runtime wrapper boundary aligned; not a parameterized-factory comparison. |
+| Haskell V2 BeaconRegistry | No applied factory constants in the current loader; datum, redeemer and context are runtime arguments | `BuiltinData × 3` | Runtime wrapper boundary aligned; not a parameterized-factory comparison. |
+
+#### Evidence boundaries and consequences
+
+1. The #3139 error establishes that the active MintPolicy factory reaches an unwrapping/type mismatch before transaction submission. It does **not** establish which of its five hash parameters is first to fail, nor whether first-match or reference-order ambiguity would be accepted by the ledger.
+2. The PrizeValidator wrapper presents the same *shape of risk* for Registry hash, PrizeTable and publisher-key ingress. This is an E0 source-level finding only. It must not be reported as a reproduced evaluator failure, a ledger rejection, or a cause of any skipped PrizeValidator gate.
+3. No positive ABI conclusion is assigned to `PrizeTable`: `unstableMakeIsData` establishes its ledger Data encoding, and the TypeScript helper constructs constructor 0 with five integer fields, but the factory still declares a typed `PrizeTable` argument rather than a `BuiltinData` ingress/decode. A compiled-factory probe must establish whether that applied Data term is compatible.
+4. The B1PrizePool wrapper is a positive source-pattern comparator because its applied arguments are all accepted as `BuiltinData` and decoded at the wrapper boundary. This does not independently qualify its application economics or ledger behavior.
+5. Any change to either Haskell wrapper changes the compiled script and parameterized script hash. It therefore changes dependent policy IDs, addresses/reference scripts and the deployment manifest; it cannot be treated as a harness-only adjustment.
+
+#### Next bounded diagnostic — subject to explicit implementation authorization
+
+- The parameter-indexed MintPolicy CEK probe is now present in `plutus/test/MintPolicyB1ValuePreservationTest.hs`, latest shared blob `6d20bad2331c6549185d7584251cc1664deabec8` on HEAD `2034ce1ba9d98729aa70e53f23114c9dd603e5c7`. It isolates Data-wrapped bytestring application at each of the five hash positions using raw UPLC application; it retains a typed positive control. Its CI execution was still pending: Haskell Semantic Conformance #478 had not reached step 6, and Cardano Integration Lab #3141 had not reached step 12. Earlier Cardano Lab #3140 was cancelled before step 12; Haskell #477, on the older `b848...` SHA, remained in progress without a test outcome at the last poll.
+- Read the exact CEK output before mapping the #3139 `5872...` bytes to an index. The probe currently uses `assertEvaluatesWithError`; this establishes rejection only, so correlate each position with the typed positive control and the specific evaluator trace rather than inventing a failure reason.
+- Separately probe PrizeValidator arguments 1, 2 and 4; use OracleState argument 3 as the existing `BuiltinData` positive control. Treat the PrizeTable vector as unqualified until the compiled factory accepts the exact Lucid-shaped `Constr` term.
+- Only after a factory can be parameterized and a valid synthetic Issue evaluates should the MintPolicy Registry first-match twins be submitted to Yaci. Record build, evaluation, submission and ledger outcome separately.
+- Do not modify `MintPolicy.hs`, `PrizeValidator.hs`, generated scripts, hashes, workflow configuration, or the shared branch without the separate protocol-owner authorization required by Issue #49.
+
+**Current disposition:** MintPolicy ABI mismatch class is source-and-evaluator corroborated; the five individual hash positions have a diagnostic CEK probe on shared HEAD `2034ce1ba9d98729aa70e53f23114c9dd603e5c7`, but its CI execution result remains pending. PrizeValidator arguments 1/2/4 remain unqualified E0 static risks; no script source or on-chain behavior has been changed by this section. Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.
+
+### 10.11 Notion continuity cross-check — Agent C C4 initial Registry authority trace
+
+The Notion page **IMMORTAL / PRE-RICH — End-to-End System Map & Continuity Checkpoint** was fetched at `2026-12-26T05:17:00.811Z`. Its section **“Agent C — C4 initial BeaconRegistry authority trace (2026-12-26)”** records an E0 source-level audit on Agent C's separate branch HEAD `ee4e1525a1971056d55ff09c855e817d0f302ab8`.
+
+That independent read-only report records the same security boundary now described in this document:
+
+- `src/createRound.ts` creates the initial Pending output by ordinary payment and lets the caller supply `relayerPkh`; the initial creation does not execute the Registry validator or require an authenticated identity mint.
+- `plutus/BeaconRegistry.hs` validates the later `RegistryPublish` transition of an existing input. It requires the pkh embedded in that datum to sign; it does not authenticate who was entitled to create the initial Pending output.
+- `src/mint.ts` has only an optional client-side `RELAYER_PKH` consistency check. If unset, it warns and continues; this is not an on-chain guarantee.
+- `plutus/MintPolicy.hs::readRegistry` scans reference inputs at the Registry script hash and returns the first decodable match; this does not authenticate the Registry instance or enforce a unique identity token.
+
+**Snapshot limitation:** the Notion C4 report cites Agent C-branch blobs `src/mint.ts = cefc41c9d8b1cc7453403fbd321b42a834964e52`, `plutus/MintPolicy.hs = 0d59fc05b4c11873984fffd10014bd46d8470509`, and `plutus/Types.hs = a10b2ce9b74b2e91dc7d75577996dc9abb555930`. They are not the current Agent B shared-branch blobs. The current `work/immortal-green-closure` sources were re-fetched independently for this audit: `src/mint.ts = ab243be32be7a416f9b92b81d4d7a634d6b3c58a`, `plutus/MintPolicy.hs = dd4e156346db641db24849998f84e56baf5b4d6b`, and `plutus/Types.hs = 60caeb747018b512e8e6ae7d8a100bb7023863d9`. `plutus/BeaconRegistry.hs` remains blob `184f4178139dde01845853dcc0ab51371949ec9b` in both source snapshots.
+
+The Notion C4 finding is therefore **corroborating E0 evidence for the design-level trust gap**, not a substitute for the current-branch source audit, not a live UTxO inspection, and not a ledger verdict. The Agent C lane remains `work/b3-materios-provenance-evidence`; this cross-check creates no work request or write on that lane and does not make Materios B3 a dependency of Issue #49.
+
+The current Agent B source conclusions and exact current blob identities remain those recorded in §§10.7–10.10. Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.
+
+### 10.12 MintPolicy indexed ABI probe — current shared-branch and CI state
+
+The protocol owner added a diagnostic CEK test on the existing shared branch; this is a test-only source change, not a validator/ABI repair:
+
+- Commit [`b84844736f367729c5c47867baa3e85f806e4cff`](https://github.com/LiberoNuvola/Immortal-Protocol/commit/b84844736f367729c5c47867baa3e85f806e4cff) first introduced the five-index probe in `plutus/test/MintPolicyB1ValuePreservationTest.hs`.
+- Follow-up commits `eaf573a34f32cacf5af690e2d0d249911ae42742` and [`2034ce1ba9d98729aa70e53f23114c9dd603e5c7`](https://github.com/LiberoNuvola/Immortal-Protocol/commit/2034ce1ba9d98729aa70e53f23114c9dd603e5c7) replaced the typed-code coercion path with raw UPLC `applyProgram` and added the explicit result type. Current test blob: `6d20bad2331c6549185d7584251cc1664deabec8`.
+- The test keeps a typed factory application as a positive CEK control, then injects a Lucid-shaped `Data(B bytes)` term at exactly one of the five typed `ScriptHash` positions (Counter, Prize, Registry, Treasury, B1PrizePool), with the other hash arguments retained as typed constants. Each injected case is expected to fail evaluation. This is diagnostic CEK evidence, not a Yaci submission and not a validator fix.
+- Cardano Integration Lab #3140 (run ID `51902277358`, tested HEAD `b848447...`) was **cancelled before step 12**; the indexed probe was skipped, so #3140 yields no CEK result.
+- Haskell Semantic Conformance #477 (run ID `51902277356`, HEAD `b848447...`) was still in progress at its MintPolicy test step at last poll; no final step result or log was available.
+- On refined HEAD `2034ce1ba9d98729aa70e53f23114c9dd603e5c7`, Cardano Integration Lab #3141 (run ID `51902575402`) reached step 12 but failed while compiling the test, before CEK execution. GHC reported `GHC-87491` for postpositive `qualified` imports at `test/MintPolicyB1ValuePreservationTest.hs:18:27` (`PlutusCore.Default`) and `:21:26` (`UntypedPlutusCore`), suggesting `ImportQualifiedPost`. The indexed probe did not run; step 32 Haskell MintPolicy first-match Yaci characterization was skipped. Classify step 12 as `HARNESS_COMPILE_FAILURE / NO CEK RESULT`, not as an ABI test result or a ledger verdict.
+- Minimal test-harness correction indicated by GHC: use `import qualified PlutusCore.Default as PLC` and `import qualified UntypedPlutusCore as UPLC`, or explicitly enable `{-# LANGUAGE ImportQualifiedPost #-}`. This does not change the test's UPLC logic and is not an ABI/validator correction.
+- The #3141 evidence artifact is ID `17894617028`, size 14,873 bytes, SHA-256 `caf5068529f2235c07906c54484fb161365ec76c182c1aebf0dc93478388ca10`. The workflow completed with overall FAILURE and registered run #3141 in the Notion JEV ledger.
+- Haskell Semantic Conformance #478 (run ID `51902575400`) on the same HEAD had entered step 6, `Compiled MintPolicy B1 Value-preservation conformance`, but remained in progress at last poll; its log asset was not yet available. Haskell #477 on the prior `b848...` SHA likewise had no final result at last poll.
+
+**Evidence classification:** the source/evaluator diagnosis from #3139 remains established. The five-index CEK result is **NOT YET OBSERVED** on the latest HEAD. Do not mark the probe PASS, infer which index produced #3139's bytestring/Data error, or use these CEK cases as a ledger verdict. Even after the probe succeeds, the MintPolicy wrapper remains incompatible with the application Data[] path until a separately authorized ABI correction is made, and Issue #49's Registry authenticity/provenance findings remain independent blockers.
+
+### 10.13 MintPolicy Registry first-match behavior — exact-head CEK characterization in #3141
+
+The indexed ABI probe in step 12 did not compile, but the earlier `Compile Claim validator source conformance` step in the same #3141 job ran `cabal test beacon-registry-adversarial-tests` successfully. The exact current source is `plutus/test/BeaconRegistryAdversarialTest.hs`, blob `7821bfc2e4cb04f2456b1793b6a6250d8ae4c68a`, on HEAD `2034ce1ba9d98729aa70e53f23114c9dd603e5c7`.
+
+The source-level mechanism is explicit in `plutus/MintPolicy.hs`, blob `dd4e156346db641db24849998f84e56baf5b4d6b`, `readRegistry` lines 246–265: it walks `txInfoReferenceInputs` from the head, and on the first input matching the configured Registry payment ScriptHash it decodes that datum and returns immediately; it does not continue to count matching references. The test file builds `txInfoReferenceInputs` with `zipWith` over the supplied Registry list, preserving the input order. It calls the actual compiled `MintPolicy.compiledPolicyFactory` through a synthetic `ScriptContext` and emitted these observations:
+
+- A positive-price MintPolicy CEK accepts a buyer-controlled Pending Registry reference without spending Registry or requiring relayer authorization; the Oracle quote in this fixture is synthetic.
+- Two matching Pending Registry references are accepted and the first is used.
+- A valid Registry reference followed by a conflicting second reference is accepted because the second is ignored.
+- The same conflicting Registry first, followed by a valid one, is rejected. This confirms that the CEK result depends on reference-input order for the tested fixture.
+- The suite also characterizes RegistryPublish accepting a continuing-output Value delta under a deliberately unbalanced CEK context; this is explicitly a CEK characterization, not balanced transaction or ledger evidence.
+
+The workflow log reports the `beacon-registry-adversarial-tests` suite as **PASS**; its `CHARACTERIZATION` lines are the observed security gaps, not assertions that those behaviors are desirable. This is **E2 compiled-Plutus CEK evidence** on the exact #3141 HEAD.
+
+**Boundary:** this does not promote the first-match/order findings to E3 native-ledger evidence. Cardano Integration Lab #3141 step 32, `Execute Haskell MintPolicy Registry first-match Yaci characterization`, was skipped after the earlier step 12 test-compilation failure. The Yaci acceptance/rejection result therefore remains **NOT RUN / UNKNOWN**. The CEK test also applies the five hash constants through the typed Haskell application path, so it does not resolve or bypass the separate Lucid Data[] ABI failure established by #3139.
+
+**Disposition:** the current Haskell MintPolicy has an executed CEK characterization of first-match acceptance and reference-order dependence; it still has no #3141 Yaci ledger verdict. A valid ABI factory application and a separately executed Yaci twin set remain required. Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.
+
+
+### 10.14 MintPolicy indexed ABI probe — harness syntax retries and exact current HEAD (2026-12-26)
+
+This section supersedes the pending-status wording in §10.12 for the later run attempts. It records only the test harness and CI evidence; it does not repair or change the production factory/loader ABI.
+
+#### Runs on the intermediate test-only commit `624460b`
+
+The owner added `{-# LANGUAGE ImportQualifiedPost #-}` in commit [`624460b65cd5490c50ca4811fb7834f574589d17`](https://github.com/LiberoNuvola/Immortal-Protocol/commit/624460b65cd5490c50ca4811fb7834f574589d17). This addressed the two GHC-87491 postpositive-import errors observed on HEAD `2034ce1`. The next exact-head runs exposed a second test-source syntax issue:
+
+- Cardano Integration Lab [#3142](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51904050898), run ID `51904050898`, tested `624460b`. Step 12, `Execute compiled MintPolicy Counter lookalike CEK characterization`, failed while compiling `plutus/test/MintPolicyB1ValuePreservationTest.hs`. GHC reported `GHC-58481`, `parse error on input ‘->’`, at line 383, where the lambda contained two literal backslashes before `parameterIndex` (`\\parameterIndex ->`). No CEK evaluation occurred.
+- Haskell Semantic Conformance [#479](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51904050951), run ID `51904050951`, tested the same `624460b` HEAD. Its MintPolicy conformance step 6 failed with the same GHC-58481 parse error at line 383. The job log confirms the failing test compile; it is not a semantic CEK result.
+
+Classification for both runs: **HARNESS_PARSE_FAILURE / NO CEK RESULT**. In #3142, downstream step 32, `Execute Haskell MintPolicy Registry first-match Yaci characterization`, did not run. The generated JEV registry recorded `COUNTER_LOOKALIKE_CEK_OUTCOME: failure` because the enclosing workflow step failed; this generic status must not be interpreted as a CEK security finding. The #3142 evidence artifact confirms packet collection only: artifact ID `17895196676`, SHA-256 `291d2c0aa021383a975bca2fdffa14026b01d36736b6feb8576bbec5958cce2d`.
+
+#### Corrected probe on current shared HEAD `eea01afb`
+
+Commit [`eea01afb9f4ab38268cbfafe661c70193fd64c35`](https://github.com/LiberoNuvola/Immortal-Protocol/commit/eea01afb9f4ab38268cbfafe661c70193fd64c35), titled `test(agent-b): assert typed mismatch for each MintPolicy parameter`, changes only `plutus/test/MintPolicyB1ValuePreservationTest.hs`. It corrects the lambda to a single Haskell backslash and adds `assertBytestringDataMismatch`, which evaluates each indexed application and checks that the rendered CEK error mentions both `bytestring` and `data`. The test still retains the typed-argument successful control and applies a Lucid-shaped `Data(B bytes)` term to one of the five typed `ScriptHash` positions at a time (Counter, Prize, Registry, Treasury, B1PrizePool).
+
+This assertion is more specific than the earlier generic `assertEvaluatesWithError`, but it is a textual check over `show err`, not a structured equality against one exact CEK error constructor or full diagnostic. Report the individual index only when the new run emits its per-index `CONFIRMED ABI TYPE MISMATCH` line. A successful test would establish E2 compiled-CEK evidence for those five parameter positions; it would not be a Yaci transaction, a production ABI fix, or E3 ledger evidence.
+
+Exact-head CI triggered by `eea01afb`:
+
+- Haskell Semantic Conformance [#480](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51905879512), run ID `51905879512`, job `160479738507`: **IN PROGRESS** at step 6, `Compiled MintPolicy B1 Value-preservation conformance`, at the time of this document update.
+- Cardano Integration Lab [#3143](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51905879529), run ID `51905879529`, job `160479738453`: **IN PROGRESS** at step 11, `Compile Claim validator source conformance`, at the time of this document update. The later step 12 ABI probe and step 32 Yaci twins have no result yet.
+
+Other same-head workflows already observed green include Protocol Declaration Conformance #6087, Algorithmic Governability Adversarial Lab #7247, Cardano Adapter Sale Conformance #6969, IMMORTAL Portability Conformance #4570, and Documentation Link Check #4662. These are separate gates and do not supply a MintPolicy ABI verdict.
+
+#### Current evidence disposition
+
+1. The #3138/#3139 Ogmios mismatch remains the source/evaluator evidence for the Data-versus-bytestring parameter ABI mismatch before submission.
+2. #3141/#478 failed at GHC import syntax on HEAD `2034ce1`; #3142/#479 failed at lambda syntax on HEAD `624460b`. Neither pair produced an indexed CEK result.
+3. HEAD `eea01afb` contains the corrected, stricter diagnostic test, but #480/#3143 remain in progress. **The five individual ABI indices are still unconfirmed until their exact-head CEK output is observed.**
+4. The E2 Registry first-match/order characterization recorded in §10.13 remains valid independently. No #3141/#3142 Yaci Registry twin result exists; step 32 was skipped, so E3 remains NOT RUN / UNKNOWN.
+5. The production Haskell MintPolicy wrapper, TypeScript loader, compiled script artifacts, hashes and deployed state have not been changed by these test-only commits. The PrizeValidator arguments 1/2/4 remain separate E0 static risks without an observed evaluator/ledger failure.
+6. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**. No generic "vai", passing test-harness build, or diagnostic CEK output authorizes a production validator/ABI/deployment change. Any such change still requires explicit protocol-owner authorization and an exact serialized path handoff.
+
+
+### 10.15 MintPolicy indexed ABI probe — import failure on corrected HEAD `eea01afb` (#3143)
+
+Cardano Integration Lab [#3143](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51905879529), run ID `51905879529`, tested the exact shared-branch HEAD `eea01afb9f4ab38268cbfafe661c70193fd64c35`. The test progressed past the prior import/pragma and lambda syntax errors, and GHC then failed at the `PlutusTx.Code` import in `plutus/test/MintPolicyB1ValuePreservationTest.hs:24:37`:
+
+```text
+In module ‘PlutusTx.Code’:
+  ‘DeserializedCode’ is a data constructor of ‘CompiledCodeIn’
+To import it use
+  import PlutusTx.Code( CompiledCodeIn( DeserializedCode ) )
+or
+  import PlutusTx.Code( CompiledCodeIn(..) )
+```
+
+The test currently imports `DeserializedCode (..)` as though it were a standalone type. GHC identifies it as a constructor exported through `CompiledCodeIn`. This is a **test-harness import/export-list error**, not a CEK evaluation failure and not an ABI result. The smallest source-level correction indicated by the compiler is to import `CompiledCodeIn(DeserializedCode)` (or `CompiledCodeIn(..)`) while retaining the separately required `CompiledCode`, `getCovIdx` and `getPlc` names as needed. This is a proposed test-only correction; it has not been applied in this document.
+
+Exact run disposition:
+
+- Step 12, `Execute compiled MintPolicy Counter lookalike CEK characterization`: **FAIL during Haskell test compilation**, before any call to `evaluateCompiledCode`. No per-index `CONFIRMED ABI TYPE MISMATCH` output exists.
+- Step 32, `Execute Haskell MintPolicy Registry first-match Yaci characterization`: **SKIPPED**. No E3 native-ledger twin result.
+- Step 52, `Enforce successful Aiken build for Claim candidate`: **FAIL because the pinned Aiken check/build did not run after the earlier gate failed**. Do not interpret it as an Aiken semantic result.
+- Evidence artifact ID `17895931384`, SHA-256 `8cc951f50f1dac13a7c1741ff413f1540a818332e094769df284bec51f84e4d9`, size 14,875 bytes. The artifact and automatic JEV registration confirm evidence collection only.
+
+The automatic JEV field `COUNTER_LOOKALIKE_CEK_OUTCOME: failure` represents the failing workflow step. Its exact source log establishes **HARNESS_IMPORT_FAILURE / NO CEK RESULT**. It must not be interpreted as a MintPolicy predicate failure or a confirmation of the five-index ABI mismatch.
+
+Haskell Semantic Conformance [#480](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51905879512), run ID `51905879512`, job `160479738507`, on the same `eea01afb` HEAD has now completed with failure at step 6, `Compiled MintPolicy B1 Value-preservation conformance`. Its own log independently reports the same `PlutusTx.Code` import/export-list error as Cardano Lab #3143: `DeserializedCode` is a constructor of `CompiledCodeIn` and must be imported through `CompiledCodeIn(DeserializedCode)` (or `CompiledCodeIn(..)`). The failure occurs while compiling `MintPolicyB1ValuePreservationTest.hs:24:37`, before `evaluateCompiledCode`; #480 therefore provides no per-index CEK result. Do not copy the #3143 outcome by inference: #480 has now been independently checked from job `160479738507` logs.
+
+**Current disposition:** the corrected #3143 test source still has not executed. The five individual parameter indices remain unconfirmed. The independent E2 first-match/order characterization in §10.13 remains valid, while the Yaci Registry reference twin result remains NOT RUN / UNKNOWN. The next minimal diagnostic is the compiler-indicated import correction in the test only, followed by exact-head CI. No production script/ABI/loader/workflow/deployment code has been changed. Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.
+
+
+### 10.16 Haskell Semantic Conformance #480 — independent confirmation of the test import failure (2026-12-26)
+
+Haskell Semantic Conformance [#480](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51905879512), run ID `51905879512`, job `160479738507`, checked out exact shared HEAD `eea01afb9f4ab38268cbfafe661c70193fd64c35`. The run completed with overall **FAILURE**. Step 6, `Compiled MintPolicy B1 Value-preservation conformance`, failed while compiling `plutus/test/MintPolicyB1ValuePreservationTest.hs`:
+
+```text
+MintPolicyB1ValuePreservationTest.hs:24:37: error:
+In module ‘PlutusTx.Code’:
+  ‘DeserializedCode’ is a data constructor of ‘CompiledCodeIn’
+To import it use
+  import PlutusTx.Code( CompiledCodeIn( DeserializedCode ) )
+or
+  import PlutusTx.Code( CompiledCodeIn(..) )
+```
+
+This is independently observed in the Haskell Semantic Conformance job log (error emitted at 2026-12-26T06:22:21Z), not inferred from Cardano Lab #3143. The compiler identifies an invalid import shape: the test imports `DeserializedCode(..)` as a top-level name, although it is a constructor of `CompiledCodeIn`. The minimal compiler-indicated test-only adjustment is to import `CompiledCodeIn (DeserializedCode)` (or `CompiledCodeIn(..)`) while retaining the other required names.
+
+**Classification: HARNESS_IMPORT_FAILURE / NO CEK RESULT.** The compile failed before the evaluator was invoked. There are no per-index `CONFIRMED ABI TYPE MISMATCH` lines and no E2 indexed ABI result. Haskell #480 and Cardano Lab #3143 now independently establish the same test-harness import defect on the same exact HEAD; they do not establish the five parameter indices, repair the production ABI, or provide an E3 result.
+
+**Current evidence disposition:**
+1. The source/evaluator mismatch observed in Cardano Lab #3138/#3139 remains the production Data-versus-bytestring ABI evidence.
+2. The E2 Registry first-match/order characterization in §10.13 remains valid independently.
+3. The indexed five-parameter CEK probe remains **NOT EXECUTED** because the test harness does not compile.
+4. Cardano Lab #3143 step 32 (Yaci Registry first-match twin) was skipped; E3 remains **NOT RUN / UNKNOWN**.
+5. The production MintPolicy, PrizeValidator, TypeScript loader, script artifacts, hashes, workflow and deployed state remain unchanged by this diagnostic sequence. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
+
+
+### 10.17 Owner test-only import correction and exact-head reruns (2026-12-26)
+
+After Haskell #480 independently reproduced the `DeserializedCode` import failure, the owner advanced the shared branch from `eea01afb9f4ab38268cbfafe661c70193fd64c35` to [`fa6bc29a230cd84027c1163f75996adbb066f0eb`](https://github.com/LiberoNuvola/Immortal-Protocol/commit/fa6bc29a230cd84027c1163f75996adbb066f0eb), commit title `test(agent-b): import raw UPLC code constructor correctly` (2026-12-26 06:27:13 UTC).
+
+The commit changes exactly one line in `plutus/test/MintPolicyB1ValuePreservationTest.hs`:
+
+- Before: `import PlutusTx.Code (CompiledCode, DeserializedCode (..), getCovIdx, getPlc)`
+- After: `import PlutusTx.Code (CompiledCode, CompiledCodeIn (DeserializedCode), getCovIdx, getPlc)`
+
+The corrected line is present on the current shared branch; the test file blob is `139714fbe60df539b9ff3dbd661f019acd31c4cc`. This is an owner-authored **test-only import correction**. It does not alter `plutus/MintPolicy.hs`, `src/loadValidator.ts`, the production parameter ABI, validator logic, script artifacts, hashes, workflow configuration, or deployed state. Agent B did not write the shared source change.
+
+Two exact-head push runs have started on `fa6bc29`:
+
+- Haskell Semantic Conformance [run `51909160171`](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51909160171), job `160490186442`. At the latest poll the job was **IN PROGRESS** in step 3 (`Setup Haskell`); MintPolicy step 6 had not started.
+- Cardano Integration Lab [run `51909160197`](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51909160197), job `160490187025`. At the latest poll the job was **IN PROGRESS**; step 11 (`Compile Claim validator source conformance`) and later MintPolicy CEK/Yaci steps 12 and 32 were still pending.
+
+**Current classification:** the earlier #480/#3143 result remains `HARNESS_IMPORT_FAILURE / NO CEK RESULT` for their exact tested HEAD `eea01afb`. The new `fa6bc29` source has the indicated import correction, but its Haskell and Cardano tests have not yet reached the probe. There is therefore still no indexed CEK result for parameters 1–5 on the new HEAD, and no new E3 Yaci Registry result. Do not mark the correction as validated until the exact-head runs execute the relevant steps and their logs are inspected.
+
+**Next evidence gate:** inspect Haskell run `51909160171` step 6 for compilation and per-index CEK output, then Cardano Lab `51909160197` steps 12 and 32 for the CEK and Yaci twins. Keep the existing Issue #49 boundary: **P0 / OPEN / IMPLEMENTATION BLOCKED**. No ABI or production-source repair is authorized by this test-only import fix.
