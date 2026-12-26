@@ -1808,7 +1808,7 @@ This section separates three different things that must not be conflated: genera
 
 #### A. Kody Code Review is installed, but this PR was explicitly skipped
 
-Eight inspected PR #70 heads produced the same explicit skip:
+Nine inspected PR #70 heads produced the same explicit skip:
 
 | PR HEAD | Kody check run | Result |
 |---|---:|---|
@@ -1820,14 +1820,15 @@ Eight inspected PR #70 heads produced the same explicit skip:
 | `8a4eed6605895582a7bbce124b05fa1f54af6150` | `160773671042` | `completed / skipped` |
 | `874c10f4733d11fa3a68fb8ab23187735e28ab81` | `160774268951` | `completed / skipped` |
 | `92f97ef47508ada64f16d48a3756e120a8823573` | `160774839949` | `completed / skipped` |
+| `4733717ab4b6e4ca937583045c77a09e9e9de408` | `160775204615` | `completed / skipped` |
 
-All eight checks are named `Kody Code Review`, are attributed to app `Kody AI`, have output title `Code Review Skipped`, zero annotations, and the same reason:
+All nine checks are named `Kody Code Review`, are attributed to app `Kody AI`, have output title `Code Review Skipped`, zero annotations, and the same reason:
 
 `Branch Mismatch — Review only runs on specific target branches (Target branch 'work/immortal-green-closure' is not the repository default branch, and no base branches are configured)`.
 
 This is not a clean Kody review and not a finding against the code; it is an explicit coverage/configuration skip, reproduced after a later documentation commit. To obtain Kody reviews on this existing integration lane, the Kodus repository review configuration must include `work/immortal-green-closure` among its allowed target/base branches. Do not change the PR base, create another branch, or promote the source branch merely to satisfy the reviewer configuration. No Kodus setting was changed by this audit.
 
-GitHub evidence: [check run #160730810285 on the earlier HEAD](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160730810285) and [check run #160772246973 on HEAD `d9ecb7bd`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772246973), plus [check run #160772477102 on HEAD `69a4b7ac`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772477102), and [check run #160772768601 on HEAD `d1efaea3`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772768601), and [check run #160773409622 on HEAD `496728b5`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160773409622), and [check run #160773671042 on HEAD `8a4eed66`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160773671042), and [check run #160774268951 on HEAD `874c10f4`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160774268951), and [check run #160774839949 on HEAD `92f97ef4`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160774839949).
+GitHub evidence: [check run #160730810285 on the earlier HEAD](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160730810285) and [check run #160772246973 on HEAD `d9ecb7bd`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772246973), plus [check run #160772477102 on HEAD `69a4b7ac`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772477102), and [check run #160772768601 on HEAD `d1efaea3`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772768601), and [check run #160773409622 on HEAD `496728b5`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160773409622), and [check run #160773671042 on HEAD `8a4eed66`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160773671042), and [check run #160774268951 on HEAD `874c10f4`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160774268951), and [check run #160774839949 on HEAD `92f97ef4`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160774839949), and [check run #160775204615 on HEAD `4733717a`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160775204615).
 
 #### B. Generated Kody Rules are separate from PR review notifications
 
@@ -1838,6 +1839,18 @@ Both pages say generated rules carry origin `Kody-generated`; by default they be
 Kodus separately identifies the `Kody Rules Generated` email/in-app event as an informational notification sent to every active member. It is not the same event as a PR review result, and it does not establish that a specific PR was reviewed. See [Kodus Notifications](https://docs.kodus.io/en/how_to_use/organization/notifications).
 
 Therefore an email about generated rules is evidence of a rules-generation notification only. It must not be recorded as a Kody review PASS, nor as proof that the generated rules were inspected or approved.
+
+**Observed notification evidence supplied by the repository owner (screenshot):**
+
+- Sender: `Kody from Kodus <noreply@notifications.kodus.io>`.
+- Subject: `New Kody Rules generated for LiberoNuvola-AvEniySEA075z6iS`.
+- Body states: `1 new rule` was generated for `LiberoNuvola-AvEniySEA075z6iS` based on recent code review activity.
+- Displayed rule title: `Name Serialized Fields to Match Their Actual Semantics`.
+- CTA: `View Kody Rules`.
+
+This confirms that at least one generation-notification event reached the owner and identifies one generated-rule title. The screenshot does not expose the rule ID, complete instructions, why/examples, severity, path glob, scope (Global/Repository/Directory), inheritance source, or Active versus Pending review state. The received timestamp is not visible in the screenshot. The new rule must therefore be inventoried, not silently treated as active project policy.
+
+**Potential source-area correlation — NOT ATTRIBUTED:** the repository has a nearby ticket-identity/serialization decision in [Issue #58](https://github.com/LiberoNuvola/Immortal-Protocol/issues/58) and [PR #59](https://github.com/LiberoNuvola/Immortal-Protocol/pull/59). In PR #59's candidate source at commit `3113824ebdc39e1dda13eb48c33920b6c95f1ae8`, `TicketSerialIdentity` exposes `tokenNameAscii` and `tokenNameHex` from the same decimal UTF-8/ASCII Counter serial bytes; `MintSerialResult.tokenName` returns the ASCII name, `assetId` returns policy ID plus the token-name hex, and `ticketNonce` remains a separate datum/commitment field. The protocol-owner decision recorded in Issue #58 explicitly keeps `ticketNonce` separate from the serial. This is a plausible area to compare with the new rule's instructions because its title concerns naming serialized fields. It is **not evidence that PR #59 generated the rule**: the rule body and generation provenance are absent from the email screenshot, and the PR #59 GitHub review-submission and inline-thread inventories are empty. Do not rename fields, change serialized schemas, or alter commitment/ABI semantics based on the title alone.
 
 #### C. Repository files that Kody may read versus dashboard-only rules
 
@@ -1850,7 +1863,7 @@ The inspected shared source tree at `work/immortal-green-closure @ fa6bc29a230cd
 
 Kodus documents `Coding-agent instructions` as a separate setting, off by default; when enabled it reads files such as `AGENTS.md`, `CLAUDE.md` and Cursor rules to check changes against them. This does not turn those files into generated Kody Rules. See [What to review](https://docs.kodus.io/en/how_to_use/code_review/configs/what_to_review).
 
-The absence of `.kody/rules/` in this Git tree does **not** prove that the Kodus dashboard has no active Global, Repository or Directory rules. Dashboard-managed rules can exist outside this repository's Git tree; a centralized config repository could also hold versioned rule files. The actual rule set, its active/pending/paused states, inheritance, severity, paths and instructions remain **NOT INSPECTED** because no Kodus dashboard/rules export or email content was available in this repository audit.
+The absence of `.kody/rules/` in this Git tree does **not** prove that the Kodus dashboard has no active Global, Repository or Directory rules. Dashboard-managed rules can exist outside this repository's Git tree; a centralized config repository could also hold versioned rule files. The actual rule set, its active/pending/paused states, inheritance, severity, paths and instructions remain **NOT INSPECTED**. The supplied screenshot exposes one notification title but not the linked rule record or its full content.
 
 #### D. Minimum read-only Kody rule audit before treating generated rules as project policy
 
@@ -1870,10 +1883,10 @@ Until that inventory is inspected, generated Kody Rules are **external review in
 
 | Reviewer/evidence channel | Current evidence | Disposition |
 |---|---|---|
-| Kody Code Review on PR #70 inspected HEADs `b8e69256`, `d9ecb7bd`, `69a4b7ac`, `d1efaea3`, `496728b5`, `8a4eed66`, `874c10f4` and `92f97ef4` | All eight check runs explicitly skipped due to target/base branch mismatch | **NOT REVIEWED** |
-| Kody-generated Rules | Notification mechanism documented; actual Global/Repository/Directory rule inventory not supplied by Git tree | **NOT INSPECTED / STATUS UNKNOWN** |
+| Kody Code Review on PR #70 inspected HEADs `b8e69256`, `d9ecb7bd`, `69a4b7ac`, `d1efaea3`, `496728b5`, `8a4eed66`, `874c10f4`, `92f97ef4` and `4733717a` | All nine check runs explicitly skipped due to target/base branch mismatch | **NOT REVIEWED** |
+| Kody-generated Rules | Owner screenshot confirms one generated-rule notification and title `Name Serialized Fields to Match Their Actual Semantics`; full rule record/instructions and scope/status absent | **TITLE OBSERVED; POLICY STATUS UNKNOWN** |
 | Repository agent instructions | `AGENTS.md` exists; Kody coding-agent-instructions setting is not observable from GitHub | **FILE PRESENT / KODY CONSUMPTION UNKNOWN** |
-| CodeRabbit | Completed review run `eed8e759` examined the PR diff from `209ae2de` through `d1efaea3` and returned three documentation findings; the G1 matrix finding was fixed in `496728b`, and the conformance wording/review-head scope are corrected in `92f97ef4`. The current PR HEAD `92f97ef4` was not covered by that run; a later review request was not completed because Kodus/CodeRabbit reported trial usage pricing unavailable. | **LATEST HEAD NOT REVIEWED** |
+| CodeRabbit | Completed review run `eed8e759` examined the PR diff from `209ae2de` through `d1efaea3` and returned three documentation findings; the G1 matrix finding was fixed in `496728b`, and the conformance wording/review-head scope are corrected in `92f97ef4`. The current PR HEAD `4733717a` was not covered by that run; a later review request was not completed because Kodus/CodeRabbit reported trial usage pricing unavailable. | **LATEST HEAD NOT REVIEWED** |
 | GitHub Actions on PR #70 HEAD | `docs-link-check`, `no-result-dependent-authority`, `declaration-conformance` succeeded | **WORKFLOW CHECKS PASS; NOT AI REVIEW** |
 
 CodeRabbit's external review environment could not independently read the private/internal GOV-14/GOV-17/GOV-18 Notion source pages. The normative mismatch in §10.27 is instead based on the separate direct Notion fetch and exact GitHub source/test inspection recorded in this audit; CodeRabbit's inability to fetch those pages is a limit on its independent cross-check, not evidence that the normative source is unavailable to the project.
