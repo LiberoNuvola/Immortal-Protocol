@@ -4,7 +4,7 @@
  * Evidence extraction + independent verification only:
  * - current public RPC is the project-documented /rpc endpoint;
  * - finds a real FRNK justification attached to a recent block;
- * - reads the GRANDPA authority set/set-id at that exact block;
+ * - reads the GRANDPA authority set/set-id at the exact parent state B-1 for the target justification;
  * - verifies signatures, quorum and GRANDPA vote ancestry with the existing verifier;
  * - also probes recent session-committee inherent blocks for a real
  *   selection_inputs_hash commitment.
