@@ -8,6 +8,9 @@
 module Main where
 
 import Prelude
+import Control.Monad (unless)
+import Data.Char (toLower)
+import Data.List (isInfixOf)
 
 import PlutusLedgerApi.V2
 import PlutusLedgerApi.V2.Contexts
@@ -28,8 +31,10 @@ import PlutusTx.Prelude
   )
 import qualified PlutusTx.AssocMap as AssocMap
 import PlutusTx.Test.Run.Code
-  ( assertEvaluatesSuccessfully
+  ( EvalResult (..)
+  , assertEvaluatesSuccessfully
   , assertEvaluatesWithError
+  , evaluateCompiledCode
   )
 
 import Beacon (encodeBeaconTarget, ticketCommitment)
@@ -315,6 +320,36 @@ compiledPolicyForDataHashAt dataIndex counterAddress poolInputValue poolOutputVa
   in
     applyRawCode p8 (liftCodeDef (toBuiltinData context))
 
+-- The negative probe must fail for the exact ABI type mismatch, not just for
+-- an unrelated validator predicate. Inspect the CEK error for both sides.
+assertBytestringDataMismatch :: Int -> CompiledCode BuiltinUnit -> IO ()
+assertBytestringDataMismatch parameterIndex code =
+  case evalResult (evaluateCompiledCode code) of
+    Left err -> do
+      let diagnostic = map toLower (show err)
+          mentionsBytestring =
+            isInfixOf "bytestring" diagnostic || isInfixOf "byte string" diagnostic
+          mentionsData = isInfixOf "data" diagnostic
+      unless (mentionsBytestring && mentionsData) $
+        fail
+          ( "Parameter "
+              ++ show parameterIndex
+              ++ " failed for an unexpected CEK reason: "
+              ++ show err
+          )
+      putStrLn
+        ( "CONFIRMED ABI TYPE MISMATCH: hash parameter "
+            ++ show parameterIndex
+            ++ ": "
+            ++ show err
+        )
+    Right _ ->
+      fail
+        ( "Parameter "
+            ++ show parameterIndex
+            ++ " unexpectedly evaluated successfully with Data(B bytes)"
+        )
+
 main :: IO ()
 main = do
   assertEvaluatesSuccessfully
@@ -380,8 +415,9 @@ main = do
   -- argument typed and the transaction context unchanged. Each isolated
   -- rejection identifies an ABI-incompatible parameter position.
   mapM_
-    (\\parameterIndex -> do
-      assertEvaluatesWithError
+    (\parameterIndex -> do
+      assertBytestringDataMismatch
+        parameterIndex
         (compiledPolicyForDataHashAt
           parameterIndex
           (scriptAddress counterHash)
