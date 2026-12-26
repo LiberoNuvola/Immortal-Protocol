@@ -1291,3 +1291,82 @@ The current Cardano transaction ceiling (16,384 bytes) remains a hard budget. Th
 4. **G2/B3:** separate workstream remains unchanged and is not modified by the M1/G1 work.
 5. **Issue #49:** remains P0 / OPEN / IMPLEMENTATION BLOCKED. No validator, datum/redeemer ABI, Factory, production PRE asset, governance rules, workflow, host, wallet, deployment or ledger state was changed.
 
+
+
+### 10.23 M1-B preflight code audit — evidence-binding gaps before operational PASS (2026-12-26)
+
+**Reviewed code SHAs:** `m1bIndependentHostPreflight.mjs` `06b1f15e7f449c9d9b6e2fe8431e7f7e63ccf865`; `m1bIndependentHostPreflight.test.mjs` `f05c5fa20635a399909f003a3c089a5daacb8118`; workflow `0d6c530fc9d5feb1a322853cd34c5244adb4da65`. **M1-A reviewed SHAs:** Whole-UTxO bootstrap `1d02f6d02f6ac5121ffec5428fc47f4e8b778fc6`, live runner `d4ea7d7da7b4f42f4333a77046dcca4fef82d54a`, PRE index `3f04bfe77cbee0f6374053a1b07a5c5244243b2c`, Kupo HTTP comparator `2fa72b88af75abf72ad40b25fe1b2d22316c288c`.
+
+**Classification:** read-only code review. These are preflight evidence-quality gaps, not evidence that an authority promotion occurred. No code, workflow, branch, environment or ledger was changed.
+
+## A. M1-B — findings
+
+### M1B-AUD-01 — Genesis VKey digest is normalized, not raw-byte pinned
+
+- Source: `collectM1BIndependentHostPreflight` reads the key with `readFileSync(..., 'utf8').trim()`, then hashes `Buffer.from(keyText, 'utf8')`.
+- Runbook §3.1/§5.1 requires the exact raw UTF-8 file bytes to match the separately approved out-of-band digest.
+- Consequence: leading/trailing whitespace is discarded before comparison. A file with changed raw bytes but the same trimmed text can satisfy the pin. This is narrower than the exact-byte claim and weakens artifact identity.
+- Required correction before relying on this check: hash the original `Buffer` unchanged; parse/normalize a separate copy only for the Mithril client if its input format requires it. Record both raw digest and parsed-key validation result.
+- Required tests: original approved bytes PASS; appended newline, prepended whitespace, trailing spaces, changed byte and malformed key all FAIL the raw digest or parser check.
+
+**Disposition: BLOCKER for exact trust-anchor byte-identity claim.**
+
+### M1B-AUD-02 — approved Debian package is not bound to the executable invoked
+
+- Source: the collector hashes the externally supplied `.deb` against the pinned package digest, then separately resolves `mithril-client` from `PATH`, executes `--version` and records that executable's SHA-256.
+- No source check proves the resolved executable is owned by the verified package, that its path is the installed package's declared binary, or that its bytes correspond to the package payload. The current unit tests check the version string and package digest independently; they do not construct a mismatched package/binary case.
+- Consequence: a different executable reporting the expected version can be observed alongside a valid but unrelated retained `.deb`. The output records both hashes but does not bind them.
+- Required correction before relying on the phrase “pinned release binary”: verify package installation/ownership and binary path, or extract the verified `.deb` and compare the expected executable payload hash to the invoked binary. Record package identity, version, path and binary digest in one binding result.
+- Required tests: exact package+binary PASS; wrong package digest FAIL; PATH shadow executable FAIL; unowned executable FAIL; modified installed binary FAIL.
+
+**Disposition: BLOCKER for executable provenance claim; current code proves pinned package presence plus matching CLI version, not package-to-binary identity.**
+
+### M1B-AUD-03 — attestation age and clock bounds are not enforced
+
+- Source: `validateAttestation` requires `issuedAt` to be parseable by `Date.parse`, but does not reject stale attestations, future timestamps or excessive clock skew.
+- Consequence: an old host/operator attestation can still produce a preflight result whose label says evidence is present. The later human review is documented, but freshness is not machine-checked or surfaced as a review item.
+- Required correction: define an owner-approved maximum attestation age and tolerated future clock skew; until those values are ratified, report `ATTESTATION_FRESHNESS_REVIEW_REQUIRED` rather than implying freshness.
+- Required tests: fresh timestamp accepted; older than policy rejected/flagged; future timestamp beyond skew rejected/flagged; unparseable value rejected.
+
+**Disposition: REVIEW/BLOCKER until a freshness policy is adopted.** No arbitrary duration is selected by Agent B.
+
+### M1B-AUD-04 — “dedicated restore filesystem” is not distinguished from a directory on the checkout volume
+
+- Source: the collector confirms that the restore path is a real directory outside the checkout and calls `statfs` on it to measure available bytes.
+- It does not record the mount source/device or establish that this directory is on the dedicated restore filesystem described by the runbook. A sibling path on the same filesystem can meet the free-space threshold.
+- Consequence: the capacity measurement is accurate for the path's backing filesystem, but the additional “dedicated restore filesystem” assertion is not qualified.
+- Required correction: either narrow the requirement/documentation to “free capacity on the actual directory backing filesystem” or collect mount/device identity and verify the approved restore volume. The latter requires a host-specific mount policy, not an invented path.
+- Required tests: directory on approved restore mount PASS; directory on checkout/root mount FAIL when dedicated-volume mode is selected; bind mount/symlink/non-directory cases fail closed.
+
+**Disposition: REVIEW; does not invalidate free-byte measurement, but the dedicated-volume claim is unverified.**
+
+### A.5 Manual evidence remains deliberately unverified by the preflight
+
+The following are not defects if kept as manual review, but must never be described as machine-proven:
+- Attestation identity separation is based on strings supplied in the JSON; no hardware/provider signature or independent control-plane API is verified.
+- Evidence URLs are required to be HTTPS strings; the collector does not fetch, validate ownership, or authenticate their contents.
+- Container detection is a known-marker heuristic, not remote attestation.
+- A self-hosted runner label and `RUNNER_ENVIRONMENT=self-hosted` do not prove physical-host or provider-account independence.
+
+The preflight's intended report already retains `hostOperatorIndependence: NOT_ESTABLISHED` and `sourceAuthority: NOT_ESTABLISHED`. Preserve these values even after the above hardening.
+
+## B. M1-A — exact Whole-UTxO / reducer boundary rechecked
+
+The current source is internally consistent with its declared candidate-only qualification, but the following limits are material:
+1. `preSnapshotWholeUtxoBootstrap.mjs` hashes a canonicalized, decoded JSON Whole-UTxO set; it records `rawWireBytesAvailable: false`. It therefore does not preserve the original WebSocket response/framing bytes.
+2. `preSnapshotWholeUtxoLive.mjs` compares the two private-devnet whole-response counts/digests and each replica's PRE projection against its own Kupo endpoint. Kupo parity is for the target-asset index, not for the entire ledger UTxO set.
+3. `preSnapshotReplicaConformance.mjs` states that replica IDs are operator-supplied labels, not cryptographic proof of separate nodes. Process/socket provenance is explicitly `VERIFIED_WITHIN_SAME_RUNNER_KERNEL`; runner/host/operator independence remains NOT_ESTABLISHED.
+4. `preSnapshotUtxoIndex.mjs` uses `raw-address-bytes-test-only-v1` and module `immortal-pre-snapshot-test-v1`; it is not the canonical PRE governance entity model. The M1A source and docs do not claim otherwise.
+
+**M1-A therefore remains a deterministic private-devnet test reducer plus dual-response parity evidence, not an authoritative or cryptographically complete PRE census.** The M1-B independent reconstruction remains necessary; even it will be an independent consensus-backed computational reference rather than a succinct proof of non-membership for all absent outputs.
+
+## C. Execution order / no promotion
+
+Before dispatching M1-B:
+1. Correct or explicitly disposition M1B-AUD-01 and M1B-AUD-02.
+2. Ratify a freshness policy for M1B-AUD-03; enforce or visibly require manual review.
+3. Decide whether a dedicated physical/mounted volume is required and qualify it or narrow the claim (M1B-AUD-04).
+4. Have an independent reviewer verify host/operator identity and all out-of-band trust-anchor sources.
+5. Promote the four-file workflow package only through an already approved repository path; the current main tree still lacks the files, PR #19 remains an unmergeable aggregate, and PR #70 remains docs-only.
+
+No source patch is authorized by this audit. **M1-B remains PREFLIGHT NOT RUN / RESTORE NOT RUN / SOURCE AUTHORITY NOT ESTABLISHED. Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.**
