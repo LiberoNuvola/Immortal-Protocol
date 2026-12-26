@@ -615,3 +615,33 @@ The Notion registry corroborates the exact classification:
 - The paired Aiken V3 FundTreasury, TicketClaimed and EXPIRE checks are recorded **PASS**; V3 carrier and Haskell V2 EXPIRE checks are **NOT_RUN**.
 
 The JEV prompt states `Registry overall result: FAIL` and `20 check(s) are not PASS`. This is a run-scoped verification registry, not a protocol-wide GREEN declaration. It agrees with the GitHub run and the evidence artifact described in §10.7; it does not upgrade the blocked Haskell MintPolicy properties or authorize implementation/deployment.
+
+
+### 10.9 Haskell MintPolicy applyParams ABI diagnosis — source-level root cause of step 32
+
+**Classification:** reproducible source-level ABI mismatch causing an evaluator failure before ledger submission. It explains the #3138/#3139 MintPolicy harness failure; it is **not** a Haskell first-match ledger verdict.
+
+#### Exact source crosswalk
+
+- `Adapter/CARDANO/serialization/ScriptSerialization.ts`, blob `2b76be9558a88a7caaa6a670dd59aeea7a6cd2b5`: `applyScriptParams(cborHex, params: Data[])` passes Lucid Data parameters to `applyParamsToScript`.
+- `src/loadValidator.ts`, blob `004c8d2281da0cb062b2e7387b597b6bd7578ae3`: `buildMintPolicy` supplies seven Lucid parameters in order: five raw hex strings for `counterHash`, `prizeHash`, `registryHash`, `treasuryHash`, `b1PrizePoolHash`; then the OracleState constructor Data; then the raw publisher key-hash string.
+- `plutus/MintPolicy.hs`, blob `dd4e156346db641db24849998f84e56baf5b4d6b`: `wrap` and `compiledPolicyFactory` declare the first five parameters as typed `ScriptHash`, not `BuiltinData`. The wrapper applies `unsafeFromBuiltinData` only to OracleState, publisher, redeemer and context; the five ScriptHash parameters are passed directly into `mkPolicy`.
+- The evaluator's #3139 failure is exactly `equalsByteString` receiving `con bytestring #5872caf2750c89966162e356a21e191c14b209abfdeb6e13e953c61f` on one side and `con data (B #5872caf2750c89966162e356a21e191c14b209abfdeb6e13e953c61f)` on the other. The same bytes are present, but the UPLC values have different types. Ogmios reports `expected: bytestring; actual: data`, Mint purpose, HTTP 400, before the trace reaches submission.
+
+This is consistent with the factory ABI: Lucid supplies Plutus Data constants, while the Haskell factory declares raw ScriptHash arguments. The trace's first policy path after the burn check is `findCounterInputs counterHash`; therefore `counterHash` is the first parameter to inspect, but the retained evaluator error does not label the argument position. **Do not claim that the hash `5872...` is conclusively mapped to `counterHash` without a parameter-by-parameter evaluator probe.**
+
+#### Internal control comparisons
+
+- `plutus/B1PrizePool.hs`, blob `175be60b8f01ef214c92d7527191bcebb66ad656`: its factory wrapper accepts every applied parameter as `BuiltinData`, then explicitly decodes the Prize hash, Oracle identity, publisher, Pool token policy/name, datum, redeemer and context. This is compatible with the same `Data[]` builder contract.
+- `plutus/CounterValidator.hs`, blob `29d3bcf6d6a4a0b4348cfa5e17a61ec822093870`, and `plutus/BeaconRegistry.hs`, blob `184f4178139dde01845853dcc0ab51371949ec9b`, likewise receive their applied values as `BuiltinData` and decode them at the wrapper boundary.
+- The already-ratified bootstrap donor PR #61 contains the same ABI discipline in `PRE-RICH/onchain/V3EconomicStateCarrierMintPolicy.hs`, blob `1aab9d531308cce65f6f71a4a0300387c69d2308`: its comment explicitly says Lucid supplies Plutus Data constants, changes `TxOutRef` and `TokenName` wrapper parameters to `BuiltinData`, and decodes each with `unsafeFromBuiltinData`. PR #61 does **not** change `plutus/MintPolicy.hs` or `plutus/PrizeValidator.hs`; this issue is not repaired by its bootstrap port.
+- A related, unqualified risk exists in `plutus/PrizeValidator.hs`, blob `45f4158c84587db5a3cd3851f35f0d1472d35700`: `wrap` declares `regHash :: ScriptHash` and `oraclePublisher :: PubKeyHash` directly, while `src/loadValidator.ts` supplies the registry hash and publisher as Lucid Data parameters. That source-level mismatch needs a separate exact-use probe; #3139 does not establish a PrizeValidator ledger failure.
+
+#### Correct interpretation and next bounded action
+
+1. Reclassify the repeated #3138/#3139 MintPolicy blocker from a generic provider/setup unknown to **SCRIPT_PARAMETER_ABI_MISMATCH / PRE-SUBMISSION EVALUATOR FAILURE**. The first-match and order-dependence properties remain `unknown`; no transaction was submitted and no ledger verdict exists.
+2. The likely wrapper-only repair pattern is to make each Lucid-applied parameter enter the factory as `BuiltinData`, then decode it exactly once to the intended Haskell type before calling `mkPolicy`. Apply the same audit principle to PrizeValidator's typed hash/key parameters.
+3. Before any such source change, prepare a parameter-indexed ABI fixture that proves all seven supplied values' Data shapes against the compiled factory signature, then run one valid synthetic Issue through Yaci and record evaluation, submission and confirmation separately. Only after that succeeds should the three first-match/ordering Registry twins be evaluated.
+4. Any wrapper change alters the compiled script and parameterized script hash. It is an ABI/script-hash change, not a harness-only patch: update the changed-path manifest, build/hash evidence, dependent addresses/reference scripts and migration analysis before any deployment consideration.
+
+**Authorization boundary:** this diagnosis is documentation-only. Issue #49 explicitly says that the D1–D4 design direction does not yet authorize validator changes, ABI changes, MintPolicy changes, deployment configuration or on-chain state. Do not edit `MintPolicy.hs`, `PrizeValidator.hs`, the shared `work/immortal-green-closure` line, or any deployed script on the basis of this diagnosis alone. **Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.**
