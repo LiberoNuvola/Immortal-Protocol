@@ -1808,19 +1808,20 @@ This section separates three different things that must not be conflated: genera
 
 #### A. Kody Code Review is installed, but this PR was explicitly skipped
 
-For the current PR #70 HEAD `b8e692564d232ee8c1c54fd0ec0b2308b1bbc5d6`, GitHub check run `160730810285` is:
+Two consecutive PR #70 heads produced the same explicit skip:
 
-- Check: `Kody Code Review`
-- App: `Kody AI`
-- Status: `completed`
-- Conclusion: `skipped`
-- Output title: `Code Review Skipped`
-- Output reason: `Branch Mismatch — Review only runs on specific target branches (Target branch 'work/immortal-green-closure' is not the repository default branch, and no base branches are configured)`
-- Annotations: `0`
+| PR HEAD | Kody check run | Result |
+|---|---:|---|
+| `b8e692564d232ee8c1c54fd0ec0b2308b1bbc5d6` | `160730810285` | `completed / skipped` |
+| `d9ecb7bd0d8f325c5cfd1fa32fe0ce09ae92bb46` | `160772246973` | `completed / skipped` |
 
-This is not a clean Kody review and not a failure finding. It is an explicit coverage/configuration skip. To obtain Kody reviews on this existing integration lane, the Kodus repository review configuration must include `work/immortal-green-closure` among its allowed target/base branches. Do not change the PR base, create another branch, or promote the source branch merely to satisfy the reviewer configuration. No Kodus setting was changed by this audit.
+Both checks are named `Kody Code Review`, are attributed to app `Kody AI`, have output title `Code Review Skipped`, zero annotations, and the same reason:
 
-GitHub evidence: [Kody Code Review check run #160730810285](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160730810285).
+`Branch Mismatch — Review only runs on specific target branches (Target branch 'work/immortal-green-closure' is not the repository default branch, and no base branches are configured)`.
+
+This is not a clean Kody review and not a finding against the code; it is an explicit coverage/configuration skip, reproduced after a later documentation commit. To obtain Kody reviews on this existing integration lane, the Kodus repository review configuration must include `work/immortal-green-closure` among its allowed target/base branches. Do not change the PR base, create another branch, or promote the source branch merely to satisfy the reviewer configuration. No Kodus setting was changed by this audit.
+
+GitHub evidence: [check run #160730810285 on the earlier HEAD](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160730810285) and [check run #160772246973 on HEAD `d9ecb7bd`](https://github.com/LiberoNuvola/Immortal-Protocol/runs/160772246973).
 
 #### B. Generated Kody Rules are separate from PR review notifications
 
@@ -1861,7 +1862,7 @@ Until that inventory is inspected, generated Kody Rules are **external review in
 
 | Reviewer/evidence channel | Current evidence | Disposition |
 |---|---|---|
-| Kody Code Review on PR #70 HEAD `b8e69256` | Explicitly skipped due to target/base branch mismatch | **NOT REVIEWED** |
+| Kody Code Review on PR #70 HEADs `b8e69256` and `d9ecb7bd` | Both check runs explicitly skipped due to target/base branch mismatch | **NOT REVIEWED** |
 | Kody-generated Rules | Notification mechanism documented; actual Global/Repository/Directory rule inventory not supplied by Git tree | **NOT INSPECTED / STATUS UNKNOWN** |
 | Repository agent instructions | `AGENTS.md` exists; Kody coding-agent-instructions setting is not observable from GitHub | **FILE PRESENT / KODY CONSUMPTION UNKNOWN** |
 | CodeRabbit | Prior review of older PR head exists; latest request hit review-capacity limit and no review of HEAD `b8e69256` is recorded | **LATEST HEAD NOT REVIEWED** |
