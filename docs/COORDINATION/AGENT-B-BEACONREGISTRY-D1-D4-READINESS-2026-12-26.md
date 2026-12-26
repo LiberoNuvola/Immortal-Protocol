@@ -845,3 +845,80 @@ Two exact-head push runs have started on `fa6bc29`:
 **Current classification:** the earlier #480/#3143 result remains `HARNESS_IMPORT_FAILURE / NO CEK RESULT` for their exact tested HEAD `eea01afb`. The new `fa6bc29` source has the indicated import correction, but its Haskell and Cardano tests have not yet reached the probe. There is therefore still no indexed CEK result for parameters 1–5 on the new HEAD, and no new E3 Yaci Registry result. Do not mark the correction as validated until the exact-head runs execute the relevant steps and their logs are inspected.
 
 **Next evidence gate:** inspect Haskell run `51909160171` step 6 for compilation and per-index CEK output, then Cardano Lab `51909160197` steps 12 and 32 for the CEK and Yaci twins. Keep the existing Issue #49 boundary: **P0 / OPEN / IMPLEMENTATION BLOCKED**. No ABI or production-source repair is authorized by this test-only import fix.
+
+
+### 10.18 Exact-head MintPolicy parameter ABI probe — all five ScriptHash positions confirmed by CEK (#51909160171)
+
+Haskell Semantic Conformance [run `51909160171`](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51909160171), job `160490186442`, checked out exact shared HEAD `fa6bc29a230cd84027c1163f75996adbb066f0eb`. The MintPolicy test compiled and completed successfully. Its exact test suite was `mint-policy-b1-value-preservation-tests`; the log reports a typed positive control followed by five isolated negative applications.
+
+The positive control applies the actual `compiledPolicyFactory` with typed Haskell `ScriptHash` constants and evaluates successfully. For each negative case the test uses raw UPLC application to insert one `BuiltinData(B bytes)` constant, while the other four hash parameters remain typed. It emitted these five exact per-index markers:
+
+- `CONFIRMED ABI TYPE MISMATCH: hash parameter 1` — CounterHash.
+- `CONFIRMED ABI TYPE MISMATCH: hash parameter 2` — PrizeHash.
+- `CONFIRMED ABI TYPE MISMATCH: hash parameter 3` — RegistryHash.
+- `CONFIRMED ABI TYPE MISMATCH: hash parameter 4` — TreasuryHash.
+- `CONFIRMED ABI TYPE MISMATCH: hash parameter 5` — B1PoolHash.
+
+For all five, the CEK diagnostic says it could not unlift the supplied data as the expected bytestring. The test then prints `ALL COMPILED MINTPOLICY B1 VALUE-PRESERVATION AND PARAMETER-ABI PROBES PASSED` and Cabal reports the suite PASS.
+
+**Evidence classification: E2 compiled-Plutus CEK confirmation for all five factory hash positions.** The negative checks require both “bytestring” and “data” in the rendered CEK error; they are not structured comparisons to one fixed error constructor. More importantly, this does not repair production code. The underlying factory still expects five typed `ScriptHash` values, while the Lucid `Data[]` parameter boundary supplies Plutus Data constants.
+
+The paired Cardano Integration Lab [#3144 / run `51909160197`](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51909160197), job `160490187025`, demonstrates the effect at the Yaci/Ogmios evaluator boundary. Step 32 (`Execute Haskell MintPolicy Registry first-match Yaci characterization`) fails during `EvaluateTx`, before submission, with `expected: bytestring; actual: data` at Mint purpose. This is **PRE-SUBMISSION EVALUATOR FAILURE / NO REGISTRY FIRST-MATCH LEDGER RESULT**. It does not show that first-match passed or failed on ledger, and it does not identify which one of the five indices generated Yaci's `5872...` bytes.
+
+### 10.19 Cardano Lab #3144 — native-Yaci Registry and Aiken SyncBeacon evidence
+
+Cardano Integration Lab [#3144 / run `51909160197`](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51909160197) completed with overall FAILURE on exact shared HEAD `fa6bc29`. The overall failure is scoped to the Haskell MintPolicy Registry first-match step 32 described in §10.18. Other earlier/later steps completed and must be classified individually, not flattened into a single “Cardano failed” statement.
+
+#### Haskell V2 BeaconRegistry — successful local-Yaci ledger submissions (step 31)
+
+Step 31 (`Execute B0 BeaconRegistry adversarial Yaci ledger characterization`) completed successfully and emitted `CHARACTERIZATION_COMPLETED`. Its source is `audit/cardano-integration/beacon-registry-adversarial-ledger-trace.ts`, blob `4478b99e964c6d31ef80614044f6609eab38ecac`; it executes the checked-in Haskell V2 `plutus/out/beaconRegistry.plutus.json` against ephemeral local Yaci and records transaction hashes plus resulting UTxOs.
+
+Observed outcomes:
+
+1. Three Pending Registry outputs for the same target/round were created by an ordinary signed wallet payment to the Registry script address. No Registry spending validator or minting policy executed during that bootstrap. The competing Pending output was still unspent after the two later publications.
+2. A separate BeaconReady-shaped Registry output was also created by an ordinary wallet payment, without attaching or executing the Registry validator. This proves permissionless creation of the datum-shaped output at the script credential; by itself it does not prove a consumer accepts that reference.
+3. A balanced `RegistryPublish` transaction was evaluated, signed and submitted. It consumed a Registry output with 6,000,000 lovelace and left the Ready continuation with 5,000,000 lovelace, while returning at least 1,000,000 lovelace to the signer wallet. The Registry Value delta was therefore accepted by local Yaci.
+4. A second signed and submitted `RegistryPublish` consumed a Pending datum with `brRound = 41` and `btRound(target) = 42`, and produced a Ready continuation preserving that mismatch. The publication was accepted by local Yaci.
+
+These are **E3 local-Yaci ledger characterizations** of the checked-in Haskell V2 BeaconRegistry validator, not merely CEK observations. They are confined to synthetic values, a deterministic ephemeral wallet and local devnet; they are not Preprod/Mainnet evidence or an authorized implementation change.
+
+The exact source mechanism is visible in `plutus/BeaconRegistry.hs`, blob `184f4178139dde01845853dcc0ab51371949ec9b`: `validatePublish` requires a Pending datum, a signature matching the `brRelayerPkh` carried by that datum, a single continuing output, and continuity of target, derived beacon, commitment/context, `brRound` and relayer field. It does **not** compare `brRound` to `btRound target`, and it does not compare the input and continuing-output `Value`. Because the creator supplies the Pending datum's relayer key, the signature check does not establish an independently pinned publication authority.
+
+#### Aiken V3 Reveal consumer — fake Ready reference accepted (step 47)
+
+Step 47 (`Execute Aiken V3 SyncBeacon adversarial local-Yaci characterization`) completed its full 14-case harness. It operates against the isolated Aiken Plutus V3 candidate entrypoint `reveal.pre_rich_reveal.spend`, not a deployed replacement. Its source is `audit/cardano-integration/aiken-sync-beacon-ledger-trace.ts`, blob `eda93eb049cda6c9a515facc110640bba22b6903`; the Aiken reader is `poc/aiken-reveal-parity/lib/immortal/sync_beacon_transaction.ak`, blob `521c652e4f465080863bcbd78864baf9b39037d0`.
+
+The test first creates a Ready-shaped Registry UTxO via an ordinary wallet payment to the Registry script credential. The fixture explicitly records that the Registry validator was neither attached nor executed and that authenticated provenance is false. It then uses this output as the one Registry reference in an Aiken V3 Prize/Reveal candidate transaction. Local Yaci **accepted** the transaction and returned hash:
+
+`e1c7755fc8a027e253ed26f7d1779a34e6749e460c5a8dc377cd061a51c83125`
+
+The completed 14-case evidence packet reports:
+
+- `fakeReadyAccepted = true`
+- `multipleRegistryReferencesAccepted = false`
+- `invalidRegistryReferenceAccepted = false`
+- `duplicateStructureAccepted = false`
+- `immutableMutationAccepted = false`
+- `valueMutationAccepted = false`
+- finding: `UNAUTHENTICATED_READY_REFERENCE_ACCEPTED_BY_AIKEN_SYNCBEACON`
+- `deploymentGateClosed = true`
+
+**Evidence classification: E3 local-Yaci acceptance for this exact isolated Aiken V3 candidate and synthetic fixture.** It is a release-blocking candidate security finding, but is not evidence that the Aiken prototype has been deployed or that Haskell V2 consumers have the same behavior.
+
+The Aiken source makes the missing predicate explicit. `registry_reference_matches` checks only `payment_credential == Script(registry_hash)`; `read_registry` rejects zero or multiple matches but, for exactly one, decodes the datum and returns it. The source comment states that a reference input does not execute its spending validator and that script-credential cardinality does not authenticate Registry UTxO provenance. A state token or equivalent authenticated initialization/governed provenance anchor remains a separate release blocker. The Aiken reveal entrypoint itself is documented in `validators/reveal.ak` as an isolated Plutus V3 parity prototype, not a deployable replacement.
+
+#### Other #3144 step disposition and boundaries
+
+- Step 12 (MintPolicy Counter lookalike CEK) **PASS**; this is compiled CEK evidence, not ledger submission.
+- Step 31 Haskell V2 BeaconRegistry local-Yaci characterization **PASS** with the observed gaps above.
+- Step 32 Haskell V2 MintPolicy Registry first-match Yaci characterization **FAIL before submission** on the confirmed Data/bytestring parameter ABI.
+- Step 36 Aiken V3 Reveal preflight **PASS**.
+- Steps 38 (TicketRevealed), 41 (FundTreasury), 43 (TicketIssued), 44–46 (Pending/Reveal Loss/Reveal Win Expire), and 51 (TicketClaimed) paired Aiken V3 Prize + B1 Pool local-Yaci paths **PASS** for their named fixtures only.
+- Step 47 Aiken V3 SyncBeacon adversarial harness **completed**, but its fake Ready security property was **accepted**; harness completion is not security approval.
+- The downstream Claim candidate qualification step 52 was **SKIPPED** after the earlier required gate failed; do not report it as an Aiken Claim verdict from this run.
+
+#### Fresh Aiken V3 build qualification
+
+Separate V3 Carrier Build Qualification [run `51909160214`](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51909160214), job `160490247721`, completed **SUCCESS** on the same source commit. It explicitly removed pre-existing V3 artifacts, built Plutus scripts from the exact checkout (step 7), verified compiled artifacts and generated build provenance (step 8), then uploaded the source-bound qualification packet (step 9). This closes the earlier cache-only limitation for this specific fresh build gate. It does not close the SyncBeacon provenance finding, and it does not constitute deployment/Preprod qualification.
+
+**Overall security disposition remains NOT GREEN.** Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**. The E2 MintPolicy parameter results, E3 Haskell Registry findings and E3 Aiken candidate finding are distinct evidence tracks; none authorizes ABI, validator, datum/redeemer, deployment or on-chain changes.
