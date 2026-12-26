@@ -1516,16 +1516,17 @@ The frozen governance record adopts permissionless ledger-entity representation 
 
 That closes the *class of representation model*; it does not yet give the Cardano adapter a complete byte-level definition of `EntityId` or the transaction witness that proves control of that entity. The current Haskell reference still declares `EntityId = Integer`, and `Snapshot` accepts a caller-supplied list of integer/weight pairs. `snapshotValid` checks non-negative timestamp, positive supplied weights and distinct supplied IDs; it does not derive IDs or balances from Cardano state.
 
-The earlier PRE-census design correctly records this adapter gap, but its list of alternatives must now be reconciled with GOV-13 rather than used to reopen the already-frozen permissionless model. The least additive candidate to take through that reconciliation is **canonical Cardano address bytes as the ledger-entity key**, aggregating all PRE UTxOs at the same address while keeping distinct addresses as distinct representations. This is consistent with GOV-13's requirement that multiple addresses not be silently merged on an inferred human-identity relationship. It is a candidate mapping, not an adopted ABI or permission to implement.
+GOV-13 and GOV-14 already constrain the representation's cardinality more strongly than the generic phrase “ledger entity” suggests. GOV-13 REP-02 says that when one holder controls N addresses, all eligible addresses remain valid representations. GOV-14 VOTE-02 tests splitting one balance across N addresses and requires total weight to remain P; VOTE-03 requires aggregation to preserve the sum of balances. Read together, these acceptance rules mean that **distinct eligible addresses must not be collapsed into one governance entity merely because they share a payment key, stake credential, custodian or inferred controller**. This is a source-derived interpretation of the frozen acceptance tests, not a new identity policy.
 
-The candidate still needs explicit treatment of:
-- payment-key addresses and proof that the voting transaction is authorized by the payment credential represented in the leaf;
-- script-payment addresses and the script-authentication path by which such a representation can vote;
-- addresses with and without stake credentials, including whether the full address or another already-adopted ledger identifier is the representation key;
-- protocol, treasury, LP, exchange and other PRE-bearing addresses: no balance may be removed from the electorate by an ad hoc off-chain list;
-- unsupported eras, malformed outputs and unclassified script custody: fail closed rather than omit holdings.
+What remains open is the exact Cardano byte-level encoding of that address-level entity as EntityId, plus the proof that a submitted vote/delegation is authorized for the exact full address. Using canonical raw address bytes is a natural adapter candidate, but it is not yet a frozen serialization/ABI. Bech32 text must not be casually treated as the consensus identity: Cardano addresses encode a header/network discriminator, a payment credential and an optional delegation credential. The payment credential defines the spending condition; the delegation credential controls stake delegation and reward withdrawal. Different payment addresses can share a stake credential and be publicly linked, but GOV-13 REP-02 does not permit that link to become an implicit aggregation rule ([Cardano address structure and credential semantics](https://developers.cardano.org/docs/developers/curriculum/fundamentals/core-concepts/addresses/)).
 
-Do not silently substitute stake-credential aggregation for address-level representation, infer common beneficial ownership, add KYC/personhood, or claim Sybil resistance. If an exclusion is required, it must be a versioned, canonical eligibility rule whose amount is committed and reconciled; it cannot be selected by the census submitter.
+The adapter must therefore keep two questions separate:
+- **Representation key:** the distinct full address, in a network-bound canonical byte encoding, without collapsing addresses by shared credential.
+- **Authorization witness:** evidence that the transaction actor is entitled to act for that exact address-level representation, or for it through a valid, pre-snapshot delegation.
+
+Cardano payment credentials may be verification-key hashes or script hashes. A key-controlled payment credential can be tied to a transaction witness; a script-controlled payment credential requires its script condition to be executed. A stake credential is not a substitute for payment authority: it controls delegation/reward withdrawal, not spending of the payment address. Enterprise addresses still have a payment credential but no stake credential; script addresses may use script credentials in either relevant credential position. These distinctions are explicit in the Cardano developer documentation ([address credential roles](https://developers.cardano.org/docs/developers/curriculum/fundamentals/core-concepts/addresses/), [transaction-level key/script authorization example](https://developers.cardano.org/docs/developers/onboarding/lectures/advanced/design-patterns/transaction-level-validation/)).
+
+Do not silently substitute stake-credential aggregation for the address-level representation, infer common beneficial ownership, add KYC/personhood, exclude script addresses or protocol/treasury/LP/exchange addresses by an off-chain list, or claim Sybil resistance. Any eligibility exclusion must be a versioned canonical rule whose amount is committed and reconciled; it cannot be selected by the census submitter. Script-address voter authorization remains a specific unresolved implementation/design boundary, not permission to omit those balances.
 
 #### B. Snapshot time must resolve to one ledger point
 
@@ -1588,8 +1589,8 @@ The current `Governance.hs` remains a chain-neutral reference model. `Governance
 
 | Gate | Required result | Current disposition |
 |---|---|---|
-| G1-REP — representation encoding | Reconcile GOV-13 permissionless ledger-entity rule with exact Cardano entity bytes and voter authorization, including script addresses | **NOT FROZEN / NOT IMPLEMENTED** |
-| G1-TIME — snapshot point | Voting-start → exact slot/block/finality rule, deterministic across signers | **NOT SPECIFIED / NOT PROVED** |
+| G1-REP — representation encoding | GOV-13 REP-02 and GOV-14 VOTE-02/VOTE-03 constrain distinct eligible addresses to remain distinct and preserve split/aggregation neutrality | Exact network-bound address-byte encoding and a witness bound to that full address, including script-address handling | **NOT IMPLEMENTED** |
+| G1-TIME — snapshot point | GOV-18 freezes snapshot at voting start; current proposal fixture supplies snapshot at ProposalSubmitted and does not bind it to VOTING_OPENED | Exact timestamp/slot/block/finality binding and a snapshot transition that freezes the census at the actual voting-start boundary | **SPEC / MODEL MISMATCH; NOT PROVED** |
 | G1-M1A — full-set acquisition | Reproducible whole-UTxO acquisition/reducer at an exact point | **PRIVATE-DEVNET PROTOTYPE; bounded provenance** |
 | G1-M1B — independent reconstruction | External host/operator preflight, independently rebuilt/caught-up Preprod node and exact-point full-set comparison | **NOT RUN; promotion path blocked** |
 | G1-M1C — PRE module | Uniform custom signer module, exact canonical message and real stake-weighted PRE certificate | **NOT IMPLEMENTED / NOT DEPLOYED** |
@@ -1677,11 +1678,11 @@ A valid SHA-256 event commitment, Haskell replay PASS, non-empty EvidenceRef, ac
 | Gate | Current evidence | Remaining obligation | Disposition |
 |---|---|---|---|
 | G1-NORM — frozen governance semantics | GOV-01 → GOV-18 and Phase 2 implementation contract | Preserve existing rules; do not reopen them during adapter work | **FROZEN** |
-| G1-CORE — chain-neutral Haskell model | Exact-head #481 Governance, replay, ruleset and Phase 6 tests PASS; #3821 kernel suite PASS | Continue to treat this as model/conformance evidence, not Cardano authority | **TESTED AT fa6bc29a; BOUNDED** |
+| G1-CORE — chain-neutral Haskell model | Exact-head #481 Governance, replay, ruleset and Phase 6 tests PASS; #3821 kernel suite PASS | Reconcile the observed post-snapshot DelegationSet behavior with GOV-14 before calling the model normatively conformant | **CI PASS; NORMATIVE CONFORMANCE NOT ESTABLISHED** |
 | G1-EVENT — full canonical vocabulary | Current `EventType` has ten constructors; GOV-28 retains broader 20-event vocabulary qualification OPEN | Complete the GOV-18 identity/payload/replay compatibility map | **OPEN** |
-| G1-REP — ledger entity encoding | GOV-13 fixes permissionless ledger-entity representation; `EntityId` remains integer in Haskell | Exact Cardano entity bytes/address mapping and same-entity aggregation rule | **NOT IMPLEMENTED** |
+| G1-REP — ledger entity encoding | GOV-13 REP-02 / GOV-14 VOTE-02 keep distinct eligible addresses separate; `EntityId` remains integer in Haskell | Canonical network-bound address-byte encoding; no credential-based cross-address aggregation | **NOT IMPLEMENTED** |
 | G1-ACTOR — voter/delegate authentication | GOV-27 actor-class matrix; GOV-30 identity/credential discussion | Bind the represented entity or governed delegate to a Cardano credential and scoped witness; define revocation/history without introducing personhood | **OPEN / NOT IMPLEMENTED** |
-| G1-TIME — snapshot point | Voting-start rule frozen; no deterministic Cardano point witness found | Exact timestamp/slot/block/finality and rollback contract | **NOT SPECIFIED / NOT PROVED** |
+| G1-TIME — snapshot point | GOV-18 freezes snapshot at voting start; current ProposalSubmitted fixture carries the weights earlier and Voting only sets votingOpenedAt | Exact timestamp/slot/block/finality binding and snapshot creation at the actual voting-start boundary | **SPEC / MODEL MISMATCH; NOT PROVED** |
 | G1-M1A/M1B — census acquisition | Private-devnet whole-UTxO prototype; no independent Preprod reconstruction | Separate host, restore/catch-up and independent exact-point full-set comparison | **M1A PROTOTYPE; M1B NOT RUN** |
 | G1-M1C/M2 — certified census and Cardano proof | Custom module only specified; Preview M2-A0 inclusion-proof test only | Production-network custom PRE certificate, exact proof/circuit/key binding and Aiken V3 verifier with resource evidence | **NOT IMPLEMENTED / NOT QUALIFIED** |
 | G1-GOV — canonical application config | Haskell canonical replay slice passes; no governance validator/carrier in Aiken or exported Plutus set | Authenticated on-ledger GOV lifecycle and one current adopted application-config state consumed by Factory | **NOT IMPLEMENTED ON CARDANO** |
@@ -1697,3 +1698,103 @@ A valid SHA-256 event commitment, Haskell replay PASS, non-empty EvidenceRef, ac
 7. Return to Factory integration only when that canonical config state is independently verifiable on-ledger.
 
 **G1 remains BLOCKED for Factory use.** Exact-head Haskell conformance is now demonstrated, but full GOV-18 event identity, Cardano actor/credential binding, complete PRE snapshot authenticity and the on-chain adopted application-config capability remain unclosed. No source validator, datum/redeemer ABI, workflow, branch, host, wallet, deployment or ledger state was changed by this audit.
+
+---
+
+### 10.27 G1 Cardano representation, authorization and snapshot/delegation conformance (2026-12-26)
+
+**Classification:** source-backed normative-to-implementation gap audit. It reads the frozen GOV-13/GOV-14/GOV-18 rules against the exact shared-branch source and tests at fa6bc29a230cd84027c1163f75996adbb066f0eb, and uses current Cardano Developer Portal documentation for ledger credential mechanics. No governance rule is changed, no identity/credential mechanism is selected, and no source, ABI, workflow, branch, deployment or ledger state is modified.
+
+#### A. Entity cardinality is constrained by existing acceptance tests
+
+This audit sharpens §10.25.A:
+
+- GOV-13 REP-02: when one holder controls N addresses, all eligible addresses remain valid representations.
+- GOV-14 VOTE-02: splitting P across N addresses preserves total voting weight P.
+- GOV-14 VOTE-03: aggregating N balances preserves their total weight.
+
+These rules reject an implementation that merges distinct eligible addresses into one EntityId merely because they share a stake key, payment key, custodian or presumed human owner. That is exactly the hidden cross-address aggregation GOV-13 was written to avoid. Address-level distinctness is therefore a frozen behavioral constraint; exact canonical address-byte serialization and authorization of a vote for that address remain adapter questions.
+
+Cardano's full address contains a header/network discriminator, a payment credential and optionally a delegation credential. The payment credential is the spending condition; the delegation credential controls stake delegation and reward withdrawal. The two are not interchangeable. Cardano also permits key-hash or script-hash credentials, and multiple payment addresses may share a publicly visible stake credential ([Cardano address structure](https://developers.cardano.org/docs/developers/curriculum/fundamentals/core-concepts/addresses/)). Thus:
+- do not key the representation only by a shared stake credential, because this would collapse addresses that GOV-13 keeps distinct;
+- do not assume the payment key hash alone is the whole representation key, because distinct full addresses may carry different stake credentials/network/type data;
+- a key-payment address can be authorized through the matching verification-key witness;
+- a script-payment address cannot be authorized by pretending its script hash is a public-key signature. Cardano's transaction-level example explicitly makes beneficiary_signs false for a script payment credential and uses script execution for script-controlled paths ([Cardano transaction-level validation](https://developers.cardano.org/docs/developers/onboarding/lectures/advanced/design-patterns/transaction-level-validation/));
+- enterprise addresses have no delegation credential, but still have a payment credential. They must not be excluded merely for lacking a stake key.
+
+CIP-30 exposes wallet address discovery, transaction signing and data-signing APIs while the wallet retains the private keys ([Cardano CIP-30 overview](https://cardano.org/glossary/cip-30/), [Cardano wallet connection flow](https://developers.cardano.org/docs/developers/curriculum/dapps/connect-a-wallet/)). This is useful off-chain wallet transport, not by itself a Cardano-verifiable governance transition. The on-chain validator must still bind the actual credential witness or an explicitly verified proof to the exact address bytes, proposal, snapshot, vote/delegation action and scope. No KYC/personhood or universal signer is implied.
+
+#### B. Direct actor-to-entity binding is absent from the current canonical event model
+
+At the exact source SHA:
+- Governance.hs declares EntityId = Integer; Vote.voter and both Delegation endpoints are integers, not Cardano credentials or address encodings.
+- GovernanceAuthorization.authorizationValid accepts (EVoteCast, Voter) and (EDelegationSet, Delegate) by event-type/actor-class pairing alone. It does not prove that the actor is the voter in the vote payload or the authorized delegator/delegate in the delegation payload ([source lines](https://github.com/LiberoNuvola/Immortal-Protocol/blob/fa6bc29a230cd84027c1163f75996adbb066f0eb/IMMORTAL/governance/GovernanceAuthorization.hs#L14-L27)).
+- evidenceValid checks that evidence-reference strings are non-empty; it does not resolve or authenticate their contents.
+- The canonical event has actorClass, but no separately authenticated actor identity, credential, signature or mandate binding.
+
+Consequently, a structurally valid event marked Voter can still carry an arbitrary integer Vote.voter unless a higher layer performs an authenticated binding. The same issue applies to Delegate and DelegationSet. A Cardano implementation must verify, at the relevant on-chain transition, that:
+1. the represented entity is the exact address-level leaf in the frozen snapshot;
+2. the signer/validator witness is authorized for that address or is a valid delegate;
+3. the action is scoped to the exact proposal, ruleset, snapshot and voting interval;
+4. delegated source weight is transferred exactly once and cannot be exercised directly or redelegated.
+
+A CIP-30 signature, actorClass, a non-empty EvidenceRef or an off-chain lookup is not a substitute for that on-chain predicate.
+
+#### C. A concrete GOV-14 mismatch exists in the passing Haskell test path
+
+GOV-14 §9 freezes delegation changes at the canonical snapshot boundary: delegation changes are effective only before the snapshot; after it, new delegation has no effect on the active vote. GOV-18 fixes that snapshot at voting start.
+
+The exact shared-branch source/test path conflicts with this rule:
+
+1. Governance.hs::proposalSubmissionValid accepts a caller-supplied proposalSnapshot when ProposalSubmitted creates the DRAFT proposal; snapshotValid checks only non-negative timestamp, positive supplied weights and distinct supplied IDs. It does not derive the snapshot from Cardano state or bind snapshotAt to the later Voting event ([Governance.hs lines 99–121](https://github.com/LiberoNuvola/Immortal-Protocol/blob/fa6bc29a230cd84027c1163f75996adbb066f0eb/IMMORTAL/governance/Governance.hs#L99-L121)).
+2. recordTime handles Voting by setting votingOpenedAt; it does not create, refresh or freeze the snapshot at that timestamp ([Governance.hs lines 340–376](https://github.com/LiberoNuvola/Immortal-Protocol/blob/fa6bc29a230cd84027c1163f75996adbb066f0eb/IMMORTAL/governance/Governance.hs#L340-L376)).
+3. applyEvent accepts DelegationSet while the proposal is already Voting and while voteWindowOpen is true ([Governance.hs lines 310–320](https://github.com/LiberoNuvola/Immortal-Protocol/blob/fa6bc29a230cd84027c1163f75996adbb066f0eb/IMMORTAL/governance/Governance.hs#L310-L320)).
+4. The canonical replay test makes this behavior explicit. Its fixture creates Snapshot 9 100 inside the ProposalSubmitted payload; the community review starts at 106; voting opens only after the seven-day review; then delegationBeforeVote is deliberately timestamped at voteOpenedAt + 1 and is expected to succeed. The positive replay asserts the delegated weight is counted once ([test fixture lines 176–246](https://github.com/LiberoNuvola/Immortal-Protocol/blob/fa6bc29a230cd84027c1163f75996adbb066f0eb/IMMORTAL/governance/GovernanceCanonicalReplayTest.hs#L176-L246), [post-open delegation and positive assertion lines 255–281 and 600–620](https://github.com/LiberoNuvola/Immortal-Protocol/blob/fa6bc29a230cd84027c1163f75996adbb066f0eb/IMMORTAL/governance/GovernanceCanonicalReplayTest.hs#L255-L281)).
+
+The negative test delegationAfterVote rejects a delegation only after a source vote has already been cast. It does not test the normative cutoff at snapshot/voting start. Therefore the exact-head Haskell PASS proves that the current test suite accepts this later-delegation sequence; it does not prove GOV-14 snapshot-bound delegation conformance.
+
+**Finding G1-DEL-01 — normative conformance blocker:** the current reference model and its positive canonical-replay test allow a delegation after the GOV-18 snapshot point. This contradicts GOV-14 §9. Do not repair by changing GOV-14 or moving the snapshot rule. The Haskell model/test contract must be reconciled to the frozen rule under a separate, bounded implementation handoff.
+
+**Required negative/positive vectors before a conformant claim:**
+- delegation effective before the exact snapshot boundary: accepted and counted once;
+- delegation at/after the boundary: rejected or ignored for the active vote, according to the already frozen cutoff interpretation;
+- delegation submitted during Voting but referring to a pre-snapshot state: accepted only if the canonical event history proves it was effective before the snapshot; a caller timestamp cannot backdate it;
+- source direct vote after delegation: rejected;
+- delegate vote: source weight counted once;
+- redelegation of received weight: rejected;
+- revocation/change after snapshot: no effect on the active vote;
+- same vectors replay identically across independent implementations.
+
+The exact equality/ordering rule for an event timestamp that coincides with the snapshot boundary must follow the canonical event ordering and adopted time model; this audit does not invent a tie-break.
+
+#### D. Snapshot and adopted configuration must remain distinct authenticated state machines
+
+The G1 consumer path still requires two separate on-chain states:
+
+1. **Frozen proposal SnapshotState:** created at the actual GOV-18 voting-start boundary; binds proposal/snapshot IDs, exact Cardano point, PRE asset, address-entity encoding/eligibility versions, complete census root and total, module/certificate identity and frozen ruleset. It is immutable for that active vote.
+2. **Canonical adopted application-config state:** advances only after the applicable vote, final decision and challenge/finality outcome, adoption, application conformance and canonicalization have succeeded. It carries the current application config version/commitment that Factory consumes; a snapshot root or off-chain replay is not the adopted config.
+
+The current proposal model's snapshot-in-ProposalSubmitted structure and absence of an on-chain Cardano governance carrier do not implement this transition. The unresolved canonicalization-reference provenance noted in the GOV-28 status record must also be resolved before treating a canonicalized decision as a Factory-consumable state. A passing Haskell replay is not a canonical configuration UTxO.
+
+#### E. Updated G1 dispositions
+
+| Gate | Finding | Disposition |
+|---|---|---|
+| G1-REP | GOV-13 REP-02 / GOV-14 VOTE-02 keep distinct eligible addresses separate; EntityId remains integer, and exact address bytes/witness are absent | **NOT IMPLEMENTED** |
+| G1-ACTOR | Actor class is checked, but voter/delegator/delegate is not bound to a Cardano credential or script authorization | **OPEN / NOT IMPLEMENTED** |
+| G1-SNAPSHOT | Current model accepts snapshot data at ProposalSubmitted and does not bind it to VotingOpened | **MODEL / SPEC MISMATCH** |
+| G1-DEL | Positive canonical replay test allows DelegationSet at voteOpenedAt + 1, after the frozen snapshot | **NORMATIVE CONFORMANCE BLOCKER** |
+| G1-GOV-STATE | No Aiken governance validator or Factory-consumable canonical config carrier in the inspected tree | **NOT IMPLEMENTED ON CARDANO** |
+
+The G1-CORE CI runs remain PASS as test execution results. They must not be summarized as full GOV-14/GOV-18 conformance until G1-SNAPSHOT and G1-DEL are reconciled.
+
+#### F. Correct next engineering sequence
+
+1. Preserve GOV-13/GOV-14/GOV-18: address-level distinct representation, linear PRE, direct non-recursive weight-conserving delegation and snapshot at voting start.
+2. Correct the chain-neutral model/test contract under a separately authorized handoff so the snapshot is bound to the actual VotingOpened boundary and delegation is frozen at that boundary.
+3. Define the Cardano address-byte encoding and key/script authorization path without merging addresses through stake credentials or excluding script-controlled balances by an off-chain heuristic.
+4. Bind the exact voting-start time to one network-specific Cardano slot/block/finality point.
+5. Continue M1-B/M1-C/M2 evidence work; the independent PRE census and Aiken V3 verifier remain necessary.
+6. Implement the on-chain SnapshotState and, separately, the adopted application-config state only after the above semantics and evidence are qualified.
+
+**G1 remains BLOCKED for Factory use.** This audit found a concrete normative mismatch in a test path that previously passed, not a reason to reopen governance rules. No Haskell source, Aiken validator, datum/redeemer ABI, workflow, branch, host, wallet, deployment or ledger state was changed.
