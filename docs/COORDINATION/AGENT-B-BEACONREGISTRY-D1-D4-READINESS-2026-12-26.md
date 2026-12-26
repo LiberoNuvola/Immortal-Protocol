@@ -1370,3 +1370,88 @@ Before dispatching M1-B:
 5. Promote the four-file workflow package only through an already approved repository path; the current main tree still lacks the files, PR #19 remains an unmergeable aggregate, and PR #70 remains docs-only.
 
 No source patch is authorized by this audit. **M1-B remains PREFLIGHT NOT RUN / RESTORE NOT RUN / SOURCE AUTHORITY NOT ESTABLISHED. Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.**
+
+
+### 10.24 M1-B bounded patch specification — code changes staged as review contract only (2026-12-26)
+
+**Status:** patch design ready for a scoped source handoff; **not applied**. This section does not authorize edits to the four M1-B files or any workflow, does not create a branch, and does not change Issue #49 source/ABI/deployment state. Required code targets are the existing working-branch files identified in §10.22; no fifth production dependency is introduced.
+
+## A. Exact proposed source changes
+
+| Priority | Existing file | Proposed change | Evidence/test required | Authorization boundary |
+|---|---|---|---|---|
+| P0 | `audit/cardano-integration/m1bIndependentHostPreflight.mjs` | Read the Genesis VKey as a `Buffer`; compute SHA-256 on the untouched raw bytes. Do not trim, normalize line endings or decode/re-encode before hashing. If parsing is required, parse a separate copy after the raw digest is recorded. Pass the original file path to Mithril only after the raw digest matches the separately approved digest. | Raw approved artifact PASS; added newline, leading/trailing whitespace, changed byte and malformed key all fail raw digest/parser validation. The report records both raw digest and parsed-key validation result. | Mechanical correction backed by runbook §3.1/§5.1; may be implemented only with a precise M1-B path/HEAD handoff. |
+| P0 | `audit/cardano-integration/m1bIndependentHostPreflight.mjs` | Bind the verified `.deb` to the exact executable invoked. Preferred design: extract the already digest-verified package into a private temporary directory; resolve the package-declared Mithril executable from its manifest; run `--version` and hash that extracted executable directly, instead of resolving an arbitrary PATH executable. If the installed host binary must be used, require a byte-for-byte match against the corresponding executable payload extracted from that verified package, plus package ownership/path evidence. Record package digest, payload path and executable digest as one provenance tuple. | Verified archive + exact extracted executable PASS; PATH-shadow executable, unrelated installed binary, package version mismatch, modified payload and missing package executable all fail. Keep the existing binary hash in evidence. | Mechanical provenance binding, but exact package payload path/metadata must be confirmed from the pinned official package before implementation. |
+| P0 | `audit/cardano-integration/m1bIndependentHostPreflight.mjs` | Check effective UID for the non-root boundary using `process.geteuid()` (where available), not only real UID via `process.getuid()`. Keep a deliberate non-root check before filesystem and process inspection. | Real UID non-root + effective UID root must fail; both non-root may proceed; unsupported platform/API fails closed. Attestation-file ownership rule must be stated as real/effective owner explicitly. | Mechanical OS-boundary correction. |
+| P1 / owner policy | `m1bIndependentHostPreflight.mjs`, its test file and host-attestation schema/runbook | Add explicit attestation freshness evaluation. Required policy inputs are maximum age and allowed future clock skew, preferably in a versioned approved profile rather than untrusted workflow inputs. Until owner ratifies those values, do not claim “fresh”; return a visible `MANUAL_REVIEW_REQUIRED`/policy-missing state and keep source authority NOT_ESTABLISHED. After ratification, reject timestamps beyond future skew and older than max age. | Fresh, exactly-on-boundary, expired, future-within-skew, future-outside-skew, malformed and timezone-offset vectors. Record current clock source and both policy values in report. | **Do not implement final TTL/skew values until owner approves them.** Agent B must not invent a 24-hour/7-day/etc. lifetime. |
+| P1 / owner policy | `m1bIndependentHostPreflight.mjs`, its test file and host-attestation schema/runbook | Decide whether “dedicated restore filesystem” means only sufficient free capacity on the backing filesystem, or a separately approved mounted volume. If distinct volume is required, collect canonical mount/device identity and compare with a separately approved expected identity in the host evidence; reject checkout/root filesystem, symlink, unexpected bind/mount source and mismatch. If distinct volume is not required, narrow the requirement and report wording instead of implying dedication. | Approved mount PASS; checkout/root volume FAIL in distinct-volume mode; symlink, bind-mount alias, missing identity and unexpected device fail. In capacity-only mode, test the actual backing filesystem and state the narrower claim. | **Owner must choose the storage policy first.** Do not invent a mount UUID or a cloud provider-specific rule. |
+
+### A.1 Suggested collector shape — pseudocode, not a source patch
+
+```js
+const keyBytes = readFileSync(keyFile.resolved); // Buffer; immutable raw evidence
+const genesisVkeyRawSha256 = sha256(keyBytes);
+if (genesisVkeyRawSha256 !== approvedRawDigest) {
+  fail('M1B_PREFLIGHT_GENESIS_VKEY_RAW_DIGEST_MISMATCH');
+}
+// Any parser receives a separate value; never replace the bytes being hashed.
+const keyTextForValidation = keyBytes.toString('utf8');
+validateGenesisVkeyText(keyTextForValidation);
+```
+
+The exact validator must match the pinned official Mithril Genesis Verification Key format. Do not assume trimming is harmless or alter the key file before the official client consumes it.
+
+### A.2 Executable provenance acceptance contract
+
+A PASS must bind all of the following into one report object:
+- SHA-256 of the retained `.deb` bytes equals the out-of-band approved digest;
+- executable path is an exact package payload path from that archive;
+- invoked executable bytes are identical to the archive payload bytes;
+- observed `--version` is the approved release version;
+- report records package version/architecture, payload-relative path, extracted executable hash and the executable actually invoked.
+
+If archive extraction or payload-to-executable matching cannot be performed, the check must return BLOCKED/MANUAL_REVIEW_REQUIRED; it must not fall back to “same version string from PATH”. The package's exact internal path and package metadata are to be read from the pinned artifact before coding, not guessed.
+
+## B. Acceptance tests before any M1-B preflight run
+
+| Test ID | Fixture / mutation | Expected |
+|---|---|---|
+| M1B-PATCH-01 | Pinned VKey exact original bytes | PASS raw digest |
+| M1B-PATCH-02 | Append newline / prepend whitespace / change line ending | FAIL raw digest |
+| M1B-PATCH-03 | Valid digest but malformed key syntax | FAIL key parser |
+| M1B-PATCH-04 | Pinned `.deb`, executable extracted from same package | PASS package↔binary binding |
+| M1B-PATCH-05 | Pinned `.deb`, same-version executable from another path | FAIL |
+| M1B-PATCH-06 | Pinned `.deb`, modified extracted/installed executable | FAIL |
+| M1B-PATCH-07 | Executable shadowed earlier in PATH | Must not be invoked; FAIL if it is |
+| M1B-PATCH-08 | Real UID non-root, effective UID root | FAIL |
+| M1B-PATCH-09 | Fresh/stale/future attestation values under an owner-approved policy | Enforce exact freshness and skew boundaries |
+| M1B-PATCH-10 | No owner-approved freshness policy | Visible policy-missing/manual-review; never imply freshness |
+| M1B-PATCH-11 | Restore directory on expected approved mount | PASS if distinct-volume policy adopted |
+| M1B-PATCH-12 | Restore directory on checkout/root volume or unexpected mount | FAIL if distinct-volume policy adopted |
+| M1B-PATCH-13 | Capacity-only policy selected | Report backing filesystem capacity without saying “dedicated volume” |
+
+The existing tests already cover OS/architecture, non-root real UID, CPU/RAM/disk floors, version strings, package/VKey digest comparison, attestation string distinctions, container marker, and workflow main-branch guard. The new tests must be additional and must not weaken those assertions.
+
+## C. Workflow and evidence changes
+
+The workflow remains `workflow_dispatch` only, on the dedicated self-hosted runner, guarded to `refs/heads/main`, with `contents: read`. The bounded patch must not add:
+- a push or pull-request trigger;
+- automatic restore, Cardano node startup, external RPC calls or Preprod queries;
+- secrets/credentials for a third-party host beyond the already approved local files;
+- artifacts containing host/operator identity values or private attestation contents;
+- a success label implying source authority, host independence or Whole-UTxO completeness.
+
+The non-identifying report may include raw VKey digest, package digest, executable digest and version because these bind public software/trust-anchor artifacts; it must not upload the VKey file itself or the attestation JSON. Source authority, host/operator independence, full DB restore, reconstructed ledger state and complete UTxO source must continue to be explicitly NOT_ESTABLISHED after a preflight PASS.
+
+## D. Source handoff gate
+
+Before applying this bounded patch to existing M1-B source paths, the authorized handoff must identify:
+1. exact target branch (existing branch only) and starting HEAD;
+2. exact allowed paths (at minimum `m1bIndependentHostPreflight.mjs` and its test file; the runbook/workflow only if their specific text must change);
+3. confirmation from coordination that the single writer is paused and no concurrent writer owns those paths;
+4. the approved freshness and storage policies or explicit disposition that those items remain manual;
+5. the pinned Debian package metadata/path needed for executable-payload binding.
+
+Until then, the current source remains unchanged and this section is the prepared patch contract. No generic continuation request substitutes for those handoff fields.
+
+**Disposition:** P0 raw VKey byte identity and package↔executable binding are ready for a narrow source review once a scoped handoff exists; effective-UID check is a straightforward additional hardening item; freshness and dedicated-volume behavior await owner policy. M1-B remains **NOT RUN / RESTORE NOT RUN / SOURCE AUTHORITY NOT ESTABLISHED**. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
