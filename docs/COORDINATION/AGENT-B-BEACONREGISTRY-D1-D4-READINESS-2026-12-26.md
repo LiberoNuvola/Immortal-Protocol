@@ -320,7 +320,7 @@ A future implementation must test the following on the exact candidate SHA and w
 - target selected by caller, publisher, API, SDK, keeper or submitter;
 - progression/skip/reopen that violates the adopted canonical rule.
 
-### D2 Registry reference
+### D2 Registry reference — all on-chain readers
 - missing, counterfeit, or duplicate matching reference;
 - fake Ready-shaped output without identity asset;
 - wrong Factory policy ID, wrong token name, quantity zero or quantity greater than one;
@@ -328,6 +328,18 @@ A future implementation must test the following on the exact candidate SHA and w
 - malformed datum, missing hashed-datum witness, wrong full BeaconTarget, wrong round/status;
 - two different Registry references in any ordering;
 - off-chain selector returning ambiguity; no first-match behavior.
+
+### Ticket mint / current Haskell V2 MintPolicy reader
+- a counterfeit Pending Registry with matching numeric round and target but no Factory identity token must not permit ticket mint;
+- a valid Pending Registry plus a second conflicting Registry reference must fail in both reference-input orders; first-match selection is forbidden;
+- multiple Registry refs with the same round but different `mainchainRef`, network, version, or publisher must fail closed;
+- wrong Registry credential, missing datum witness, duplicated/missing identity token, or wrong quantity must reject the mint;
+- client-side `RELAYER_PKH` checks may improve UX but must not be required for or substitute for the on-chain decision;
+- on failure, no Ticket NFT, Treasury payment, PrizePool reservation, or partial economic output may be created.
+
+### D3 RegistryPublish — active Haskell V2 validator until replaced
+- RegistryPublish must preserve the identity asset and the complete input `Value` in the sole continuing output, even though the current relayer builder already copies the input assets;
+- all negative cases must reach the Registry validator/ledger predicate rather than being classified only by a client-side builder.
 
 ### D3 publisher and Value
 - wrong/absent B1 publisher signature;
@@ -403,7 +415,8 @@ The following are not resolved by source code or test results and must not be si
 6. Approve the initial Factory bootstrap commitment, seed reference publication, script/token manifest, and deployment trust boundary.
 7. Approve the exact legacy Registry/ticket migration policy after a per-network live-state inventory.
 8. Confirm the D4 compatibility decision to keep the seven-field datum and carry identity in `Value`.
-9. After those design choices and independent review, issue a separate implementation authorization with exact starting SHA, branch, path allowlist, single-writer handoff, ABI/hash impact, test/evidence gates, and explicit stop conditions.
+9. Record the separate migration/security disposition for the currently loaded Haskell V2 `BeaconRegistry` and `MintPolicy`, and rebind the legacy TypeScript loader away from its Haskell-generated PrizeValidator artifact only when the Aiken V3 qualification/dependency gates are closed.
+10. After those design choices and independent review, issue a separate implementation authorization with exact starting SHA, branch, path allowlist, single-writer handoff, ABI/hash impact, test/evidence gates, and explicit stop conditions.
 
 ## 13. Stop conditions
 
