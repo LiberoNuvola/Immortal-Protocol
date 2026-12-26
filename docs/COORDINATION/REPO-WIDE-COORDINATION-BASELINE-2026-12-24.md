@@ -151,7 +151,7 @@ First Issue remains BLOCKED until every applicable prerequisite is qualified on 
 
 Parallel but non-blocking:
 - #41 Treasury journal remains observational and may proceed without posting or spend authority.
-- #48 Aiken V3 lifecycle qualification remains a separate prototype/migration qualification; it is not production-deployable and does not displace the current Haskell V2 candidate without a separate decision.
+- #48 records the selected direction: Aiken V3 is the primary migration candidate for the Prize validator; Haskell V2 is retained only as the differential reference during qualification. Haskell compiler-size optimization experiments are frozen. Aiken is not production-qualified until the Issue #48 migration acceptance gates (including SyncBeacon authenticity, complete lifecycle/differential conformance, V3 compatibility and dependency rebinding) are closed and separately reviewed.
 - M1-B #60 remains separate from the first Issue.
 - Agent C B3, Agent D local tooling, Agent E Arb and the scientific paper remain separate.
 
