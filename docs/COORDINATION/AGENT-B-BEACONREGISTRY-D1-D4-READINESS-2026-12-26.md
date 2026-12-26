@@ -1608,3 +1608,92 @@ The current `Governance.hs` remains a chain-neutral reference model. `Governance
 7. Implement and qualify the separate GOV lifecycle/config state only after the above proof boundary is independently reviewed and separately authorized.
 
 **G1 remains BLOCKED.** The current progress is a bounded private-devnet whole-UTxO prototype, a verified Preview inclusion-proof primitive and a documented custom PRE-module candidate—not a complete PRE census, on-chain governance capability or Factory authority. No validator, policy, source workflow, ABI, branch, host, wallet, deployment or ledger state was changed by this audit.
+
+
+---
+
+### 10.26 G1 governance identity and canonical lifecycle — GOV-20…GOV-30 reconciliation (2026-12-26)
+
+**Classification:** exact-head source/test reconciliation. This section distinguishes the frozen GOV-01 → GOV-18 normative rules, subsequent Haskell/reference-model work and the still-missing Cardano authority boundary. It adds no event semantics, identity provider, credential, key registry, signing threshold or on-chain state, and authorizes no implementation.
+
+#### A. Normative source of truth versus later implementation records
+
+The implementation-facing Phase 2 contract explicitly names **GOV-01 → GOV-18** as its source of truth and says it is not itself a conformance certificate. GOV-20…GOV-30 are subsequent corrective, serialization, replay, conformance and authority-analysis records; they do not silently amend the frozen voting representation, linear PRE weight, delegation, quorum, approval, abstention or lifecycle rules.
+
+The later records must nevertheless be read when evaluating implementation readiness:
+- GOV-20 corrects adjacent RulesetRegistry version/supersedes validation; it does not add a Cardano authority root.
+- GOV-21 specifies the DecisionRecorded → challenge/finality → canonicalization boundary, including open/upheld challenge blocking. This is a lifecycle rule, not a credential-authentication mechanism.
+- GOV-22…GOV-27 add canonical payload, serialization, commitment, event/actor-class, evidence-reference and ruleset checks. These establish useful integrity and policy checks, but the records explicitly distinguish event integrity from actor identity, actual evidence authenticity and deployment conformance.
+- GOV-28/29 provide Haskell/reference replay and executable conformance evidence for a defined slice. GOV-30 remains a discussion draft and explicitly does not select a generic issuer/key registry, credential model, signer, trust root or authority lifecycle.
+
+#### B. Exact-head Haskell evidence is real, but its scope is bounded
+
+The following Actions runs are associated with the exact source HEAD `fa6bc29a230cd84027c1163f75996adbb066f0eb`:
+
+| Evidence | Exact result | What it establishes | What it does not establish |
+|---|---|---|---|
+| [Haskell Semantic Conformance #481](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51909160171) | SUCCESS | Governance, canonical replay, ruleset and Phase 6 Cabal test steps pass on this exact HEAD. The log includes positive/negative snapshot checks, 25% quorum, abstention, delegation conservation, duplicate-event rejection, lifecycle ordering, finalized DecisionRecord binding and conformance-before-canonicalization checks. | No Cardano transaction witness is attached to a voter/delegate/actor; no PRE census proof; no Aiken governance validator; no canonical config UTxO consumed by Factory. |
+| [Kernel Invalid-Class Fail-Closed #3821](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51909160195) | SUCCESS | The kernel regression suite also passed on this exact HEAD. | It is not a Cardano governance deployment or a production authority proof. |
+| [Cardano Integration Lab #3144](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/51909160197) | FAILURE | The same HEAD's wider integration workflow did not complete successfully. Its Registry findings remain separately classified in §10.18–§10.20. | The overall failure must not be relabelled as a Governance Haskell suite failure; conversely, the Haskell PASS must not be promoted into an on-ledger governance PASS. |
+
+The Haskell conformance result updates the qualification status of the chain-neutral model: it is not accurate to say that all governance replay tests remain unexecuted or merely a skeleton. The exact-head test logs show the tested suites passed. The unresolved issue is the boundary between that model and authenticated Cardano actors, a complete PRE voting snapshot and a canonical on-chain application configuration.
+
+#### C. Event vocabulary is still not fully represented by dedicated canonical event constructors
+
+GOV-18 defines a 20-event canonical vocabulary. On the inspected branch HEAD, `IMMORTAL/governance/GovernanceEventSchema.hs` has ten `EventType` constructors:
+
+`EProposalSubmitted`, `EProposalClassified`, `EStatusChanged`, `EDecisionFinalized`, `EAdoptionRecorded`, `EConformanceRecorded`, `ECanonicalized`, `EVoteCast`, `EDelegationSet`, and `EGatesSet`.
+
+The current GOV-28 record itself says that 13 normative event identities are still represented through generic `EStatusChanged` or helper/witness paths, and keeps the broader GOV-18 event-vocabulary qualification **OPEN**. Therefore the exact-head Haskell replay PASS is a valid result for the implemented slice, but it does not close the complete GOV-18 canonical event algebra.
+
+Before a Cardano application-config carrier consumes governance history, the compatibility matrix must identify how every normative GOV-18 event identity is represented, validated and replayed. A generic status event must not erase the identity, payload or predecessor semantics of a normative event. No new event constructor or semantics is selected by this audit.
+
+#### D. GOV-30 clarifies the missing credential boundary
+
+The current model has four concepts that must not be collapsed:
+
+1. **Governance representation entity:** the `EntityId` whose snapshot weight is evaluated. Under GOV-13, it is a ledger representation, not a unique human.
+2. **Actor identity:** the principal or governed process to whom a specific action is attributed.
+3. **Actor class:** the permission category in the canonical event (`Proposer`, `Voter`, `Delegate`, `Reviewer`, `System`, etc.). A class is not a credential or identity.
+4. **Credential/signer/submitter:** the credential that proves control or mandate; the key/custodian that produces a signature; and the process that transports the event can be three different things.
+
+The current `Vote.voter` field is an integer `EntityId`; the event adds an `actorClass`, but does not bind that entity or a delegated actor to an authenticated Cardano credential/witness. Delegation accounting tests prove weight conservation in the model; they do not prove the delegate's on-ledger authority to cast that vote. GOV-27's authorization check is an event-type/actor-class matrix, and its EvidenceRef check is structural (non-empty strings). GOV-30 §10.3 and §10.7 explicitly retain these identity/credential/delegation questions as OPEN and do not authorize a new identity registry or signer.
+
+This is not a request to add KYC or personhood. The task is to bind a ledger-entity representation and any permitted delegate to the exact vote/proposal/scope using an explicitly reviewed Cardano credential/control proof, while preserving GOV-13's no-human-identity inference and GOV-14's delegation rules. The encoding and proof mechanism remain unselected.
+
+#### E. No Cardano governance validator is present in the inspected tree
+
+The recursive source-tree inventory at `fa6bc29a` found no Aiken governance/snapshot/vote/delegation modules. `plutus/export/Export.hs` does not export a Governance validator or a canonical governance-state carrier. The Governance Haskell modules are compiled into the chain-neutral/reference and conformance package; their inclusion in the Plutus Cabal source directories does not itself make them transaction validators.
+
+The on-ledger implementation gap therefore has at least three distinct parts:
+- a voter/delegate/actor credential proof and authorization boundary;
+- a Cardano-verifiable frozen PRE SnapshotState (including a complete PRE census and exact point);
+- a separate versioned canonical adopted application-config state, advanced only after the complete applicable GOV lifecycle and gates.
+
+A valid SHA-256 event commitment, Haskell replay PASS, non-empty EvidenceRef, actorClass or off-chain certificate client result cannot substitute for these missing on-chain checks.
+
+#### F. Updated G1 closure matrix
+
+| Gate | Current evidence | Remaining obligation | Disposition |
+|---|---|---|---|
+| G1-NORM — frozen governance semantics | GOV-01 → GOV-18 and Phase 2 implementation contract | Preserve existing rules; do not reopen them during adapter work | **FROZEN** |
+| G1-CORE — chain-neutral Haskell model | Exact-head #481 Governance, replay, ruleset and Phase 6 tests PASS; #3821 kernel suite PASS | Continue to treat this as model/conformance evidence, not Cardano authority | **TESTED AT fa6bc29a; BOUNDED** |
+| G1-EVENT — full canonical vocabulary | Current `EventType` has ten constructors; GOV-28 retains broader 20-event vocabulary qualification OPEN | Complete the GOV-18 identity/payload/replay compatibility map | **OPEN** |
+| G1-REP — ledger entity encoding | GOV-13 fixes permissionless ledger-entity representation; `EntityId` remains integer in Haskell | Exact Cardano entity bytes/address mapping and same-entity aggregation rule | **NOT IMPLEMENTED** |
+| G1-ACTOR — voter/delegate authentication | GOV-27 actor-class matrix; GOV-30 identity/credential discussion | Bind the represented entity or governed delegate to a Cardano credential and scoped witness; define revocation/history without introducing personhood | **OPEN / NOT IMPLEMENTED** |
+| G1-TIME — snapshot point | Voting-start rule frozen; no deterministic Cardano point witness found | Exact timestamp/slot/block/finality and rollback contract | **NOT SPECIFIED / NOT PROVED** |
+| G1-M1A/M1B — census acquisition | Private-devnet whole-UTxO prototype; no independent Preprod reconstruction | Separate host, restore/catch-up and independent exact-point full-set comparison | **M1A PROTOTYPE; M1B NOT RUN** |
+| G1-M1C/M2 — certified census and Cardano proof | Custom module only specified; Preview M2-A0 inclusion-proof test only | Production-network custom PRE certificate, exact proof/circuit/key binding and Aiken V3 verifier with resource evidence | **NOT IMPLEMENTED / NOT QUALIFIED** |
+| G1-GOV — canonical application config | Haskell canonical replay slice passes; no governance validator/carrier in Aiken or exported Plutus set | Authenticated on-ledger GOV lifecycle and one current adopted application-config state consumed by Factory | **NOT IMPLEMENTED ON CARDANO** |
+
+#### G. Correct next engineering sequence
+
+1. Preserve the frozen GOV-01 → GOV-18 rules and reconcile the GOV-18 20-event vocabulary against the current ten-constructor implementation; do not silently change the canonical event ABI.
+2. Resolve the GOV-13 ledger-entity byte identity and the GOV-30 voter/delegate credential binding separately. Neither may assume a unique human identity, and a signer/submitter is not automatically the represented actor.
+3. Freeze the voting-start-to-ledger-point/finality rule.
+4. Continue the existing M1-B coordination/promotion path; do not insert its four source/workflow files into PR #70 or create a new branch/PR.
+5. After separately authorized independent reconstruction, specify and test the custom PRE module and its certificate/verifier relation.
+6. Only then specify the Aiken V3 governance SnapshotState and canonical adopted application-config carrier, with full GOV event identity, actor/delegation authorization, finality and conformance gates.
+7. Return to Factory integration only when that canonical config state is independently verifiable on-ledger.
+
+**G1 remains BLOCKED for Factory use.** Exact-head Haskell conformance is now demonstrated, but full GOV-18 event identity, Cardano actor/credential binding, complete PRE snapshot authenticity and the on-chain adopted application-config capability remain unclosed. No source validator, datum/redeemer ABI, workflow, branch, host, wallet, deployment or ledger state was changed by this audit.
