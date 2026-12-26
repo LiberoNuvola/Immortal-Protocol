@@ -592,3 +592,26 @@ The workflow completed its evidence-preservation, redaction/provenance checks, J
 The run is therefore **partially evidentiary and overall red**, not a failed devnet bootstrap: Yaci/Ogmios setup and the later Aiken local-ledger scenarios completed, while the Haskell MintPolicy evaluator gate prevented the downstream V3/Haskell comparison path.
 
 **Design disposition remains unchanged:** D1 is a candidate only; D2 still needs authenticated RegistryPublish identity continuity and full Registry Value preservation; D3 still needs the identity proof checked by every active Registry consumer; G1 and G2 remain independent blockers; D4 migration remains open. **Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED.** The run authorizes no validator patch, ABI or datum change, script parameter change, deployment, Preprod/Mainnet transaction, signing, or migration.
+
+
+### 10.8 Notion JEV ledger cross-check — run #3139
+
+The workflow's final step explicitly reported: **“Notion evidence ledger updated with run #3139.”** The target page was fetched after the run:
+
+- Page: [IMMORTAL — Autonomous Verification Control Plane v0.1](https://app.notion.com/p/3e2c4454d6d5819cbec1c6edede714b3)
+- Page ID: `3e2c4454-d6d5-819c-bec1-c6edede714b3`
+- Last edited: `2026-12-26T03:35:10.511Z`
+- The page contains the run-scoped JEV operational prompt with exact shared-branch SHA, run URL, artifact ID and digest, plus the observed-check registry.
+
+The Notion registry corroborates the exact classification:
+
+- `B0.BEACON_REGISTRY.YACI.CHARACTERIZATION`: **PASS**.
+- `MINT_POLICY.REGISTRY_REFERENCE.YACI.HARNESS`: **FAIL**.
+- `MINT_POLICY.REGISTRY_REFERENCE_UNIQUENESS`: **BLOCKED**.
+- `MINT_POLICY.REGISTRY_REFERENCE_ORDER_DEPENDENCE`: **BLOCKED**.
+- `AIKEN.SYNC_BEACON.YACI.HARNESS`: **PASS**.
+- `AIKEN.SYNC_BEACON.FAKE_READY_AUTHENTICITY`: **FAIL**.
+- `AIKEN.SYNC_BEACON.REGISTRY_REFERENCE_UNIQUENESS`, `INVALID_REGISTRY_REJECTION`, `INPUT_OUTPUT_UNIQUENESS`, `IMMUTABLE_IDENTITY`, and `VALUE_CONTINUITY`: **PASS**.
+- The paired Aiken V3 FundTreasury, TicketClaimed and EXPIRE checks are recorded **PASS**; V3 carrier and Haskell V2 EXPIRE checks are **NOT_RUN**.
+
+The JEV prompt states `Registry overall result: FAIL` and `20 check(s) are not PASS`. This is a run-scoped verification registry, not a protocol-wide GREEN declaration. It agrees with the GitHub run and the evidence artifact described in §10.7; it does not upgrade the blocked Haskell MintPolicy properties or authorize implementation/deployment.
