@@ -2807,16 +2807,16 @@ This is the concrete non-circular candidate proposed in Agent A's audit review f
 **Trust root and bootstrap authorization**
 
 1. Before bootstrap, independently pin the exact H_A script/policy identity, seed TxOutRef, seed locking credential/authorization condition, network and logical namespace in an approved deployment trust record. Clients and every canonical consumer must obtain this trust record from an independently governed source, not from the untrusted deployment manifest that H_A is meant to authenticate.
-2. The seed reference must be the exact precommitted UTxO. Its locking condition must itself enforce the approved one-time bootstrap authorization (for example, a precommitted key-controlled seed whose spend requires that credential, or another separately approved one-time authorization). Consuming an arbitrary caller-selected seed is not sufficient. The seed owner/authority is used only to establish the genesis identity commitment and receives no continuing governance, Factory, pause, upgrade or per-round authority.
+2. The seed reference must be the exact precommitted UTxO and must be consumed to enforce one-shot/replay protection. **Do not conflate seed consumption with release authorization or transaction submission.** A key-locked seed that requires the key holder's Cardano transaction witness makes that holder the exclusive seed spender and therefore the effective bootstrap submitter; it does not meet the permissionless-submission candidate below. To retain permissionless submission, evaluate an independently fixed seed-spending script/anti-replay condition that allows any eligible submitter to consume the exact seed only when the one-time release commitment is valid. The seed lock must not depend on H_A/H_G/H_F hashes in a way that recreates a hash cycle. Consuming an arbitrary caller-selected seed remains insufficient. The release authority grants no continuing governance, Factory, pause, upgrade or per-round authority.
 3. The current C1 envelope is a useful shape for recording the trust-root identity, workflow/source provenance, artifact attestation, chain materialization and re-derivation. It does not yet supply the external governed trust root or authorize a signing key. Do not state that H_A's trust root is already established.
 
 **H_A anchor state candidate**
 
 - Compile one Aiken V3 multi-purpose H_A artifact with a one-shot `mint` handler and a `spend` handler that rejects spending/replacement of the anchor state. The same compiled script identity is used for the anchor token policy and anchor output credential.
-- The `mint` handler accepts only the exact pinned seed input, checks the complete own-policy mint map for exactly one anchor token, rejects every unexpected asset name/quantity under that policy, and checks the same bootstrap transaction creates exactly one G1 configuration state and exactly one Factory state.
+- The `mint` handler accepts only the exact pinned seed input and verifies the one-time, domain-bound release commitment under the purpose-bound public key fixed in H_A's deployment identity. It checks the complete own-policy mint map for exactly one anchor token, rejects every unexpected asset name/quantity under that policy, and checks the same bootstrap transaction creates exactly one G1 configuration state and exactly one Factory state. The release signature authorizes the exact deployment content; it is not a requirement that the release signer submit or fund the Cardano transaction.
 - The bootstrap must validate actual output credentials/addresses, actual token policies/names/quantities, inline datum commitments and network/namespace identity. Merely copying caller-supplied script hashes into a datum is not enough.
 - The immutable anchor datum commits to, at minimum: network; logical deployment namespace; exact H_G verifier/script identity and G1 configuration-token identity/address; exact H_F Factory script/policy identity and Factory STT identity/address; and the initial configuration commitment/version and allowed-profile policy.
-- The authorized seed-spend condition is what approves the initial H_G/H_F commitment. The anchor must not accept arbitrary hashes merely because the submitter supplies them. The H_A reference token/address and the external trust record remain independently pinned.
+- The signed one-time release commitment (or another separately approved, already-ratified deployment root) authorizes the initial H_G/H_F commitment. The seed-spend predicate enforces that the exact seed can be consumed only for that authorized bootstrap and must preserve permissionless submission if that is the adopted invocation requirement. The anchor must not accept arbitrary hashes merely because the submitter supplies them. The H_A reference token/address, release-verification key and external trust record remain independently pinned.
 
 **Acyclic consumer dependency**
 
@@ -2960,7 +2960,7 @@ For this comparison only, use abstract labels:
 
 No literal token name, datum field order, redeemer constructor or ABI is implied by these symbols.
 
-Before either topology is canonical, the relying participants need an independently approved deployment record that binds the selected network and namespace to the exact source commit, Aiken compiler/stdlib pair, Plutus V3 target, script artifact digests, derived script hashes, parameters, one-time seed reference and seed authorization condition. The identity record must itself have an approved issuer/relying policy and reproducible verification path; a self-hash is integrity, not authorization.
+Before either topology is canonical, the relying participants need an independently approved deployment record that binds the selected network and namespace to the exact source commit, Aiken compiler/stdlib pair, Plutus V3 target, script artifact digests, derived script hashes, parameters, one-time seed reference and seed-spending/anti-replay condition. The identity record must itself have an approved issuer/relying policy and reproducible verification path; a self-hash is integrity, not authorization. The current Issue/V3 key is not an approved substitute, and GOV-30 has not selected a release issuer/key lifecycle.
 
 The current C1 envelope is non-normative and reports `manifestAuthorityCryptographicallyVerified=false`. GOV-30 remains a discussion draft with no normative trust-root, key-purpose or lifecycle decision. Therefore **R_D is not currently established**. If the owner/governance process does not approve an external deployment root and one-time bootstrap authorization, both candidates must stop at `HALT / DEPLOYMENT AUTHORITY NOT ESTABLISHED`. A permissionless submitter cannot manufacture canonical deployment identity merely by being first to create a self-consistent set of UTxOs.
 
@@ -3015,7 +3015,7 @@ HA_ROOT_VALID =
 
 The initial transaction must satisfy all of the following together:
 
-1. It consumes the exact externally pinned seed UTxO and satisfies that UTxO's actual authorization condition. A different seed, missing signer/required spending condition, already-consumed seed or seed supplied only in a datum rejects.
+1. It consumes the exact externally pinned seed UTxO and satisfies its actual spending/anti-replay condition. The one-time release authorization and the transaction submitter are separate roles: a key-locked seed requiring the release key as a transaction witness is not permissionless. A different seed, missing release proof/required spending condition, already-consumed seed or seed supplied only in a datum rejects.
 2. The complete mint map under the H_A policy contains exactly the one authorized anchor asset at quantity (+1). Any extra asset name, quantity other than one, duplicate mint or burn rejects.
 3. Exactly one anchor output is created at the exact H_A script credential/address. It contains exactly one `T_A`; its inline datum (or fully resolved and hash-checked datum if that representation is later approved) binds the exact network, namespace, schema/version and the approved H_G/H_F identities/parameters.
 4. Exactly one initial G1 configuration state and one initial Factory state are created. Their actual payment credentials, actual token policy/name/quantity, actual datum and namespace commitments must match the identities recorded in the anchor and the approved deployment evidence.
@@ -3194,7 +3194,7 @@ The H_A protocol must therefore have two explicit validation phases.
 
 At this point H_A does not yet exist as a reference UTxO:
 
-1. Consume the exact precommitted bootstrap seed and satisfy its actual spending/authorization condition.
+1. Consume the exact precommitted bootstrap seed and satisfy its actual spending/anti-replay condition. This condition must not silently require the release signer to be the Cardano transaction submitter if permissionless invocation is retained.
 2. Execute the H_A `mint` handler; mint exactly one anchor token under the H_A policy and create exactly one H_A output at the pinned H_A script credential with the exact datum commitment.
 3. Execute the G1 configuration `mint` handler under H_G and the Factory state `mint` handler under H_F. These state-thread/role-token mints are mandatory: the corresponding mint purposes must run in this transaction.
 4. Each of the H_A, H_G and H_F mint handlers inspects the same transaction context. H_G/H_F validate the H_A token in the mint map and exactly one H_A output at the pinned credential, including the datum/network/namespace/identity commitment. H_A independently validates the actual G1 configuration and Factory outputs, tokens, credentials, values and datums.
@@ -3223,3 +3223,92 @@ Once the bootstrap transaction is accepted and the H_A output exists in the UTxO
 | HA-BOOT-PH2-01 | Later G1/Factory transition omits H_A reference or uses stale/duplicate/wrong-namespace anchor | Reject |
 
 **Disposition:** the candidate remains H_A-first for feasibility, with H_N as challenger. The two-phase distinction is now mandatory in any future Aiken design/test: bootstrap uses all three mint purposes plus same-transaction output checks; only later transitions use H_A as a reference input. Exact contexts, Aiken serialization, script hashes, resource cost and ledger proof remain OPEN. No source, ABI, key, workflow, branch, transaction, deployment or ledger change was made.
+
+
+### 10.41 — Agent A review: separate one-time release authorization from permissionless bootstrap submission (2026-12-27)
+
+**Classification:** AGENT A AUTHORITY/LIVENESS REVIEW FOLLOW-UP. This section records [PR #70 comment 8121605524](https://github.com/LiberoNuvola/Immortal-Protocol/pull/70#issuecomment-8121605524). It refines the H_A candidate only; it is not an owner adoption, normative amendment, trust-root selection or source authorization.
+
+#### A. Applicable authority hierarchy
+
+The repository's [documentation authority order](https://github.com/LiberoNuvola/Immortal-Protocol/blob/work/immortal-green-closure/docs/README.md) is Constitution → normative specifications → contracts → certification requirements → formal records/analysis → audit/evidence → implementation/tests. The [Documentation Authority Matrix](https://github.com/LiberoNuvola/Immortal-Protocol/blob/work/immortal-green-closure/docs/DOCUMENTATION-AUTHORITY-MATRIX.md) classifies docs/COORDINATION/ as operational handoff/triangulation, not normative source. Consequently this PR can record an engineering candidate and its proof obligations; it cannot establish a deployment authority, authorize a signer, or amend the governing permission model.
+
+The Notion [P0 — Protocol-Level Liveness & Permissionless Execution Contract](https://app.notion.com/p/3dbc4454d6d581749de3f1ba04ff394b) is explicitly labelled “Draft for consolidation — 14 settembre 2026”. It is useful architecture/owner direction but is not, by that label alone, a ratified normative amendment. Its permissionless principles must be read consistently with the controlling normative [Liveness and Progress Specification](https://github.com/LiberoNuvola/Immortal-Protocol/blob/work/immortal-green-closure/docs/01-contracts/13_LIVENESS_AND_PROGRESS_SPECIFICATION.md).
+
+Notion [GOV-02 — Authority / Permission Matrix v0.1](https://app.notion.com/p/3dfc4454d6d58107828eedf372de5242) distinguishes:
+- P0 participation (propose, identify defects, submit evidence and review);
+- P2 maintainer/implementation authority (prepare changes and merge only after applicable gates; no unilateral semantic/evidence bypass);
+- P3 verification authority (assess evidence but does not acquire governance authority);
+- P4 canonicalization (only after mandatory adoption gates).
+
+GOV-02 does not grant an implementation role unilateral deployment-root authority. GOV-30 remains DISCUSSION DRAFT / NO NORMATIVE DECISION / NO IMPLEMENTATION AUTHORIZED.
+
+#### B. Two separate powers
+
+The H_A candidate must not collapse these into one actor or key:
+
+1. **One-time release/configuration authorization:** an authorized release process approves the exact G1/Factory pair and initial configuration for one network/deployment namespace.
+2. **Bootstrap transaction submission:** any eligible subject may assemble, fund and submit the transaction that materializes the already-authorized release, provided all on-chain predicates pass.
+
+The release signer is not the transaction submitter by default. It must not become a per-round signer, Factory operator, policy updater, target selector, emergency administrator or economic authority. The bootstrap submitter must gain no ongoing authority merely by paying fees or including the valid release commitment.
+
+#### C. Candidate: signed, one-time deployment release commitment
+
+A candidate that preserves the acyclic H_A graph is:
+
+1. Fix and independently pin the H_A public verification key, exact seed TxOutRef, network and namespace through an explicitly governed deployment trust record. Parameterize/derive H_A from the fixed seed reference and purpose-bound release verification key, so H_A remains independent of the later H_G/H_F hashes.
+2. Derive H_G and H_F against the exact H_A identity, then derive H_R/H_Bx and consumers as already described in §§10.37–10.39.
+3. After the final script identities exist, create a canonical, domain-separated, one-time release commitment and sign it under the purpose-bound release key.
+4. Bind at least: network/chain identity; deployment namespace and generation; H_A identity; exact seed TxOutRef; H_G/H_F script and policy identities; G1 configuration token and Factory STT identities/credentials; initial configuration commitment and profile-policy/version; source repository and full commit SHAs; compiler/stdlib/Plutus target; parameter digests and script artifact digests; release identifier and replay/expiry semantics.
+5. H_A's Phase-1 mint handler verifies the exact signed release commitment using its precommitted public key, then checks the exact seed input, complete mint map, H_A/G1/Factory outputs, actual credentials, token Values and datum commitments. H_G/H_F bootstrap mint handlers independently cross-check H_A token/output and the companion state bindings in the same transaction. The release signature authorizes the data; it does not authorize an arbitrary later policy update.
+6. Any eligible submitter can attach the signed commitment, provide fees/collateral and submit the bootstrap transaction. The release signer need not provide a Cardano transaction witness or pay for inclusion. Once accepted, the seed is spent, H_A becomes the immutable anchor, and the normal H_G/H_F transitions remain independently validated.
+
+The release signature must be checked over canonical bytes or a canonical on-chain Data representation with fixed constructor/field ordering and explicit domain separation. A JSON digest with implementation-dependent key ordering, an unsigned manifest or a caller-provided releaseAuthorized=true flag is insufficient. The exact signature algorithm, serialization, public-key custody and lifecycle are **not selected**.
+
+#### D. Seed-spending condition is a separate feasibility blocker
+
+The exact seed UTxO's spending condition determines whether submission is actually permissionless:
+
+- **Key-controlled seed:** if spending requires the seed holder's Cardano transaction signature, only that holder (or someone possessing its signing key) can consume it. A signed release document does not remove this exclusive spend gate. This is not a permissionless-submit design.
+- **Independent release-gated seed script:** a candidate is a pre-existing, independently pinned seed-spending validator that allows any submitter to consume the exact seed only when the same valid, one-time release commitment is supplied and the transaction contains the exact authorized H_A/G1/Factory mint/output bundle. It must verify the exact own input reference, release signature/domain, network/namespace, required mint maps and companion outputs, and fail closed on partial/alternate bootstrap. Its identity must be fixed independently of H_A/H_G/H_F so it does not reintroduce a dependency cycle. This adds a validator and resource/bootstrapping surface; no such source currently exists or is selected.
+- **Other anti-replay construction:** remains possible only if it enforces one-time materialization without introducing a privileged submitter or a duplicate-namespace race. It requires its own transaction/ledger proof.
+
+This seed-spending contract must not be inferred from mere presence of the seed reference among transaction inputs. H_A's mint policy verifies the release signature and all bootstrap outputs, while the seed-spending predicate independently ensures the correct seed can be consumed by an eligible submitter. All H_A/H_G/H_F mint purposes remain mandatory under §10.40; a new H_A output cannot be used as a same-transaction reference input.
+
+#### E. Permissionless invocation is not unconditional progress
+
+The normative Liveness and Progress Specification identifies conditional progress assumptions L1–L4: proposal availability, authoritative input availability/freshness, delivery/inclusion fairness and decider availability. It explicitly treats SAFE STALL as safety-conforming when the conditions for progress are absent.
+
+Therefore the honest guarantee is:
+
+- any eligible subject can submit a valid bootstrap transaction without requiring the release signer to be its Cardano submitter, provided the approved seed-spending condition actually permits that;
+- the validator independently checks the exact authorized release and state bundle;
+- duplicate submissions cannot create duplicate H_A/G1/Factory state because the unique seed is consumed and the full mint/output predicates are checked;
+- if no eligible submitter, valid release commitment, funding, delivery or inclusion exists, the deployment remains safely unbootstrapped. Do not claim unconditional progress.
+
+This preserves the distinction between **permissionless invocation** and **conditional liveness**. The P0 Notion draft is consistent as architecture direction but cannot override the normative L1–L4/SAFE STALL contract.
+
+#### F. Required adversarial and positive vectors
+
+| ID | Vector | Required result |
+|---|---|---|
+| RELEASE-01 | Valid release signature over exact canonical release commitment; any non-release-key submitter funds and submits | Accept if all bootstrap predicates pass |
+| RELEASE-02 | Missing/invalid signature, wrong public key, wrong domain, network, namespace, seed, H_A/H_G/H_F hash or config version | Reject |
+| RELEASE-03 | Valid signature over one release commitment but transaction changes any bound script/token/output/parameter/config identity | Reject |
+| RELEASE-04 | Signature over non-canonical or ambiguous serialization, duplicate fields, alternate ordering or replayed release ID | Reject |
+| SEED-01 | Key-controlled seed requires seed-owner transaction signature; unrelated submitter attempts bootstrap | Reject as permissionless path; classify as exclusive-submitter topology |
+| SEED-02 | Release-gated independent seed script accepts valid release commitment from arbitrary eligible submitter | Accept only if exact H_A/G1/Factory mint/output bundle matches |
+| SEED-03 | Same seed or release ID is replayed after successful bootstrap; duplicate H_A/G1/Factory outputs or mint names supplied | Reject |
+| SEED-04 | Release-gated seed validator can be redeployed/reparameterized to another H_A identity without independent pinning | Reject as canonical |
+| SEED-05 | Seed is consumed with valid release signature but H_A/G1/Factory bundle is omitted or partial | Reject |
+| SUBMIT-01 | Release signer does not sign/pay the Cardano transaction; independent eligible subject submits/funds it | Accept if the release and all ledger predicates are valid |
+| SUBMIT-02 | No eligible submitter or no inclusion; no bootstrap transaction occurs | SAFE STALL; no state or authority is fabricated |
+| ROOT-01 | No independently approved/pinned H_A release key or alternative already-ratified root exists | HALT deployment bootstrap; do not treat first submitter/seed possession as canonical authority |
+
+#### G. Disposition
+
+- A one-time signed deployment release is a candidate for authorizing exact H_A/G1/H_F identities while separating the release signer from the transaction submitter.
+- A conventional key-controlled seed is not permissionless with respect to transaction submission. A release-gated independent seed script or another independently proven anti-replay mechanism is required if arbitrary eligible submitters must be able to bootstrap.
+- The release public key and H_A identity still require an independently approved, externally pinned trust root. GOV-02/GOV-30 do not currently select or authorize it; the current Issue/V3 key must not be silently reused.
+- No seed spending condition, release key, algorithm, canonical encoding, H_A/H_N topology, ABI or deployment procedure is selected. If neither a ratified root nor a one-time release authority is approved, bootstrap remains blocked.
+- Aiken V3 remains the chosen ledger implementation direction; this section is design-only. No Aiken/Haskell/TypeScript source, ABI, key, workflow, branch, transaction, deployment or ledger change was made. PR #70 remains documentation-only, Draft and unmerged; Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
