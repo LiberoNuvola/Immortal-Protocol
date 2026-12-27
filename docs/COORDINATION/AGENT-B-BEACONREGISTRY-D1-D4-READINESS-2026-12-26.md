@@ -2210,3 +2210,123 @@ No option is selected by this comparison. The first is the recommended minimal p
 - Exact Aiken compilation, serialization, transaction size, ExUnits and ledger evidence.
 
 This design remains **NOT IMPLEMENTED / NOT QUALIFIED / NOT AUTHORIZED**. It does not change Haskell V2 scripts, Aiken V3 Reveal/carrier/economics, the seven-field datum, redeemers, workflows, deployed hashes or ledger state.
+
+
+## 10.31 — G1 canonical policy activation with stable Factory identity and cursor (2026-12-27)
+
+**Classification:** DESIGN / SOURCE-BACKED READINESS ANALYSIS / NON-NORMATIVE CANDIDATE. This section does not implement a governance verifier, define a new governance rule, select a token/schema/ABI, authorize B2/B3 activation, or permit source/deployment changes. It answers the remaining activation-boundary question from §10.30 and the initial B1-only manifest correction.
+
+### A. The required distinction: approved policy versus active Factory policy
+
+A future transition from the bounded initial configuration allowedProfiles = {B1} to a policy that also allows B2 and/or B3 must satisfy two different claims:
+
+1. **Governance claim:** a PRE-RICH Application proposal changing the exact namespace profile policy passed the complete applicable GOV lifecycle and became canonical.
+2. **Factory activation claim:** the Factory has atomically begun using that exact canonical policy version for *new* rounds, without changing its namespace identity or round cursor.
+
+A vote, an off-chain governance replay, a policy JSON file, a non-empty evidence URL, a signed server response, or a new verifier hash does not establish both claims. Approval, adoption, conformance and canonicalization remain distinct. The GOV-18 application predicate is ACCEPT_APP = QUORUM ∧ APPROVAL_>50 ∧ APPLICATION_CONFORMANCE; the applicable finality, adoption, conformance and canonicalization events must still be represented and checked in their specified order.
+
+The policy update changes only the permitted assurance profile for future OpenRound actions. It must not change the IMMORTAL constitution, PRE-RICH economics, the Factory's namespace identity, a previous round's binding, or the target/proof contract of an already-open round.
+
+### B. What the current governance implementation actually supplies
+
+The inspected shared source baseline work/immortal-green-closure @ fa6bc29a230cd84027c1163f75996adbb066f0eb contains a chain-neutral governance model and canonical-event/replay modules. That is useful input, but it is not a Cardano-verifiable G1 authority:
+
+- Governance.hs::Snapshot carries a supplied list of (EntityId, Weight); snapshotValid checks non-negative time, positive weights and distinct EntityIds. It does not derive weights from the PRE ledger at the exact voting-start point or prove denominator completeness.
+- ProposalSubmitted carries the snapshot. proposalSubmissionValid requires no delegations in the submitted proposal, while the active DelegationSet transition accepts a delegation during Voting. The current exact-head path therefore still has the GOV-14/GOV-17/GOV-18 snapshot/delegation-cutoff mismatch recorded in §10.27; it cannot yet be used as an authoritative G1 snapshot proof.
+- CanonicalEvent.actorClass is a role category, not a concrete actor identity or Cardano credential. GovernanceAuthorization.authorizationValid maps event type to actor class; it does not authenticate a credential, bind it to an actor, or prove that a voter/delegate is the represented EntityId.
+- evidenceValid checks that evidence-reference strings are non-empty. CanonicalizationRecord contains string references and a mandatoryGatesResolved Boolean; those fields are not themselves proofs that the referenced decision, conformance and canonicalization artifacts exist or validate on Cardano.
+- GovernanceCanonicalReplay models decision finalization, adoption, conformance and canonicalization as distinct canonical-event payloads, but the Plutus export set contains no governance validator or Factory-consumable canonical ApplicationConfig state. The exported scripts in plutus/export/Export.hs do not establish this G1 path.
+- GOV-30 remains a DISCUSSION DRAFT / NO NORMATIVE DECISION / NO IMPLEMENTATION AUTHORIZED for generic authority roles, actor/credential binding and key lifecycle. Its actor-identity clarification explicitly says the current generic Governance event path does not bind an authenticated credential to an actor.
+
+Therefore, the canonical governance record is not yet an authenticated on-chain input that the Factory can safely consume. The gap is not solved by trusting the submitter of an UpdateProfilePolicy transaction or by adding an owner/admin key.
+
+### C. Candidate state boundary — one canonical ApplicationConfig per namespace
+
+A candidate design is one **CanonicalApplicationConfig state UTxO per logical game/deployment namespace**, distinct from the Factory state but never split into B1/B2/B3-specific configuration cursors.
+
+At the semantic level, the configuration state would commit to:
+
+- the exact namespace and Factory identity it governs;
+- a monotonically increasing application-policy version and its content hash;
+- preferred profile, minimum permitted profile, allowed profile set and fallback order;
+- exact verifier identities and profile-specific opening/publication evidence-contract identifiers for each enabled profile;
+- the B1 publisher identity and B1-specific contract only when B1 is enabled;
+- the profile-scoped brRelayerPkh semantics and any separately approved B2/B3 mode;
+- the target-derivation contract/version and the consumer/deployment compatibility manifest needed for that configuration;
+- the canonicalized Application decision/version and predecessor configuration commitment from which this policy was derived.
+
+These are semantic commitments, **not an approved datum, token name, script hash, field order or ABI**. The state identity must be authenticated by a unique genesis/configuration anchor and a verifier that permits successor state only from the canonical governance path. A datum or hash at a known address is not sufficient.
+
+The Factory state would mirror the active applicationPolicyVersion and applicationPolicyHash. The values must match the one current authenticated CanonicalApplicationConfig state. The G1 configuration UTxO is namespace-wide state, not a second Factory and not a per-profile sequence.
+
+### D. Candidate transition sequence
+
+The intended sequence is:
+
+1. **Propose a complete policy successor.** A PRE-RICH Application proposal names the exact namespace, current policy hash/version, successor policy hash/version and complete new profile policy. The proposal must identify the exact B2/B3 verifier identities, G2 evidence contracts and compatibility/migration scope being enabled. It cannot be an open-ended instruction to “enable B2/B3”.
+2. **Complete the canonical GOV lifecycle.** The proposal follows the frozen Application governance process, including the authentic and complete voting-start PRE snapshot, actor/credential-to-representation binding, voting/delegation cutoff, decision finality, adoption, required application conformance and canonicalization. The canonicalization target must be this exact ApplicationConfig successor and must bind its predecessor and version transition.
+3. **Materialize the canonical successor.** A Cardano-verifiable G1 state transition produces the unique successor CanonicalApplicationConfig state. It must validate the actual canonical decision/conformance/canonicalization evidence, not merely accept their string references or a supplied mandatoryGatesResolved = true.
+4. **Activate against the shared Factory predecessor.** A permissionless UpdateProfilePolicy transaction consumes the current Factory state and the predecessor CanonicalApplicationConfig state, validates the canonical successor, and produces both continuing states:
+   - Factory STT quantity remains exactly one under the same H_F; Factory lastRound is unchanged; only the active G1 version/hash and the verifier/profile policy state advance.
+   - The unique CanonicalApplicationConfig state identity continues with the exact canonical successor and its version/predecessor.
+   - No Registry output, per-round identity NFT, profile marker, round increment or economic action is created by a policy update.
+5. **Use the active policy for subsequent rounds.** OpenRound reads the unique current CanonicalApplicationConfig state and checks it against the version/hash mirrored in the Factory datum. The selected profile must be allowed, at or above the policy floor, and validated by its own verifier. The new RoundBinding records the active policy version/hash. The Factory continues the same one-round sequence.
+
+The profile policy may be extended only by a later canonical G1 successor. A new verifier identity in a config file or a Factory datum does not make that verifier authorized until the canonical transition and Factory activation both succeed.
+
+### E. Serialization and stale-policy protection
+
+The key safety property is that **OpenRound and UpdateProfilePolicy must contend on the same unique Factory predecessor**.
+
+| First accepted transaction | Consequence for the competing transaction |
+|---|---|
+| OpenRound consumes Factory predecessor F_n under config C_n | A policy update built from F_n is stale. It must rebuild against the continuing Factory state; the round already opened remains bound to C_n. |
+| UpdateProfilePolicy consumes F_n and C_n, producing F_n' and C_n+1 with the same lastRound | An OpenRound built against F_n/C_n is stale and must rebuild against F_n'/C_n+1. It cannot open under the old policy after activation. |
+| Two policy updates target the same F_n/C_n | At most one canonical successor can consume the predecessor. The losing update must not create a competing policy version. |
+
+The old CanonicalApplicationConfig UTxO is consumed by a policy update, so a reference to that spent predecessor cannot be used after the update has confirmed. The Factory's mirrored active hash/version also prevents a mismatched or unrelated config state from being used. The exact reference/input topology is a prototype detail, but a design that permits a stale policy reference after a newer policy is active is unacceptable.
+
+The UpdateProfilePolicy transition is permissionless: any participant may assemble and submit it when the canonical successor proof is valid. There is no policy-owner signature, publisher approval, keeper, uptime oracle or administrative command. The source of authority is the independently verified G1 canonicalization proof.
+
+### F. Bounded B1-first rollout and B2/B3 activation gate
+
+The first deployment may start with a canonical initial configuration whose allowedProfiles = {B1}. This is an initial rollout constraint, not a permanent Factory-code or Factory-lifetime B1 lock.
+
+A later G1 policy can add B2 and/or B3 only when all of the following are satisfied for the exact proposed configuration:
+
+- the relevant profile's complete G2 target and evidence contract is independently specified and qualified; B1 and B2 do not call B3 as a hidden prerequisite;
+- the exact profile verifier identity is authenticated and its opening/publication predicates have adversarial and ledger evidence;
+- the unchanged seven-field Registry contract has the approved profile-scoped brRelayerPkh semantics; B3 does not pass through the unconditional legacy V2 signer check;
+- RegistryPublish, ticket MintPolicy, PrizeValidator, SyncBeacon and every relevant TypeScript/relayer selector use the same Factory identity + RoundBinding contract;
+- the currently loaded Haskell V2 BeaconRegistry, MintPolicy and PrizeValidator paths are either explicitly isolated to their old legacy state or replaced/rebound under a separately qualified deployment manifest. An Aiken V3 PrizeValidator test does not prove that src/loadValidator.ts has stopped loading the Haskell V2 factory.
+- the exact script-hash/parameter/reference-script and outstanding-ticket migration/compatibility matrix is passed before the new profile is enabled.
+
+A successful policy update affects **new rounds only**. Existing rounds retain their original Factory identity, selected profile, policy version, target, brRelayerPkh interpretation and evidence contract. No policy update can rewrite, downgrade, upgrade or reclassify an already-open round.
+
+### G. Rejection conditions and required G1 tests
+
+The candidate must reject:
+
+1. direct Factory-datum/config mutation with no canonicalized Application decision;
+2. a proposal that is voted Accepted but lacks required finality, adoption, application conformance or canonicalization;
+3. a decision/config proof with missing actor identity, credential proof, actor-to-permission binding or representation/delegation binding;
+4. an incomplete, stale or substituted PRE snapshot, incorrect denominator, late delegation, duplicate EntityId, or a vote/delegation that does not match the frozen voting-start snapshot;
+5. a config successor with the wrong namespace, wrong predecessor hash, skipped/repeated policy version, wrong proposal class/target, altered verifier identity or mismatched profile policy;
+6. an update with a different Factory identity, altered cursor, wrong/duplicated Factory STT, unexpected mint/burn, Registry output or round identity;
+7. an OpenRound that presents an old config after a newer policy update has activated, selects a profile outside the allowed set or below the floor, or mislabels the selected assurance;
+8. an attempted update that changes an already-open round's binding or alters PRE-RICH economics.
+
+Positive concurrency tests must show that OpenRound and UpdateProfilePolicy from the same Factory predecessor cannot both be accepted; the loser re-reads current state and retries. A successful policy update must preserve H_F and lastRound exactly while advancing only the policy version/hash. A later OpenRound must use the new policy and the same namespace cursor.
+
+### H. Disposition
+
+This is the preferred **G1 activation candidate**, not an implementation-ready path. The current governance event/replay model does not yet authenticate Cardano actors/credentials, prove the complete PRE voting-start snapshot, reconcile the GOV-14 delegation cutoff, or expose a canonical ApplicationConfig state validated by an on-chain governance boundary. There is no such governance validator/state carrier in the inspected Plutus export set.
+
+Accordingly:
+
+- the initial allowedProfiles = {B1} configuration has not been approved for deployment merely by appearing in this design;
+- B2/B3 verifier hashes must not be added as active allowed profiles until the canonical G1 transition and exact consumer qualification pass;
+- the Factory identity and cursor can remain architecturally stable across versions, but that property has not yet been demonstrated by compiled scripts or ledger tests;
+- Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
+
+No source, validator, ABI, token encoding, workflow, branch topology, wallet, transaction, deployment or ledger state was changed by this analysis.
