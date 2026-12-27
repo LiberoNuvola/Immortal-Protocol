@@ -3259,7 +3259,7 @@ A candidate that preserves the acyclic H_A graph is:
 1. Fix and independently pin the H_A public verification key, exact seed TxOutRef, network and namespace through an explicitly governed deployment trust record. Parameterize/derive H_A from the fixed seed reference and purpose-bound release verification key, so H_A remains independent of the later H_G/H_F hashes.
 2. Derive H_G and H_F against the exact H_A identity, then derive H_R/H_Bx and consumers as already described in §§10.37–10.39.
 3. After the final script identities exist, create a canonical, domain-separated, one-time release commitment and sign it under the purpose-bound release key.
-4. Bind at least: network/chain identity; deployment namespace and generation; H_A identity; exact seed TxOutRef; H_G/H_F script and policy identities; G1 configuration token and Factory STT identities/credentials; initial configuration commitment and profile-policy/version; source repository and full commit SHAs; compiler/stdlib/Plutus target; parameter digests and script artifact digests; release identifier and replay/expiry semantics.
+4. Bind at least: network/chain identity; deployment namespace and generation; exact H_S seed-spending script identity and seed-input spending credential; H_A identity; exact seed TxOutRef; H_G/H_F script and policy identities; G1 configuration token and Factory STT identities/credentials; initial configuration commitment and profile-policy/version; source repository and full commit SHAs; compiler/stdlib/Plutus target; parameter digests and script artifact digests; release identifier and replay/expiry semantics.
 5. H_A's Phase-1 mint handler verifies the exact signed release commitment using its precommitted public key, then checks the exact seed input, complete mint map, H_A/G1/Factory outputs, actual credentials, token Values and datum commitments. H_G/H_F bootstrap mint handlers independently cross-check H_A token/output and the companion state bindings in the same transaction. The release signature authorizes the data; it does not authorize an arbitrary later policy update.
 6. Any eligible submitter can attach the signed commitment, provide fees/collateral and submit the bootstrap transaction. The release signer need not provide a Cardano transaction witness or pay for inclusion. Once accepted, the seed is spent, H_A becomes the immutable anchor, and the normal H_G/H_F transitions remain independently validated.
 
@@ -3412,11 +3412,11 @@ That cycle must be avoided, not solved by an off-chain order-of-operations claim
 
 - Derive H_S from an independently approved, purpose-bound release verification key plus fixed network, namespace and deployment-generation commitments. H_S does **not** contain the future seed TxOutRef, H_A hash, H_G hash or H_F hash as compile-time parameters.
 - Materialize the exact seed UTxO at the already-derived H_S script credential. Its TxOutRef is known only after that funding transaction is accepted. Funding/materializing this output does not itself authorize a G1/Factory deployment.
-- The approved deployment trust record then pins the actual seed TxOutRef and H_S artifact/hash for that network/namespace/generation. The one-time release commitment binds that exact TxOutRef.
+- The approved deployment trust record then pins the actual seed TxOutRef and H_S artifact/hash for that network/namespace/generation. The one-time release commitment binds the exact H_S script identity, actual seed-input spending credential and exact TxOutRef.
 - Derive H_A using the now-known exact seed TxOutRef and release verification key. Then derive H_G/H_F against H_A and H_R/H_Bx against the exact Factory/anchor identities.
-- At spend time, H_S obtains its own spending input reference from the actual `Spend(OutputReference)` purpose/context and requires it to equal the seed TxOutRef committed in the signed release message. H_S verifies the one-time release signature under its fixed purpose-bound key and checks the signed network/namespace/generation/domain. A different seed output at the same H_S address cannot satisfy a release signed for the pinned TxOutRef.
-- H_A/H_G/H_F mint purposes independently verify the same release commitment and same-transaction bootstrap output/mint bundle under §§10.40–10.41. H_S need not be parameterized by the resulting H_A/H_G/H_F identities; those identities are authenticated by the signed release commitment and checked by their own on-chain predicates.
-- The release signer is not an input witness or transaction submitter by default. Any eligible submitter can supply the signed commitment, spend the exact H_S-locked seed, attach the three mint purposes and fund the transaction. The seed is spent once, preventing replay.
+- At spend time, H_S obtains its own spending input reference from the actual `Spend(OutputReference)` purpose/context and requires it to equal the seed TxOutRef committed in the signed release message. It also checks that the actual input payment credential equals the H_S script identity/credential in that signed commitment. H_S verifies the one-time release signature under its fixed purpose-bound key and checks the signed network/namespace/generation/domain. A different seed output at the same H_S address cannot satisfy a release signed for the pinned TxOutRef.
+- H_A/H_G/H_F mint purposes independently verify the same release commitment, the exact seed TxOutRef and its actual H_S payment credential, and the same-transaction bootstrap output/mint bundle under §§10.40–10.41. H_S need not be parameterized by the resulting H_A/H_G/H_F identities; those identities are authenticated by the signed release commitment and checked by their own on-chain predicates.
+- The release signer is not an input witness or transaction submitter by default. Any eligible submitter can supply the signed commitment, spend the exact H_S-locked seed, attach the three mint purposes and fund the transaction. H_A/H_G/H_F cross-check the actual H_S seed input and its signed identity in the shared transaction context. The seed is spent once, preventing replay.
 
 **Candidate dependency order**
 
@@ -3458,7 +3458,7 @@ The signature is produced only after the final H_A/H_G/H_F hashes and all initia
 
 1. The spending input's actual TxOutRef equals the one signed into the one-time release commitment; no different input/seed may be substituted.
 2. The release signature is valid under the public key pinned in H_S; the message uses an explicit domain separator and exact network, namespace, generation and release ID.
-3. The same signed commitment binds H_A, H_G/H_F script/policy identities, G1 configuration token, Factory STT, initial canonical config and exact source/compiler/parameter/artifact digests.
+3. The same signed commitment binds H_S identity and actual seed-input credential, H_A identity, H_G/H_F script/policy identities, G1 configuration token, Factory STT, initial canonical config and exact source/compiler/parameter/artifact digests. H_A/H_G/H_F must check the actual seed input credential/TxOutRef against that commitment, not merely verify the signature bytes.
 4. H_S rejects a wrong domain, network, namespace, generation, TxOutRef, expiry/replay state or non-canonical/ambiguous signed message.
 5. The bootstrap transaction contains exactly the H_A/G1/Factory mint and output bundle committed by the release. H_A/H_G/H_F purposes must all execute and independently enforce their own complete mint maps and exact outputs under §10.40.
 6. A second attempt cannot spend the same seed UTxO; a different seed TxOutRef cannot reuse the signature. A second release/bootstrap for the same namespace/generation is rejected by the externally pinned deployment registry/record and the single canonical Factory identity.
@@ -3489,3 +3489,16 @@ The combined H_S/H_A/H_G/H_F candidate must pass the following in a minimal isol
 - This remains an Agent A design candidate, not owner approval. It does not choose H_S/H_A/H_G/H_F topology, source, key, seed, ABI, token encoding or governance authority.
 - External R_D/H_S/key provenance, release serialization, seed materialization, script-hash reproduction, validator compilation, cost and ledger proof remain OPEN.
 - Aiken V3 remains the sole ledger implementation direction. No Aiken/Haskell/TypeScript source, ABI, workflow, branch, key, seed, transaction, deployment or ledger change was made. PR #70 remains documentation-only, Draft and unmerged; the shared branch remains untouched; Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
+
+
+### 10.44 — H_S identity included in the signed release and checked against the actual seed input (2026-12-27)
+
+**Classification:** DESIGN CONSISTENCY CLOSURE. This is a local completion of Agent A's §10.43 candidate, not an owner adoption or trust-root selection.
+
+The one-time release commitment must identify the spending script that guards the seed, not only the seed TxOutRef and the later H_A/G1/Factory scripts. Its committed fields include the exact H_S script/policy identity and expected seed-input payment credential. Every handler checks the actual input at the committed TxOutRef:
+
+- H_S verifies that its own resolved spending input reference equals the signed TxOutRef and that the actual input payment credential equals the signed H_S identity/credential.
+- H_A, H_G and H_F locate that exact input in the common transaction context and verify the same TxOutRef, actual H_S payment credential and signed release bytes before accepting their respective mint/output bundle.
+- The deployment trust record independently pins the H_S source/artifact/compiler/parameters/hash, release verification key and the seed UTxO's actual TxOutRef. The release message alone is not the trust root; its signature is accepted only under that independently pinned key and policy.
+
+This closes the data-binding gap between “a valid release signature” and “the exact seed-spending validator actually used”. It does not make H_S self-authenticating or remove R_D. No source, ABI, key, seed, workflow, branch, transaction, deployment or ledger change was made.
