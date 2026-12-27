@@ -2679,9 +2679,9 @@ Aiken unit tests and compilation are necessary but not sufficient. A successful 
 - No Aiken source, ABI, token identity, workflow, branch topology, wallet, transaction, deployment or ledger state was changed. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
 
 
-### 10.36 — Owner follow-up: canonical pre-Voting delegation order and deployment-pinned G1 root (2026-12-27)
+### 10.36 — Agent A review follow-up: canonical pre-Voting delegation order and deployment-pinned G1 root (2026-12-27)
 
-**Classification:** DESIGN/ACCEPTANCE REFINEMENT. This section records the two subsequent owner reviews [#8113698536](https://github.com/LiberoNuvola/Immortal-Protocol/pull/70#issuecomment-8113698536) and [#8113771608](https://github.com/LiberoNuvola/Immortal-Protocol/pull/70#issuecomment-8113771608). It refines §§10.32–10.35 without selecting an Aiken ABI, seed, token encoding, script hash, proof system or deployment mechanism.
+**Classification:** AGENT A DESIGN/ACCEPTANCE PROPOSAL. This section records Agent A's audit comments [#8113698536](https://github.com/LiberoNuvola/Immortal-Protocol/pull/70#issuecomment-8113698536) and [#8113771608](https://github.com/LiberoNuvola/Immortal-Protocol/pull/70#issuecomment-8113771608). They are review recommendations, not owner approval or adoption. They refine §§10.32–10.35 without selecting an Aiken ABI, seed, token encoding, script hash, proof system or deployment mechanism.
 
 #### A. G1-DEL-01 requires a real pre-Voting canonical event, not a timestamp-only edit
 
@@ -2776,7 +2776,9 @@ These tests supplement, and do not replace, the Registry full-Value conservation
 
 ### 10.37 — Non-circular G1 ↔ Factory identity: common deployment anchor H_A (2026-12-27)
 
-**Classification:** OWNER FOLLOW-UP / DESIGN COMPARISON / TRUST-ROOT FEASIBILITY. This section responds to owner reviews [#8121479494](https://github.com/LiberoNuvola/Immortal-Protocol/pull/70#issuecomment-8121479494) and [#8121502274](https://github.com/LiberoNuvola/Immortal-Protocol/pull/70#issuecomment-8121502274). It compares non-circular identity topologies and records a concrete owner-proposed H_A candidate. It does not select a root key, seed, ABI, token, script hash, datum, or deployment path.
+**Classification:** AGENT A REVIEW FOLLOW-UP / DESIGN COMPARISON / TRUST-ROOT FEASIBILITY. This section responds to Agent A's audit comments [#8121479494](https://github.com/LiberoNuvola/Immortal-Protocol/pull/70#issuecomment-8121479494) and [#8121502274](https://github.com/LiberoNuvola/Immortal-Protocol/pull/70#issuecomment-8121502274). H_A is an Agent A-proposed candidate submitted for owner/Agent B review, not an owner-approved architecture. No trust model or deployment mechanism is adopted; no root key, seed, ABI, token, script hash or datum is selected.
+
+This is a deployment-identity question. It does not make the separate full PRE-census/Mithril verifier a prerequisite for BeaconRegistry #49, B1 autonomy or B2 autonomy. Any such proof dependency belongs to the separately tracked G1 governance/Mithril workstream.
 
 #### A. Source-backed trust-root constraints
 
@@ -2800,7 +2802,7 @@ Therefore, do not silently reuse the Issue/V3 key for H_A. If a key-based bootst
 
 #### B. Option 1 — independently pinned shared deployment anchor H_A
 
-This is the concrete non-circular candidate proposed by the owner.
+This is the concrete non-circular candidate proposed in Agent A's audit review for owner/Agent B evaluation.
 
 **Trust root and bootstrap authorization**
 
@@ -2880,7 +2882,7 @@ This option is acceptable only if the owner explicitly accepts that residual tru
 | **2. Common H_N namespace state-thread** | One script hash and namespace token govern config and Factory state | No separate H_G/H_F identity to cross-bind; one shared namespace identity | Larger coupled validator/cost surface; state-layout/contention trade-offs; H_N itself still requires external deployment pinning |
 | **3. One-way H_F → H_G** | Factory pins G1; consumers separately pin both identities out-of-band | Fewest on-chain cross-dependencies | Not bilateral; stronger deployment/consumer trust assumptions; requires explicit owner acceptance |
 
-**Current recommendation for feasibility work, not an adoption:** take Option 1 H_A through a detailed predicate/build-graph review first because it preserves separate G1 and Factory domains while making the reverse identity commitment explicit. Compare it with Option 2 H_N using a minimal compile-only/ledger prototype before choosing. Do not implement Option 3 unless the owner explicitly accepts its one-way trust assumption.
+**Agent A audit recommendation for feasibility work, not an adoption:** take Option 1 H_A through a detailed predicate/build-graph review first because it preserves separate G1 and Factory domains while making the reverse identity commitment explicit. Compare it with Option 2 H_N before any owner decision. Do not implement Option 3 unless the owner explicitly accepts its one-way trust assumption.
 
 #### F. Required adversarial vectors for every topology
 
@@ -2906,74 +2908,23 @@ This option is acceptable only if the owner explicitly accepts that residual tru
 - Option H_N is a genuine common-script alternative; Option 3 remains an explicit one-way trust model only.
 - No H_A/H_N script, key, seed, datum, ABI, token, workflow, branch, deployment or ledger change is authorized. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
 
-### 10.38 — Carry forward M1-A / M1-B and refresh M2 Mithril-to-Plutus feasibility (2026-12-27)
+### 10.38 — M1 / Mithril workstream cross-reference (non-blocking to BeaconRegistry #49)
 
-**Classification:** SOURCE-RECONCILED DEPENDENCY/FEASIBILITY UPDATE. This section preserves prior PRE snapshot work and distinguishes its exact bounded results from the still-missing production census, custom Mithril module and on-chain verifier. It does not restart M1, select Mithril as the final protocol, or authorize code changes.
+**Classification:** COORDINATION / NON-BLOCKING CROSS-REFERENCE. This section preserves the workstream separation required by the ratified [Coordination Baseline 2026-12-24](https://github.com/LiberoNuvola/Immortal-Protocol/blob/work/immortal-green-closure/docs/COORDINATION/REPO-WIDE-COORDINATION-BASELINE-2026-12-24.md), §§3–5. It does not move M1/Mithril work into the BeaconRegistry #49 critical path.
 
-#### A. Existing M1-A result — PASS, but not independent source authority
+Detailed evidence remains in its existing records:
+- [M1-A Whole-UTxO live process provenance](https://github.com/LiberoNuvola/Immortal-Protocol/blob/work/immortal-green-closure/docs/COORDINATION/AGENT-B-M1A-WHOLE-UTXO-LIVE-PROCESS-PROVENANCE-2026-12-21.md).
+- [M1-B Mithril Preprod bootstrap trust probe](https://github.com/LiberoNuvola/Immortal-Protocol/blob/work/immortal-green-closure/docs/COORDINATION/AGENT-B-M1B-MITHRIL-PREPROD-BOOTSTRAP-TRUST-PROBE-2026-12-21.md).
+- [M2 Mithril PRE snapshot / Plutus verification feasibility](https://github.com/LiberoNuvola/Immortal-Protocol/blob/work/immortal-green-closure/docs/COORDINATION/AGENT-B-MITHRIL-PRE-SNAPSHOT-ONCHAIN-VERIFICATION-FEASIBILITY-2026-11-08.md).
+- [M1 signer-local index and certification test plan](https://github.com/LiberoNuvola/Immortal-Protocol/blob/work/immortal-green-closure/docs/COORDINATION/AGENT-B-M1-PRE-SNAPSHOT-INDEXER-AND-MITHRIL-CERTIFICATION-TEST-PLAN-2026-11-08.md).
 
-The exact record is `docs/COORDINATION/AGENT-B-M1A-WHOLE-UTXO-LIVE-PROCESS-PROVENANCE-2026-12-21.md`. Its latest recorded M1-A private-devnet run is [#36](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50710846875), tested HEAD `bde34661aa9d2a5e6f154b1c1ffa0b233dc89004`:
+M1-A/M1-B retain their bounded evidence classifications; neither establishes production PRE census/source authority or independent host/operator authority. M2 Mithril-to-Plutus remains unqualified. These records are not evidence that BeaconRegistry/Factory identity has passed.
 
-- 110 tests passed; 0 failed; 0 skipped; 29/29 evidence-file SHA-256 checks passed.
-- Two local Cardano/Ogmios replicas were bound to their actual node sockets/processes. The fixed point was slot 46, block 2, hash `4500adf038db4a5f311d409c6bb0a8d1873d53b186def477849b48b968a047a7`.
-- Both Whole-UTxO responses agreed; each filtered test-asset index matched its Kupo result. The test asset was `M1TEST`, total 100 units, in a tiny private devnet fixture (9 Whole-UTxO rows per node).
-- The original raw WebSocket response bytes were not retained; the response-set digest was computed over canonical decoded JSON.
-- Both nodes ran on the same ephemeral CI runner/kernel/operator. The record leaves `authority: NOT_ESTABLISHED`, `runnerHostIndependence: NOT_ESTABLISHED`, `operatorIndependence: NOT_ESTABLISHED`, `productionCompletenessClaim: false`, and manifest qualification `CANDIDATE_ONLY_NO_SOURCE_COMPLETENESS_PROOF`.
+The active #49 critical path is the BeaconRegistry/Factory per-round identity and security contract: unique authenticated round identity, one shared namespace cursor, profile/RoundBinding integrity, exact Registry Value conservation and consumer parity, together with the approved first-Issue dependencies. The ratified baseline keeps Agent C's B3/Materios provenance lane separate and explicitly says M1-B/IVC/Preview must not be mixed into #49 as if it were the same blocker.
 
-Therefore M1-A is a useful, passing operational/reconstruction reference and regression baseline. It is not a production PRE census, independent host/operator witness, complete-source authority proof or cryptographic proof of non-membership. Preserve run #36; do not rerun or relabel its synthetic M1TEST result as production PRE.
+**Non-blocking rule:** M1-A, M1-B and M2 do not gate D1–D4 Registry/Factory identity design, nor may they create a hidden B3 dependency for B1 or B2. B1 remains autonomous without B2/B3; B2 remains autonomous without B3. If the separate Aiken G1 governance workstream later requires a PRE snapshot proof, its M1/M2 dependency must be tracked and qualified in that G1/Mithril workstream with its own acceptance status. It must not be used to imply that #49's B1/B2 Registry identity work is incomplete or that a full PRE census has already passed.
 
-#### B. Existing M1-B result — PASS, bounded to one certified immutable file
-
-The exact record is `docs/COORDINATION/AGENT-B-M1B-MITHRIL-PREPROD-BOOTSTRAP-TRUST-PROBE-2026-12-21.md`. Run [#7](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50719479878), tested HEAD `92a07501174162ca000a3404c90abb2b1100868c`, used Mithril distribution `2650.0`, client `0.14.5+bf2724d` and the `release-preprod` network. The pinned release-preprod Genesis Verification Key was byte/digest checked before the official client verified the certificate chain. The run downloaded and verified **one** immutable file, #6576, from a snapshot whose beacon/latest immutable was #6577.
-
-This demonstrates the official client's bounded certificate-chain and immutable-file verification path. It does **not** demonstrate a full Cardano DB restore, ancillary/latest immutable/ledger-state/volatile reconstruction, a Whole-UTxO snapshot, full PRE completeness, non-membership, or independent host/operator authority. The record retains `sourceAuthority: NOT_ESTABLISHED`, `fullUtxoCompleteness: NOT_ESTABLISHED`, `hostOperatorIndependence: NOT_ESTABLISHED` and `productionBootstrapQualified: false`. Do not promote the repository-pinned Mithril key into an independently governed H_A deployment root; these are separate trust domains.
-
-#### C. PRE indexer remains test-only
-
-The reviewed `audit/cardano-integration/preSnapshotUtxoIndex.mjs` still declares:
-
-- `PRE_SNAPSHOT_MODULE_ID = immortal-pre-snapshot-test-v1`;
-- `identityRule = raw-address-bytes-test-only-v1`;
-- deterministic test JSON serialization.
-
-It is a bounded test implementation. It does not define the production PRE policy/name, GOV entity-to-credential mapping, eligibility/exclusions, canonical serialization, vote representation or certificate schema. In particular, address-level leaves must not be promoted into a production EntityId mapping by implication.
-
-#### D. M2 status refresh — promising primitive overlap, no qualified Mithril verifier
-
-The existing design record is `docs/COORDINATION/AGENT-B-MITHRIL-PRE-SNAPSHOT-ONCHAIN-VERIFICATION-FEASIBILITY-2026-11-08.md`; the signer-local index/certification plan is `docs/COORDINATION/AGENT-B-M1-PRE-SNAPSHOT-INDEXER-AND-MITHRIL-CERTIFICATION-TEST-PLAN-2026-11-08.md`.
-
-The old design's recursive proof estimate (~13 KB) and comparison to the 16,384-byte Cardano transaction limit are **historical feasibility estimates**, not current measured proof bytes or CEK/CPU/memory. They remain a warning because a proof payload alone does not include redeemers, reference inputs, outputs, witnesses or other transaction data.
-
-The external capability status has advanced since that document:
-- Mithril's 2026-12-16 update for distribution 2650 reports SNARK proof systems enabled by default but explicitly **unstable**: [Mithril weekly update — 2026-12-16](https://updates.cardano.intersectmbo.org/2026-12-16-mithril/).
-- The 2026-12-14 dual-genesis-key announcement describes the existing Ed25519 genesis verification key and a second Schnorr key for in-circuit recursive-SNARK verification; the dual-key integration and exact network files must be checked for the selected deployment: [Mithril dual genesis keys](https://mithril.network/doc/dev-blog/2026/12/14/dual-genesis-keys/).
-- Plutus V3 exposes BLS12-381 cryptographic builtins, and protocol v11 adds multi-scalar multiplication/modular-exponentiation capability, but those primitives alone do not prove the specific Mithril recursive circuit, transcript, verifier key, circuit-key registry and public-input relation are implemented or affordable in the target validator. See the [Cardano Developer Portal — Zero-Knowledge Proofs](https://developers.cardano.org/docs/developers/curriculum/smart-contracts/advanced/zero-knowledge/).
-- A Mithril custom certification module remains an ecosystem deployment task: signers must independently compute the same canonical PRE statement, while the custom module is deployed across the relevant majority of registered SPO signers, aggregators and clients. The aggregator cannot be the PRE census authority. See [Mithril — Certification Framework](https://mithril.network/doc/mithril/advanced/mithril-certification/).
-
-Accordingly, do not state that “Mithril SNARK is now production-ready” or that Plutus V3's BLS builtins imply a ready verifier. Before M2 can advance, refresh and pin the exact distribution/client, dual genesis key material, circuit verification-key registry and recursive verifier relation; produce actual proof bytes; bind the exact custom-module public statement to network, point, PRE policy/name, eligibility/entity-map version, total, root, leaf count, proposal/ruleset and finality; and measure the complete transaction, script size, reference-input payloads, CEK CPU and memory against the selected network's real parameters.
-
-#### E. Preserve the staged dependency chain
-
-The current G1 dependency is one continuous evidence chain, not separate interchangeable passes:
-
-1. **M1 bootstrap and point trust:** independently governed Mithril/network roots; full verified bootstrap range; independent host/operator and full node catch-up; exact shared ledger point.
-2. **Complete PRE census:** independently reconstruct every exact PRE policy/name UTxO at the point; define the GOV-accepted entity/credential mapping and eligibility/exclusion rules; conserve the complete quantity and reject omission, duplication, unsupported outputs and identity collisions.
-3. **M1 signer-local index + custom Mithril module:** signers independently derive the same canonical, domain-separated PRE balance statement; disagreement means no certificate; deployment covers the required signer/aggregator/client population.
-4. **M2 on-chain proof:** verify the exact Mithril certificate/recursive proof using approved Ed25519/Schnorr genesis and circuit-key roots and exact public inputs. An off-chain successful client verification or a signed root carried in a UTxO is not enough.
-5. **Aiken V3 G1 governance:** typed `VotingOpened` binds the verified complete snapshot to proposal, network, exact voting-start point/finality, asset, entity-map/ruleset and strictly pre-T_v delegation state; immutable SnapshotState then governs votes and the full GOV-18 finality/adoption/conformance/canonicalization sequence.
-6. **Canonical ApplicationConfig and Factory activation:** Factory consumes only the exact authenticated canonical ApplicationConfig successor. Snapshot proof, VotingOpened, successful vote or familiar-address datum alone is not active policy.
-
-M1-A/M1-B remain existing bounded evidence and are not restarted by this section. The custom module, M2 Plutus verifier and Aiken G1 remain separate unfinished gates. Do not use the test-only index, Reveal validator, Pyth probe, V3 economic carrier or current Issue key as shortcuts.
-
-#### F. Disposition
-
-- M1-A run #36 is preserved as a passing private-devnet process/Whole-UTxO reference only.
-- M1-B run #7 is preserved as a passing single-immutable Mithril trust probe only.
-- M1 authority, independent host/operator, production PRE asset/entity mapping and complete census remain **NOT ESTABLISHED**.
-- M2 recursive SNARK support is enabled in the current recorded Mithril distribution but remains **UNSTABLE**; no production Mithril-to-Plutus verifier, exact public-input qualification or resource measurement has been demonstrated.
-- Aiken V3 G1 remains **NOT PRESENT / NOT IMPLEMENTED / NOT QUALIFIED**. No Haskell source change is authorized.
-- No source, workflow, manifest, ABI, token, key, branch topology, wallet, transaction, deployment or ledger change was made. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
-
+This separation does not authorize an arbitrary or self-declared application policy. The initial profile/configuration consumed by a Factory must still be fixed by an explicitly approved deployment/governance source; absent such authority, production activation halts. Future vote-driven configuration changes must satisfy their own governance/evidence gate, but that gate is not the M1/Mithril workstream itself.
 
 ### 10.39 — Formal Aiken V3 predicate matrix: H_A versus H_N (2026-12-27)
 
@@ -3115,6 +3066,8 @@ UPDATE_POLICY_VALID =
 
 A G1-only or Factory-only update, stale predecessor, duplicate continuation, version skip/rewind, changed Factory identity, changed round cursor or configuration whose decision has not completed GOV-18 adoption/conformance/canonicalization rejects. The vote, VotingOpened marker or a datum at the expected address is not itself an active policy. A policy update and an OpenRound competing from the same Factory predecessor are mutually exclusive: at most one can consume that predecessor.
 
+This is the future G1/application-governance activation predicate, not a reason to block the current #49 D1–D4 Registry/Factory identity work on the separate M1/Mithril proof pipeline. The bounded first deployment still requires an explicitly approved initial configuration source; without it, production activation halts. Any later G1 vote-driven policy update that requires PRE census/Mithril evidence must be separately scoped and qualified in the G1/Mithril workstream.
+
 **HA-OPEN — one shared cursor, profile selected per new round**
 
 `OpenRound` must consume exactly the current Factory state and reference exactly the current G1 config plus H_A:
@@ -3229,9 +3182,9 @@ Before any production topology decision, specify how a new deployment generation
 - No Aiken/Haskell/TypeScript source, ABI, token, key, workflow, branch topology, wallet, transaction, deployment or ledger change was made. PR #70 remains documentation-only, Draft and unmerged; Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
 
 
-### 10.40 — Owner correction: H_A bootstrap is mint/output validation; reference input begins later (2026-12-27)
+### 10.40 — Agent A review correction: H_A bootstrap is mint/output validation; reference input begins later (2026-12-27)
 
-**Classification:** OWNER-REVIEWED TRANSACTION-TOPOLOGY CORRECTION. This section records owner review [#8121716030](https://github.com/LiberoNuvola/Immortal-Protocol/pull/70#issuecomment-8121716030). It clarifies §10.37 and §10.39 without changing their trust model or approving an ABI.
+**Classification:** AGENT A TRANSACTION-TOPOLOGY REVIEW. This section records Agent A's review comment [#8121716030](https://github.com/LiberoNuvola/Immortal-Protocol/pull/70#issuecomment-8121716030). It clarifies §10.37 and §10.39 without changing their trust model or constituting owner approval or ABI selection.
 
 Cardano's eUTxO transaction context distinguishes existing inputs/reference inputs from outputs created by the current transaction. A transaction cannot reference an output that it is creating. See [Cardano — Transactions](https://developers.cardano.org/docs/developers/curriculum/fundamentals/core-concepts/transactions/), [CIP-0031 — Reference inputs](https://cips.cardano.org/cip/CIP-0031), and [Cardano — Transaction context](https://developers.cardano.org/docs/developers/onboarding/lectures/intermediate/transaction-context/).
 
