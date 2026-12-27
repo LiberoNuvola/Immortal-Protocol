@@ -2466,3 +2466,98 @@ The acyclic hash/build graph in §10.30.D must be extended to include the G1 con
 - Factory Registry Value conservation and authenticated G1 configuration anchor are additional §10.30 prototype gates; neither is ledger-qualified.
 - Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**. PR #70 remains documentation-only and Draft. No Haskell/Aiken/TypeScript source, ABI, workflow, branch topology, wallet, transaction, deployment or ledger state was changed by this section.
 
+### 10.33 — dedicated VOTING_OPENED event and exact source/test correction seam (2026-12-27)
+
+**Classification:** SOURCE-PATH AUDIT / IMPLEMENTATION DESIGN CANDIDATE / NON-NORMATIVE. This section refines §10.32 after tracing the current canonical event schema, replay conversion, direct Haskell API, Cabal suite wiring and snapshot consumers. It does not authorize or apply any source change. It does not add a governance rule: GOV-18 already defines `VOTING_OPENED`, and GOV-14/GOV-17 already freeze the delegation map and voting snapshot at that boundary.
+
+#### A. A generic status event cannot carry the authoritative snapshot
+
+The Phase-2 contract already lists a distinct `VOTING_OPENED` canonical event. The active schema in `GovernanceEventSchema.hs` currently has ten event types, but no `EVotingOpened` constructor and no typed voting-open payload. Instead:
+
+- `PayloadStatusChanged ProposalId ProposalStatus Timestamp` is used to represent entry into Voting.
+- `GovernanceCanonicalReplay.canonicalPayloadToGovernanceEvent` converts that payload into the legacy `StatusChanged` constructor.
+- `canonicalLifecycleAdmission` explicitly prevents generic shortcuts to Accepted, Rejected, Adopted and Canonical, but does not prevent generic `StatusChanged ... Voting ...`.
+- `Governance.hs::recordTime` only writes `votingOpenedAt`; it does not bind or refresh `proposalSnapshot`, freeze the delegation map, or require `snapshotAt == votingOpenedAt`.
+
+Consequently the canonical Voting transition has no typed payload in which to prove which snapshot became authoritative. Fixing only the `DelegationSet` predicate would still leave the old proposal-submission snapshot controlling voting weights.
+
+**Required representation seam:** use the already-normative `VOTING_OPENED` identity as a dedicated canonical event with a typed payload carrying the proposal ID, the authoritative snapshot and the exact voting-start timestamp. Its replay handler must atomically set Voting state, the snapshot and the opening time. Generic `EStatusChanged / PayloadStatusChanged ... Voting ...` must be rejected at the canonical boundary; it cannot remain an alternate way to open a vote without the snapshot.
+
+#### B. The authoritative snapshot must not exist as frozen state at ProposalSubmitted
+
+The inspected proposal model requires a concrete `Snapshot` in `Proposal` at creation. `proposalSubmissionValid` validates that snapshot, and `PayloadProposalSubmitted` canonical serialization commits to `snapshot_id`, `snapshot_at` and `snapshot_weights`. Existing fixtures therefore insert a snapshot before the seven-day CommunityReview and reuse it at Voting.
+
+That is structurally incompatible with the frozen rule unless ProposalSubmitted's snapshot is explicitly only a non-authoritative placeholder. The clearer candidate model is an explicit **snapshot-pending** state (for example, an optional snapshot) and a frozen snapshot supplied only by the typed `VOTING_OPENED` payload. Do not use a magic empty snapshot as an implicit authority marker unless its status and rejection rules are explicit.
+
+This affects more than `Governance.hs`:
+
+- `GovernanceEventSchema.canonicalPayloadText` currently serializes snapshot fields inside ProposalSubmitted. The canonical creation payload/commitment and its golden vectors must be revised coherently so that ProposalSubmitted commits to proposal metadata, not to an authoritative future voting snapshot.
+- `GovernanceDecisionWitness.decisionRecordValid` derives snapshot ID/time, eligible weight and all tally values directly from `proposalSnapshot`; it must fail closed unless the proposal has a frozen voting snapshot.
+- Quorum, approval, vote-weight and finalization paths must consume only that frozen snapshot. There must be no fallback to a proposal-created, caller-supplied snapshot.
+- Canonical event serialization/commitment tests must bind the complete new VotingOpened payload, including the snapshot contents and point/time binding. This is a canonical event-format change even though it does not change GOV-14/GOV-17 rules.
+
+The exact Haskell type migration and any compatibility/version treatment for existing canonical byte fixtures remain to be reviewed before editing. The example optional-snapshot representation is a design candidate, not an approved ABI.
+
+#### C. Delegation has two validation stages because the snapshot does not yet exist
+
+The current `delegationValid Snapshot [Delegation]` combines graph validity with membership checks against snapshot weights. That is suitable for validating a frozen delegation map, but it cannot be used unchanged to accept delegations before Voting if the authoritative snapshot is created at Voting start.
+
+The corrected behavior needs two distinct checks:
+
+1. **Before T_v — relationship structure:** accept a canonical delegation change only while the proposal is in a pre-Voting phase. Validate the graph independently of the not-yet-frozen snapshot: no self-delegation, duplicate delegator, recursive chain, cycle or second active delegation by the same source. The event must be ordered before the VotingOpened event. Do not claim that the source or recipient is eligible merely because an off-chain ID was supplied.
+2. **At T_v — snapshot membership and freeze:** the dedicated VotingOpened handler receives the authoritative snapshot, verifies its exact boundary, then checks that every delegation source and direct recipient is an eligible entity in that snapshot. It validates non-recursion and weight conservation against the frozen balances. If an active delegation refers to an entity absent from the snapshot or the snapshot is malformed, the transition fails closed rather than silently dropping, reallocating or counting the weight.
+
+After VotingOpened, no new delegation, revocation or redelegation can mutate the active proposal. A separate proposal may use a later delegation state under its own lifecycle.
+
+This separation preserves GOV-14's representation semantics: do not merge distinct eligible addresses because of a common key, stake credential, custodian or inferred human. The address/entity mapping and credential authority are still separate G1 obligations and are not solved by this chain-neutral graph validation.
+
+#### D. Exact timestamp and predecessor binding
+
+Let `T_v` be the timestamp/point bound by the VotingOpened event. Acceptance requires:
+
+- `snapshotAt == T_v`;
+- the proposal is in CommunityReview and the full seven-day review interval has elapsed;
+- every canonical DelegationSet event for this proposal precedes VotingOpened and has timestamp **strictly less than** `T_v`;
+- no event at `T_v` or later can be included as an effective pre-snapshot delegation;
+- the event predecessor is the current canonical proposal history, and the snapshot is bound to this proposal, network, exact Cardano point and applicable ruleset;
+- replay rejects a stale, substituted, duplicated, reordered or wrong-proposal snapshot and leaves state unchanged.
+
+The canonical chain's current timestamp rule is non-decreasing, so equality is currently possible. The VotingOpened transition must explicitly enforce strict pre-boundary ordering for prior delegation events (or carry equivalent authenticated update-time state); relying on predecessor ordering alone is insufficient when equal timestamps are accepted. The deterministic mapping from T_v to slot/block/hash and finality remains a separate census-verifier obligation; a timestamp equality check alone is not Cardano proof.
+
+#### E. Active positive fixtures that currently contradict the frozen cutoff
+
+The audit found two distinct positive fixtures in the active Cabal suite wiring:
+
+| Active Cabal suite | Source fixture | Current behavior | Required replacement |
+|---|---|---|---|
+| `governance-tests` → `plutus/test/GovernanceTest.hs` | `DelegationSet` is timestamped exactly `4 + communityReviewSeconds`, the same instant used by the preceding generic Voting transition | The test expects the delegated voter to be accepted | Move the delegation strictly before T_v; prove same-time and post-time changes reject |
+| `governance-canonical-replay-tests` → `IMMORTAL/governance/GovernanceCanonicalReplayTest.hs` | `delegationBeforeVote` is timestamped `voteOpenedAt + 1` | Canonical replay accepts and counts the delegation after Voting has started | Replace the generic Voting event with typed VotingOpened; make the valid delegation event strictly earlier and add equal/post-boundary rejection twins |
+
+The Cabal file wires both suites to these source paths. The current Haskell Semantic Conformance success therefore cannot be interpreted as proof of the frozen delegation cutoff: the active positive fixtures exercise the contradictory behavior. `IMMORTAL/governance/GovernanceConformanceTest.hs` contains an additional direct-API fixture with the same-time behavior; this audit identifies it as a source test file, but does not claim that it is independently wired as a Cabal suite.
+
+The fix must also update `GovernancePhase6Test.hs` and any direct-model lifecycle fixtures so they do not continue to open Voting through the generic status event. Preserve its valid temporal-window assertions, but move the transition to the dedicated event.
+
+#### F. Source paths and minimum acceptance sequence
+
+A source handoff, once separately authorized, must review at least:
+
+1. `IMMORTAL/governance/Governance.hs`: snapshot-pending representation; pre-Voting delegation structure checks; no post-Voting mutation; dedicated VotingOpened state transition; votes and tally require a frozen snapshot.
+2. `IMMORTAL/governance/GovernanceEventSchema.hs`: dedicated event/payload; schema and timestamp checks; canonical payload serialization.
+3. `IMMORTAL/governance/GovernanceAuthorization.hs`: declared actor-class mapping for the already-normative event identity. This remains role classification only, not Cardano credential authentication.
+4. `IMMORTAL/governance/GovernanceCanonicalReplay.hs`: explicit handler and fail-closed rejection of generic Voting status shortcuts; predecessor/history ordering and no-mutation negatives.
+5. `IMMORTAL/governance/GovernanceDecisionWitness.hs`: finalized decision can only use the frozen VotingOpened snapshot.
+6. `IMMORTAL/governance/GovernanceCanonicalSerialization.hs` and canonical commitment/golden-vector tests: bind the new payload and any revised ProposalSubmitted bytes consistently.
+7. Active tests `plutus/test/GovernanceTest.hs` and `IMMORTAL/governance/GovernanceCanonicalReplayTest.hs`; also reconcile the direct conformance/Phase-6 fixtures and all test invocations discovered before the handoff.
+
+Minimum positive path: ProposalSubmitted without an authoritative snapshot → valid pre-Voting delegation event(s) → dedicated VotingOpened with an exact T_v snapshot → delegate vote counted exactly once → ordinary vote/abstention/quorum/approval behavior unchanged.
+
+Minimum negative twins: generic StatusChanged-to-Voting shortcut; missing/empty/stale snapshot; snapshot time mismatch; wrong proposal/network/point/ruleset; duplicate or reordered VotingOpened; delegation at T_v; delegation after T_v; delegation after voting close; ineligible source/recipient; duplicate delegator; recursive chain/cycle; delegator direct vote; second vote; altered canonical payload bytes; invalid event leaves state unchanged.
+
+#### G. Disposition
+
+- The safe correction is **not** “move DelegationSet earlier” in isolation. It requires a first-class VotingOpened event that carries the snapshot, a snapshot-pending proposal state, and two-stage delegation validation.
+- GOV-18 already supplies the VotingOpened event identity; adding its missing active implementation representation is event-vocabulary conformance, not a new governance rule.
+- Both currently wired Cabal test suites contain positive fixtures that must change. The latest passing test result does not override the normative GOV-14/GOV-17 cutoff.
+- The model correction remains **NOT IMPLEMENTED**. No Aiken governance verifier exists in the inspected source baseline; Haskell model fixes would not establish Cardano authority or PRE-census completeness.
+- No source, ABI, workflow, branch topology, wallet, transaction, deployment or ledger change is authorized by this section. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
+
