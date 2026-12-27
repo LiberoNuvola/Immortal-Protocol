@@ -2330,3 +2330,139 @@ Accordingly:
 - Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
 
 No source, validator, ABI, token encoding, workflow, branch topology, wallet, transaction, deployment or ledger state was changed by this analysis.
+
+### 10.32 — G1-DEL-01 correction contract, snapshot acceptance matrix and Factory/G1 anchor integration (2026-12-27)
+
+**Classification:** DOCUMENTATION / SOURCE-BACKED CORRECTION CONTRACT / NON-NORMATIVE IMPLEMENTATION READINESS. This section does not alter GOV-14/GOV-17/GOV-18, select a new event or datum ABI, authorize Haskell/Aiken source changes, create a governance validator, or qualify PRE census authority. It records the exact defect in the current chain-neutral reference model and the acceptance properties that a corrected model and any future Cardano/Aiken verifier must satisfy.
+
+#### A. Normative boundary — snapshot means voting start, not proposal submission
+
+The frozen governance contract already determines the relevant semantics:
+
+- GOV-14 §7–9: delegation is direct, non-recursive, weight-conserving and effective only before the canonical snapshot boundary. After the snapshot, new delegation, revocation, redelegation and PRE transfers do not alter the active vote.
+- GOV-17 OD-12: the deterministic start of Voting freezes eligible entities, PRE balances, delegation relationships, proposal-class ruleset, quorum and approval parameters.
+- GOV-18 and the Phase-2 implementation contract: snapshot = Voting start; the temporal sequence and the ordinary GOV lifecycle remain unchanged.
+
+For one proposal, let **T_v** denote the exact canonical voting-start boundary. The conformance contract is:
+
+1. The authoritative snapshot is the eligible PRE voting state at **T_v**, not a snapshot nominated when the proposal is submitted or when CommunityReview opens.
+2. A delegation change is effective for this vote only if it is canonical and effective strictly before **T_v**. An event at or after **T_v** cannot change the active vote.
+3. At **T_v**, eligibility, weights and the complete direct-delegation map become immutable for the proposal's active vote.
+4. Every vote is evaluated against that one frozen state. A delegator cannot also cast a direct vote for weight already delegated; a delegate cannot redelegate received weight; the same PRE weight is counted at most once.
+5. The snapshot point, the delegation cut-off and the Cardano ledger point used to prove the PRE balances must refer to one deterministic, common boundary. A wall-clock label or a submitter-provided timestamp alone does not establish that correspondence.
+
+The strict-before rule is deliberate: equality with **T_v** is not “before the snapshot”. The exact timestamp/slot/block/finality mapping remains an independent G1 proof obligation; this section does not invent that mapping.
+
+#### B. Exact source defect — G1-DEL-01 remains present on the inspected shared HEAD
+
+Read-only inspection of `work/immortal-green-closure @ fa6bc29a230cd84027c1163f75996adbb066f0eb` confirms all of the following:
+
+1. `Governance.hs::proposalSubmissionValid` accepts a supplied `proposalSnapshot` at `ProposalSubmitted`, and requires `null (proposalDelegations p)`. The Proposal therefore begins with an already-populated snapshot but no pre-existing delegation state.
+2. `Governance.hs::recordTime` handles transition to `Voting` by setting `votingOpenedAt = Just at`; it does not reconstruct, refresh or freeze the PRE snapshot and delegation set at that boundary, nor does it require `snapshotAt == at`.
+3. The only `Governance.hs` `DelegationSet` branch requires `proposalStatus == Voting` and an open vote window. Thus the active model has no canonical pre-Voting delegation path, while it admits delegation after the snapshot should already have been frozen.
+4. `GovernanceCanonicalReplayTest.hs::voteProposalFixture` supplies `Snapshot 9 100 [(10,60),(20,40),(30,20)]`. The test opens Voting at `106 + communityReviewSeconds`, then its purported valid `delegationBeforeVote` event is timestamped `voteOpenedAt + 1`. The positive replay expects this post-snapshot delegation to succeed and counts the delegator's 60 units at delegate 20.
+5. The negative `delegationAfterVote` fixture rejects a delegation after the source has already voted. That is a useful double-vote guard, but it does not test the actual GOV-14/GOV-17 cut-off: the delegation is already late when it occurs, even if the source has not yet voted.
+6. `plutus/pre-rich-plutus.cabal` wires `governance-canonical-replay-tests` directly to `../IMMORTAL/governance/GovernanceCanonicalReplayTest.hs`. The positive late-delegation fixture is therefore part of the active Cabal suite, not an unattached example.
+
+This is a normative-conformance defect in the chain-neutral Haskell reference model/test contract. A successful Haskell test run only confirms that the current implementation accepts its fixture; it does not turn the fixture's semantics into the frozen GOV rule. Do not repair it by moving the normative snapshot earlier, changing the five-day voting window, changing thresholds, or treating a post-snapshot delegation as valid.
+
+#### C. Corrected reference-model contract — semantics first, representation still open
+
+A future correction to the existing model must satisfy these properties without silently selecting an ABI:
+
+- Before Voting begins, the proposal's canonical state can record and revise valid direct delegations for the proposal, subject to the normative scope and the strict **T_v** cut-off. The exact pre-voting lifecycle phases and event representation must be reconciled with the already-defined GOV lifecycle; no new governance authority is implied.
+- The authoritative PRE snapshot and the delegation set that is effective at **T_v** are frozen together at the Voting transition. The snapshot's boundary must match that transition's canonical time/point. A stale snapshot created at proposal submission must not silently remain authoritative.
+- If the required snapshot evidence is unavailable, incomplete, stale or inconsistent at Voting start, the transition must fail closed rather than open voting with a guessed or caller-selected denominator.
+- Once Voting has opened, delegation mutation, revocation, redelegation and balance changes cannot alter the active proposal's snapshot. A separate later governance action may affect a future proposal only under its own lifecycle.
+- Replay must derive the same frozen snapshot/delegation state from the ordered canonical inputs. An invalid or late event must not mutate canonical state.
+- The correction must preserve the GOV-14/17 representation rules: eligible ledger entities remain distinct as specified; no aggregation merely because addresses share a payment key, stake credential, presumed owner or custodian; linear PRE weight and direct non-recursive delegation remain unchanged.
+
+The exact Haskell type shape (for example, whether snapshot evidence is represented as pending input, a distinct SnapshotState, or a VotingOpened payload) is intentionally undecided. Do not append fields, rename constructors or change serialization until the source and owner decision path have reviewed the complete impact. This is an acceptance contract, not an instruction to patch production Haskell.
+
+#### D. Corrected reference-model test matrix
+
+| ID | Input / adversarial condition | Required result |
+|---|---|---|
+| G1-DEL-01-PRE | Valid delegation is recorded before **T_v**, to an eligible direct delegate, with no cycle or prior delegation | Accepted; frozen into the Voting snapshot exactly once |
+| G1-DEL-01-PRE-REVOKE | Delegation is revoked/replaced strictly before **T_v** | Only the final canonical pre-snapshot relation is frozen |
+| G1-DEL-01-AT | Delegation mutation timestamp equals **T_v** | Rejected for the active vote |
+| G1-DEL-01-POST | New delegation at **T_v + 1** (or any later point) | Rejected or recorded only as a future-proposal action; active snapshot unchanged |
+| G1-DEL-01-POST-REVOKE | Revocation/redelegation after **T_v** | No effect on active-vote weight |
+| G1-DEL-01-SNAPSHOT | Snapshot is submitted at proposal creation and differs from the canonical Voting-start snapshot | Stale supplied snapshot cannot become authoritative |
+| G1-DEL-01-BIND | `snapshotAt` does not equal the canonical Voting-start boundary | Voting transition rejects |
+| G1-DEL-01-EMPTY | Snapshot/census proof is missing at Voting start | Voting cannot open |
+| G1-DEL-01-DOUBLE | Delegator attempts to vote directly after its weight was delegated | Reject; no double counting |
+| G1-DEL-01-REDELEGATE | Delegate attempts to delegate received weight onward | Reject; no recursive delegation |
+| G1-DEL-01-CYCLE | Direct-delegation graph contains a cycle, self-delegation or duplicate delegator | Reject |
+| G1-DEL-01-CONSERVE | Sum of represented effective weight differs from eligible snapshot weight because of duplication or multiplication | Reject |
+| G1-DEL-01-REPLAY | Same canonical pre-snapshot events and snapshot point replayed twice or in a different order | Duplicate/reordered history rejected; deterministic state preserved |
+| G1-DEL-01-IMMUTABLE | Late event attempts to change a frozen delegation/snapshot | Reject without state mutation |
+| G1-DEL-01-ABSTAIN | Delegate casts Abstain using the aggregate effective weight | Weight counts toward quorum only, not Yes+No approval |
+| G1-DEL-01-WINDOW | Vote is cast before Voting opens or after the canonical close | Reject |
+
+At minimum, the current positive fixture must be inverted: move `delegationBeforeVote` to a genuinely pre-`T_v` phase and assert `eventTimestamp < T_v`; add explicit equal-boundary and post-boundary negative twins. Keep the existing “source already voted” negative test because it proves a distinct no-double-vote property.
+
+#### E. Future Cardano/Aiken V3 proof and transaction matrix — not yet implemented
+
+The inspected shared source baseline contains no Aiken governance snapshot/delegation validator or governance state carrier in `plutus/export/Export.hs`. The existing Aiken V3 Reveal/SyncBeacon candidate is not a governance verifier. Therefore the following is a future proof/ledger acceptance matrix, **not a claim that runnable Aiken governance tests currently exist**.
+
+| ID | Future Aiken/ledger operation | Required ledger-verifiable property |
+|---|---|---|
+| G1-AIK-SNAPSHOT-01 | Open Voting / create the proposal's unique frozen SnapshotState | Consumes the current pre-vote proposal state; proves the exact voting-start point and complete PRE census statement; emits one unique snapshot state bound to proposal, network, ledger point and ruleset version |
+| G1-AIK-DELEGATE-02 | Register/change/revoke a direct delegation before snapshot | Accepted only under the canonical pre-snapshot boundary and authenticated authority for the represented entity; state transition is serialized against snapshot creation |
+| G1-AIK-CUTOFF-03 | Competing delegation update and Voting snapshot target the same predecessor | At most one valid ordering is accepted; once snapshot creation wins, stale delegation update cannot alter the active vote; if a delegation update is canonically finalized before **T_v**, it is included |
+| G1-AIK-LATE-04 | Submit delegation/revocation/redelegation at or after snapshot | Reject or prove it is future-only; never mutate the frozen SnapshotState |
+| G1-AIK-VOTE-05 | Cast For/Against/Abstain | Proves eligible entity/credential binding, one vote per representation, fixed weight, and no direct vote by a delegator for delegated weight |
+| G1-AIK-WEIGHT-06 | Delegate votes with received weight | Direct-only, exactly-once accounting; no recursion, multiplication, duplicate or omitted weight |
+| G1-AIK-REPLAY-07 | Replay old snapshot/delegation proof or use another proposal's state | Reject wrong proposal, network, point, ruleset, predecessor, duplicate state token or stale snapshot |
+| G1-AIK-CENSUS-08 | Submit incomplete/substituted PRE census commitment | Reject omission, duplicated entity/address, wrong asset policy/name, inconsistent quantities, split/aggregation violation or a point not equal to **T_v** |
+| G1-AIK-FINALITY-09 | Use an unfinalized/rolled-back ledger point or mismatched certificate/point | Reject; no snapshot or vote authority is created |
+| G1-AIK-CONFORMANCE-10 | Verify GOV lifecycle through finalization/adoption/conformance/canonicalization | Each distinct stage and its exact predecessor/evidence is required; a vote or snapshot alone cannot activate ApplicationConfig |
+| G1-AIK-ECON-11 | Compare otherwise identical proposals/configurations across profile states | Governance/profile selection must not modify PRE-RICH economic inputs or admission/accounting invariants |
+
+The exact script topology, redeemers, datum constructors, proof format, policy ID, token name, slot/point selection and Aiken version remain unselected. The tests must be implemented against the eventual reviewed Aiken V3 design and run with exact compiled hashes, CEK/CPU/memory, transaction bytes and local-ledger accept/reject evidence. Haskell reference-model tests, synthetic fixtures and off-chain proof checks cannot stand in for these ledger results.
+
+#### F. Keep the PRE census proof separate from the delegation lifecycle fix
+
+G1-DEL-01 is necessary but does not prove that the snapshot denominator is authentic or complete. The separate PRE census gate must still establish:
+
+1. The canonical PRE asset identity (policy ID and asset name) and exact Cardano network.
+2. The deterministic mapping from GOV Voting start to one ledger slot/block/hash and required finality depth.
+3. The canonical eligible ledger-entity/address-byte representation, respecting GOV-13 and GOV-14's split/aggregation neutrality; do not merge distinct eligible addresses by common credential or presumed human.
+4. A complete enumeration of all eligible PRE holdings at the same point, with no omitted, duplicated, split, substituted or double-counted output/entity and with exact quantity conservation.
+5. Independent reconstruction/attestation and a verifier that checks the actual commitment/proof, public inputs, trust anchor and point binding. A Merkle membership proof for supplied leaves, a sum over those leaves, a Mithril immutable-file proof, an indexer response or two cooperating processes on one host is not by itself proof that no eligible holder was omitted.
+6. Ledger-verifier feasibility and adversarial measurement: exact Aiken V3 script hashes, serialized proof/reference inputs, CEK/CPU/memory and the 16,384-byte transaction ceiling, plus positive and negative local-ledger tests.
+
+M1-A, M1-B and M2-A0 retain the bounded evidence classifications in §§10.21–10.24. A successful independent full-node reconstruction could strengthen the computational reference, but it does not silently replace the complete census proof/verifier gate.
+
+#### G. Owner review additions — Factory/G1 anchor graph and Registry Value continuity
+
+The owner review of §10.31 accepted its documentation-level lifecycle and activation clarification, while keeping all G1 authority and implementation claims OPEN. The subsequent owner comment [#8113512655](https://github.com/LiberoNuvola/Immortal-Protocol/pull/70#issuecomment-8113512655) adds two prototype acceptance requirements:
+
+**G.1 Registry Value conservation across Pending → Ready**
+
+§10.30's Registry publication prototype must add a direct, named exact-Value preservation test. For each profile-specific RegistryPublish path:
+
+- Positive: the complete input Registry `Value` equals the complete continuing Ready Registry `Value`, subject only to any explicitly approved and separately accounted protocol rule; the Factory identity token remains quantity one in the continuing Registry.
+- Negative: reducing lovelace; removing or transferring the Factory identity NFT; changing any other asset quantity; adding an unexpected asset; duplicating or redirecting the continuing Registry output — all reject.
+- This is not satisfied by checking the datum fields, checking token presence only, or verifying only one expected output. The current Haskell V2 validator remains quarantined; no request to modify it is made here.
+
+**G.2 Authenticated G1 configuration identity in the Factory hash/bootstrap graph**
+
+The acyclic hash/build graph in §10.30.D must be extended to include the G1 configuration verifier and state identity:
+
+- The Factory `H_F` must authenticate the unique current CanonicalApplicationConfig reference by its authenticated state identity, not merely accept a datum at a known address.
+- The design must show how the G1 verifier identity and/or configuration-state token identity is pinned by the one-shot genesis/bootstrap trust root, independently of any untrusted mutable policy datum.
+- The graph must show the exact dependency direction from bootstrap trust anchor → G1 verifier/state identity → current authenticated config state → Factory policy/hash check, and reconcile that with the existing Factory/Registry/profile-verifier hash dependencies without introducing a cycle.
+- A same-address counterfeit config, wrong/missing/duplicated state token, quantity other than one, wrong namespace/Factory identity, stale or spent predecessor, altered config hash/version and unrecognized successor must all reject.
+- The exact scripts, state-token encoding and bootstrap mechanism remain design decisions. This is a feasibility/acyclicity proof obligation, not a selected topology or ABI.
+
+#### H. Disposition and allowed next steps
+
+- G1-DEL-01 is **CONFIRMED / NORMATIVE CONFORMANCE BLOCKER** in the inspected chain-neutral model and its active positive replay fixture.
+- The corrected Haskell reference-model behavior and tests are specified here but **NOT IMPLEMENTED**.
+- Aiken V3 governance snapshot/delegation proof path is **NOT PRESENT / NOT QUALIFIED** in the inspected source baseline; the matrix above defines future acceptance criteria only.
+- PRE census authenticity/completeness, actor/credential and representation binding, voting-start point/finality, GOV-18 on-ledger lifecycle, canonical ApplicationConfig state, and G1 bootstrap identity remain **BLOCKED**.
+- Factory Registry Value conservation and authenticated G1 configuration anchor are additional §10.30 prototype gates; neither is ledger-qualified.
+- Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**. PR #70 remains documentation-only and Draft. No Haskell/Aiken/TypeScript source, ABI, workflow, branch topology, wallet, transaction, deployment or ledger state was changed by this section.
+
