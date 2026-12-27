@@ -2618,7 +2618,7 @@ Haskell fixtures may be retained as historical regression observations, but thei
 
 #### A. What Aiken currently exists in the repository
 
-The complete Git tree at the reviewed source commit contains 38 Aiken-related project/source/test entries, grouped into exactly two isolated Aiken projects:
+The two isolated Aiken package roots at the reviewed source commit contain **37 tracked files**: 28 in `poc/aiken-reveal-parity` and 9 in `poc/aiken-pyth-ada-usd`. Aiken-adjacent workflows, audit helpers, scripts and coordination records exist elsewhere in the tree and are deliberately counted separately; they are not package files.
 
 | Project | Compiler / Plutus / stdlib | Current scope | G1 relevance |
 |---|---|---|---|
@@ -2629,7 +2629,7 @@ The Reveal package README explicitly classifies that project as an isolated pari
 
 The Pyth package is separately pinned to an older compiler/stdlib pair and explicitly says it is not a production oracle, is not wired to Issue and is not deployed. It must not be used as evidence of governance or PRE-census capability.
 
-No `aiken.toml`, `.ak` governance module, Aiken Governance validator, VotingOpened handler, SnapshotState carrier, delegation state machine or PRE snapshot proof verifier exists in the inspected source tree. No Aiken Governance script is exported or wired through the current Plutus export/application graph.
+No **G1-specific Aiken project manifest (`aiken.toml`)**, `.ak` governance module, Aiken Governance validator, VotingOpened handler, SnapshotState carrier, delegation state machine or PRE snapshot proof verifier exists in the inspected source tree. The two existing non-G1 manifests listed above remain present. No Aiken Governance script is exported or wired through the current Plutus export/application graph.
 
 #### B. Reuse boundary — do not fold G1 into Reveal or the Pyth probe
 
@@ -2772,3 +2772,203 @@ These tests supplement, and do not replace, the Registry full-Value conservation
 - PRE census completeness, voter credential/representation binding, exact voting-start ledger point/finality, canonical GOV lifecycle, G1 configuration state, consumer parity, Aiken script hashes, transaction size and ledger evidence remain unimplemented or unqualified.
 - Aiken V3 remains the sole implementation direction for the ledger path. No Haskell source change is authorized or planned by this section.
 - No Aiken/Haskell/TypeScript source, ABI, token identity, workflow, branch topology, wallet, transaction, deployment or ledger change was made. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
+
+
+### 10.37 — Non-circular G1 ↔ Factory identity: common deployment anchor H_A (2026-12-27)
+
+**Classification:** OWNER FOLLOW-UP / DESIGN COMPARISON / TRUST-ROOT FEASIBILITY. This section responds to owner reviews [#8121479494](https://github.com/LiberoNuvola/Immortal-Protocol/pull/70#issuecomment-8121479494) and [#8121502274](https://github.com/LiberoNuvola/Immortal-Protocol/pull/70#issuecomment-8121502274). It compares non-circular identity topologies and records a concrete owner-proposed H_A candidate. It does not select a root key, seed, ABI, token, script hash, datum, or deployment path.
+
+#### A. Source-backed trust-root constraints
+
+The reviewed C1 Deployment Identity Envelope is a **NON-NORMATIVE evidence contract**, not an existing authenticated deployment root:
+
+- It explicitly distinguishes identity consistency (address/credential/script/policy/token/UTxO matching) from deployment authority (approval by an authorized deployment process).
+- Its current identity loader reports `manifestIntegrity = SELF_HASH_MATCH_NOT_SIGNATURE_AUTHENTICATION` and `manifestAuthorityCryptographicallyVerified = false`.
+- Its required authority chain is still a design contract: a governed trust root external to the manifest; protected workflow/source provenance; cryptographic artifact attestation; on-chain materialization at an exact point; and independent script/parameter re-derivation.
+- The C1 record says no trust-root product, key, attestation profile, custody model, quorum or revocation mechanism has been selected. A self-hash, wallet signature, workflow run, branch protection setting or artifact-attestation record alone must not be relabelled as deployment authorization.
+
+Relevant source: `docs/02-certification/PRE_RICH_C1_DEPLOYMENT_IDENTITY_ENVELOPE-v0.1.md` §§1–3, 8–9. The document is evidence-boundary guidance; its status does not authorize or instantiate H_A.
+
+**The existing PRE-RICH Issue/V3 Ed25519 key is not an approved H_A root.** Read-only inspection of `audit/algorithmic-governability/exp-06-12-trust-root-lifecycle-boundary.mjs`, `scripts/deployV3Carrier.mts`, `PRE-RICH/onchain/V3EconomicStateCarrier.hs` and GOV-30 confirms:
+
+- `ISSUE_AUTHORITY_PUBLIC_KEY` is the current application-specific Issue key. The Issue verifier uses it for the signed Issue payload and the carrier-binding signature.
+- `scripts/deployV3Carrier.mts` validates that key as Ed25519 and embeds its raw public-key bytes as a parameter of the V3 carrier validator. Replacing it changes the parameterized script identity/address; it is not an environment-only rotation.
+- The existing Issue contract does not bind a governed issuer identity, key ID, relying-party audience, appraisal-policy identity, key validity interval, revocation status or supersession statement. Test fixtures use ephemeral keys; they do not prove production key custody or signer deployment.
+- `docs/01-formal-records/governance/GOV-30-AUTHORITY-ROLE-AND-KEY-LIFECYCLE-OPTIONS.md` remains **DISCUSSION DRAFT — NO NORMATIVE DECISION / NO IMPLEMENTATION AUTHORIZED** and expressly says not to rotate, replace or repurpose the current Issue/V3 key under that record.
+
+Therefore, do not silently reuse the Issue/V3 key for H_A. If a key-based bootstrap authority is ever proposed, its issuer identity, purpose, namespace/network scope, custody, relying parties, activation, succession, revocation, compromise and historical-verification semantics require a separate explicit decision. H_A bootstrap authorization is a one-time deployment boundary, not a per-round signer or continuing administrator; it does not inherit authority from the current Issue key by proximity.
+
+#### B. Option 1 — independently pinned shared deployment anchor H_A
+
+This is the concrete non-circular candidate proposed by the owner.
+
+**Trust root and bootstrap authorization**
+
+1. Before bootstrap, independently pin the exact H_A script/policy identity, seed TxOutRef, seed locking credential/authorization condition, network and logical namespace in an approved deployment trust record. Clients and every canonical consumer must obtain this trust record from an independently governed source, not from the untrusted deployment manifest that H_A is meant to authenticate.
+2. The seed reference must be the exact precommitted UTxO. Its locking condition must itself enforce the approved one-time bootstrap authorization (for example, a precommitted key-controlled seed whose spend requires that credential, or another separately approved one-time authorization). Consuming an arbitrary caller-selected seed is not sufficient. The seed owner/authority is used only to establish the genesis identity commitment and receives no continuing governance, Factory, pause, upgrade or per-round authority.
+3. The current C1 envelope is a useful shape for recording the trust-root identity, workflow/source provenance, artifact attestation, chain materialization and re-derivation. It does not yet supply the external governed trust root or authorize a signing key. Do not state that H_A's trust root is already established.
+
+**H_A anchor state candidate**
+
+- Compile one Aiken V3 multi-purpose H_A artifact with a one-shot `mint` handler and a `spend` handler that rejects spending/replacement of the anchor state. The same compiled script identity is used for the anchor token policy and anchor output credential.
+- The `mint` handler accepts only the exact pinned seed input, checks the complete own-policy mint map for exactly one anchor token, rejects every unexpected asset name/quantity under that policy, and checks the same bootstrap transaction creates exactly one G1 configuration state and exactly one Factory state.
+- The bootstrap must validate actual output credentials/addresses, actual token policies/names/quantities, inline datum commitments and network/namespace identity. Merely copying caller-supplied script hashes into a datum is not enough.
+- The immutable anchor datum commits to, at minimum: network; logical deployment namespace; exact H_G verifier/script identity and G1 configuration-token identity/address; exact H_F Factory script/policy identity and Factory STT identity/address; and the initial configuration commitment/version and allowed-profile policy.
+- The authorized seed-spend condition is what approves the initial H_G/H_F commitment. The anchor must not accept arbitrary hashes merely because the submitter supplies them. The H_A reference token/address and the external trust record remain independently pinned.
+
+**Acyclic consumer dependency**
+
+```text
+Independent, governed deployment trust root
+                  |
+                  v
+       H_A + exact seed / namespace
+                  |
+          bootstrap transaction
+          /                 \
+         v                   v
+     H_G(A_H)             H_F(A_H)
+         \                   /
+          \                 /
+           authenticated H_A state
+                    |
+                    v
+        H_R / H_B1 / H_B2 / H_B3
+                    |
+                    v
+                consumers
+```
+
+- H_G and H_F are compiled independently against the exact H_A identity; neither is parameterized by the other's resulting hash.
+- H_G must require the unique H_A anchor reference token at the pinned H_A credential, verify the anchor datum's G1 identity matches its own executing script identity, and verify the actual companion Factory state against the anchored H_F identity/token/address.
+- H_F must require the same unique anchor reference, verify that its own executing identity matches the anchored H_F identity, and verify the actual companion G1 configuration state against the anchored H_G identity/token/address and active config commitment.
+- `UpdateProfilePolicy` must consume and continue both authenticated G1 and Factory predecessors in the same transaction. Both state validators must check the same namespace, anchor, successor policy/version and companion outputs; the Factory identity and `lastRound` remain unchanged. A G1-only or Factory-only update is invalid.
+- `OpenRound` consumes the single Factory predecessor and authenticates the current G1 configuration through its anchored token/state; it uses the one shared namespace cursor and the selected per-round profile policy.
+- `H_R` and profile verifiers `H_B1/H_B2/H_B3` are compiled only after the canonical Factory/anchor identities are derived. All Registry, ticket MintPolicy, PrizeValidator, SyncBeacon and off-chain selectors must resolve the same approved deployment identity and RoundBinding.
+
+The anchor datum commits to the final H_G and H_F identities as **data**, not as compile-time parameters of H_A. This gives the candidate dependency order `H_A → {H_G,H_F} → {H_R,H_Bx} → consumers` without a hash cycle. The mint/spend contexts, exact output inspection, datum decoding, and cross-validator transaction predicates still require compilation and local-ledger proof.
+
+#### C. Option 2 — one common namespace multi-purpose state-thread
+
+A second non-circular candidate is to remove distinct H_G/H_F state identities and govern the canonical application configuration plus Factory cursor under one common Aiken V3 namespace script H_N:
+
+- H_N is one multi-purpose validator with mint and spend handlers under the same compiled script hash; its currency symbol and payment credential identify the same namespace.
+- The canonical configuration state and round cursor may be one NamespaceState UTxO, or two role-separated state UTxOs under that same H_N credential and policy. A single combined state reduces cross-validator identity edges; two role-separated states preserve conceptual separation but still need atomic companion checks where policy/cursor changes interact.
+- Bootstrap creates exactly one namespace token/state under H_N from the same independently authorized deployment root. Profile selection is per round; the cursor is shared and never forked by B1/B2/B3.
+- Governance transitions and Factory transitions are separate redeemer/state-machine branches. Unsupported purposes and malformed role combinations fail closed.
+
+This removes the reverse H_G→H_F problem because there are no independently compiled G1 and Factory script hashes to cross-bind. The script identity is common. However, the H_N identity and its one-time seed/bootstrap are still non-canonical unless the exact H_N identity and seed authorization are independently pinned by a governed deployment root. This option also couples governance and Factory code, increases the combined validator/cost surface, and may serialize configuration changes and OpenRound on one state predecessor. It needs a minimal Aiken V3 prototype comparing combined-state versus two-role-state layouts, compiled hash stability, transaction contention, script size, CEK/CPU/memory and ledger behavior.
+
+Aiken's language documentation establishes only the language-level premise that one validator can expose multiple purpose handlers and that a mint/spend state-thread design can share one script hash. It does not qualify H_N, H_A, or any IMMORTAL transaction topology:
+- [Aiken — Validators / multiple handlers](https://aiken-lang.org/language-tour/validators)
+- [Aiken — State Thread Token pattern](https://aiken-lang.org/fundamentals/common-design-patterns)
+
+#### D. Option 3 — explicit one-way H_F → H_G trust
+
+A bounded alternative is to let H_F pin and verify the exact H_G policy/token/credential, while H_G does not independently verify the companion Factory identity. All consumers and the governed deployment record would pin both exact identities out-of-band.
+
+This is **not bilateral on-chain binding**. H_G may not claim that it has authenticated the canonical Factory; it authenticates only its own governance/configuration state. Canonical Factory acceptance depends on the external deployment trust record and the Factory/consumer pinning rules. This may reduce the number of on-chain cross-checks, but it transfers more security dependence to deployment-record distribution, consumer configuration and their provenance. A malicious/alternate Factory can be internally valid while remaining noncanonical; consumers must reject it because it is not the pinned H_F.
+
+This option is acceptable only if the owner explicitly accepts that residual trust model for the threat being addressed. It must not be described as on-chain bilateral enforcement or as the default interpretation of §10.36.
+
+#### E. Comparison and present disposition
+
+| Option | Reverse-link mechanism | Main strength | Main cost / residual trust |
+|---|---|---|---|
+| **1. H_A common deployment anchor** | H_A commits to exact H_G/H_F identities; both validators authenticate the same immutable H_A state and verify companion state | Separate G1/Factory validators; acyclic dependency; symmetric identity check | Adds anchor NFT/UTxO/reference input and bootstrap trust boundary; exact initial seed authorization and root pinning remain governance decisions |
+| **2. Common H_N namespace state-thread** | One script hash and namespace token govern config and Factory state | No separate H_G/H_F identity to cross-bind; one shared namespace identity | Larger coupled validator/cost surface; state-layout/contention trade-offs; H_N itself still requires external deployment pinning |
+| **3. One-way H_F → H_G** | Factory pins G1; consumers separately pin both identities out-of-band | Fewest on-chain cross-dependencies | Not bilateral; stronger deployment/consumer trust assumptions; requires explicit owner acceptance |
+
+**Current recommendation for feasibility work, not an adoption:** take Option 1 H_A through a detailed predicate/build-graph review first because it preserves separate G1 and Factory domains while making the reverse identity commitment explicit. Compare it with Option 2 H_N using a minimal compile-only/ledger prototype before choosing. Do not implement Option 3 unless the owner explicitly accepts its one-way trust assumption.
+
+#### F. Required adversarial vectors for every topology
+
+1. Authentic H_A/G1 token paired with an alternate but internally valid Factory identity.
+2. Authentic Factory token paired with an alternate G1 policy/token.
+3. Copied anchor/config datum without the actual pinned anchor NFT at the pinned credential.
+4. Wrong network, namespace, anchor credential/address, companion credential/address or token name.
+5. Anchor/G1/Factory token quantity other than one; duplicate current anchor/config/Factory states; extra mint names under any relevant policy.
+6. Second seed/H_A or second Factory/G1 bootstrap claiming the same authorized namespace.
+7. Bootstrap omits one companion state or binds mismatched G1/Factory identities, config version or initial commitment.
+8. Anchor spend/replacement, stale/absent reference, copied reference state or a reference from another namespace.
+9. Partial/stale G1-only or Factory-only `UpdateProfilePolicy`; mismatched successor hash/version; changed cursor or Factory identity.
+10. `OpenRound` against stale G1 config, stale Factory predecessor or a policy version superseded by a canonical update.
+11. Every active Registry, ticket MintPolicy, PrizeValidator, SyncBeacon and TypeScript/relayer selector points to an alternate anchor/Factory root.
+12. The current Issue/V3 Ed25519 key is offered as H_A authority without a separate approved purpose/scope/custody/lifecycle decision; reject the implicit promotion.
+
+#### G. Disposition
+
+- H_A is a concrete non-circular common-anchor candidate, not an established or authorized trust root.
+- The seed TxOutRef, seed locking credential/one-time authorization, H_A identity, external governed root, immutable anchor schema and bootstrap output predicates remain unselected.
+- The existing C1 envelope supplies evidence requirements, not root authority. GOV-30 remains non-normative/open.
+- The existing Issue/V3 key remains application-specific; it is not a universal deployment root and must not be repurposed implicitly.
+- Option H_N is a genuine common-script alternative; Option 3 remains an explicit one-way trust model only.
+- No H_A/H_N script, key, seed, datum, ABI, token, workflow, branch, deployment or ledger change is authorized. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
+
+### 10.38 — Carry forward M1-A / M1-B and refresh M2 Mithril-to-Plutus feasibility (2026-12-27)
+
+**Classification:** SOURCE-RECONCILED DEPENDENCY/FEASIBILITY UPDATE. This section preserves prior PRE snapshot work and distinguishes its exact bounded results from the still-missing production census, custom Mithril module and on-chain verifier. It does not restart M1, select Mithril as the final protocol, or authorize code changes.
+
+#### A. Existing M1-A result — PASS, but not independent source authority
+
+The exact record is `docs/COORDINATION/AGENT-B-M1A-WHOLE-UTXO-LIVE-PROCESS-PROVENANCE-2026-12-21.md`. Its latest recorded M1-A private-devnet run is [#36](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50710846875), tested HEAD `bde34661aa9d2a5e6f154b1c1ffa0b233dc89004`:
+
+- 110 tests passed; 0 failed; 0 skipped; 29/29 evidence-file SHA-256 checks passed.
+- Two local Cardano/Ogmios replicas were bound to their actual node sockets/processes. The fixed point was slot 46, block 2, hash `4500adf038db4a5f311d409c6bb0a8d1873d53b186def477849b48b968a047a7`.
+- Both Whole-UTxO responses agreed; each filtered test-asset index matched its Kupo result. The test asset was `M1TEST`, total 100 units, in a tiny private devnet fixture (9 Whole-UTxO rows per node).
+- The original raw WebSocket response bytes were not retained; the response-set digest was computed over canonical decoded JSON.
+- Both nodes ran on the same ephemeral CI runner/kernel/operator. The record leaves `authority: NOT_ESTABLISHED`, `runnerHostIndependence: NOT_ESTABLISHED`, `operatorIndependence: NOT_ESTABLISHED`, `productionCompletenessClaim: false`, and manifest qualification `CANDIDATE_ONLY_NO_SOURCE_COMPLETENESS_PROOF`.
+
+Therefore M1-A is a useful, passing operational/reconstruction reference and regression baseline. It is not a production PRE census, independent host/operator witness, complete-source authority proof or cryptographic proof of non-membership. Preserve run #36; do not rerun or relabel its synthetic M1TEST result as production PRE.
+
+#### B. Existing M1-B result — PASS, bounded to one certified immutable file
+
+The exact record is `docs/COORDINATION/AGENT-B-M1B-MITHRIL-PREPROD-BOOTSTRAP-TRUST-PROBE-2026-12-21.md`. Run [#7](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/50719479878), tested HEAD `92a07501174162ca000a3404c90abb2b1100868c`, used Mithril distribution `2650.0`, client `0.14.5+bf2724d` and the `release-preprod` network. The pinned release-preprod Genesis Verification Key was byte/digest checked before the official client verified the certificate chain. The run downloaded and verified **one** immutable file, #6576, from a snapshot whose beacon/latest immutable was #6577.
+
+This demonstrates the official client's bounded certificate-chain and immutable-file verification path. It does **not** demonstrate a full Cardano DB restore, ancillary/latest immutable/ledger-state/volatile reconstruction, a Whole-UTxO snapshot, full PRE completeness, non-membership, or independent host/operator authority. The record retains `sourceAuthority: NOT_ESTABLISHED`, `fullUtxoCompleteness: NOT_ESTABLISHED`, `hostOperatorIndependence: NOT_ESTABLISHED` and `productionBootstrapQualified: false`. Do not promote the repository-pinned Mithril key into an independently governed H_A deployment root; these are separate trust domains.
+
+#### C. PRE indexer remains test-only
+
+The reviewed `audit/cardano-integration/preSnapshotUtxoIndex.mjs` still declares:
+
+- `PRE_SNAPSHOT_MODULE_ID = immortal-pre-snapshot-test-v1`;
+- `identityRule = raw-address-bytes-test-only-v1`;
+- deterministic test JSON serialization.
+
+It is a bounded test implementation. It does not define the production PRE policy/name, GOV entity-to-credential mapping, eligibility/exclusions, canonical serialization, vote representation or certificate schema. In particular, address-level leaves must not be promoted into a production EntityId mapping by implication.
+
+#### D. M2 status refresh — promising primitive overlap, no qualified Mithril verifier
+
+The existing design record is `docs/COORDINATION/AGENT-B-MITHRIL-PRE-SNAPSHOT-ONCHAIN-VERIFICATION-FEASIBILITY-2026-11-08.md`; the signer-local index/certification plan is `docs/COORDINATION/AGENT-B-M1-PRE-SNAPSHOT-INDEXER-AND-MITHRIL-CERTIFICATION-TEST-PLAN-2026-11-08.md`.
+
+The old design's recursive proof estimate (~13 KB) and comparison to the 16,384-byte Cardano transaction limit are **historical feasibility estimates**, not current measured proof bytes or CEK/CPU/memory. They remain a warning because a proof payload alone does not include redeemers, reference inputs, outputs, witnesses or other transaction data.
+
+The external capability status has advanced since that document:
+- Mithril's 2026-12-16 update for distribution 2650 reports SNARK proof systems enabled by default but explicitly **unstable**: [Mithril weekly update — 2026-12-16](https://updates.cardano.intersectmbo.org/2026-12-16-mithril/).
+- The 2026-12-14 dual-genesis-key announcement describes the existing Ed25519 genesis verification key and a second Schnorr key for in-circuit recursive-SNARK verification; the dual-key integration and exact network files must be checked for the selected deployment: [Mithril dual genesis keys](https://mithril.network/doc/dev-blog/2026/12/14/dual-genesis-keys/).
+- Plutus V3 exposes BLS12-381 cryptographic builtins, and protocol v11 adds multi-scalar multiplication/modular-exponentiation capability, but those primitives alone do not prove the specific Mithril recursive circuit, transcript, verifier key, circuit-key registry and public-input relation are implemented or affordable in the target validator. See the [Cardano Developer Portal — Zero-Knowledge Proofs](https://developers.cardano.org/docs/developers/curriculum/smart-contracts/advanced/zero-knowledge/).
+- A Mithril custom certification module remains an ecosystem deployment task: signers must independently compute the same canonical PRE statement, while the custom module is deployed across the relevant majority of registered SPO signers, aggregators and clients. The aggregator cannot be the PRE census authority. See [Mithril — Certification Framework](https://mithril.network/doc/mithril/advanced/mithril-certification/).
+
+Accordingly, do not state that “Mithril SNARK is now production-ready” or that Plutus V3's BLS builtins imply a ready verifier. Before M2 can advance, refresh and pin the exact distribution/client, dual genesis key material, circuit verification-key registry and recursive verifier relation; produce actual proof bytes; bind the exact custom-module public statement to network, point, PRE policy/name, eligibility/entity-map version, total, root, leaf count, proposal/ruleset and finality; and measure the complete transaction, script size, reference-input payloads, CEK CPU and memory against the selected network's real parameters.
+
+#### E. Preserve the staged dependency chain
+
+The current G1 dependency is one continuous evidence chain, not separate interchangeable passes:
+
+1. **M1 bootstrap and point trust:** independently governed Mithril/network roots; full verified bootstrap range; independent host/operator and full node catch-up; exact shared ledger point.
+2. **Complete PRE census:** independently reconstruct every exact PRE policy/name UTxO at the point; define the GOV-accepted entity/credential mapping and eligibility/exclusion rules; conserve the complete quantity and reject omission, duplication, unsupported outputs and identity collisions.
+3. **M1 signer-local index + custom Mithril module:** signers independently derive the same canonical, domain-separated PRE balance statement; disagreement means no certificate; deployment covers the required signer/aggregator/client population.
+4. **M2 on-chain proof:** verify the exact Mithril certificate/recursive proof using approved Ed25519/Schnorr genesis and circuit-key roots and exact public inputs. An off-chain successful client verification or a signed root carried in a UTxO is not enough.
+5. **Aiken V3 G1 governance:** typed `VotingOpened` binds the verified complete snapshot to proposal, network, exact voting-start point/finality, asset, entity-map/ruleset and strictly pre-T_v delegation state; immutable SnapshotState then governs votes and the full GOV-18 finality/adoption/conformance/canonicalization sequence.
+6. **Canonical ApplicationConfig and Factory activation:** Factory consumes only the exact authenticated canonical ApplicationConfig successor. Snapshot proof, VotingOpened, successful vote or familiar-address datum alone is not active policy.
+
+M1-A/M1-B remain existing bounded evidence and are not restarted by this section. The custom module, M2 Plutus verifier and Aiken G1 remain separate unfinished gates. Do not use the test-only index, Reveal validator, Pyth probe, V3 economic carrier or current Issue key as shortcuts.
+
+#### F. Disposition
+
+- M1-A run #36 is preserved as a passing private-devnet process/Whole-UTxO reference only.
+- M1-B run #7 is preserved as a passing single-immutable Mithril trust probe only.
+- M1 authority, independent host/operator, production PRE asset/entity mapping and complete census remain **NOT ESTABLISHED**.
+- M2 recursive SNARK support is enabled in the current recorded Mithril distribution but remains **UNSTABLE**; no production Mithril-to-Plutus verifier, exact public-input qualification or resource measurement has been demonstrated.
+- Aiken V3 G1 remains **NOT PRESENT / NOT IMPLEMENTED / NOT QUALIFIED**. No Haskell source change is authorized.
+- No source, workflow, manifest, ABI, token, key, branch topology, wallet, transaction, deployment or ledger change was made. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
