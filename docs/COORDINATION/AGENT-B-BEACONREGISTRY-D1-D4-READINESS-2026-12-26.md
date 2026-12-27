@@ -2972,3 +2972,257 @@ M1-A/M1-B remain existing bounded evidence and are not restarted by this section
 - M2 recursive SNARK support is enabled in the current recorded Mithril distribution but remains **UNSTABLE**; no production Mithril-to-Plutus verifier, exact public-input qualification or resource measurement has been demonstrated.
 - Aiken V3 G1 remains **NOT PRESENT / NOT IMPLEMENTED / NOT QUALIFIED**. No Haskell source change is authorized.
 - No source, workflow, manifest, ABI, token, key, branch topology, wallet, transaction, deployment or ledger change was made. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
+
+
+### 10.39 — Formal Aiken V3 predicate matrix: H_A versus H_N (2026-12-27)
+
+**Classification:** DESIGN / LEDGER-PREDICATE DECOMPOSITION / NO ABI OR SOURCE AUTHORIZATION. This section turns §§10.37–10.38 into falsifiable transaction predicates. It does not choose token names, constructors, serialization, seed, authority key, source directory, parameter order or production topology.
+
+#### A. Language-level facts versus protocol proof
+
+The Aiken documentation confirms the narrow language capability used by both candidates:
+
+- one `validator` can expose multiple purpose handlers;
+- a `mint` and `spend` handler in the same multi-validator share one script hash;
+- the documented State Thread Token pattern uses that shared hash as both the minting policy ID and the state UTxO's payment credential;
+- a one-shot policy can require consumption of a preselected `OutputReference` and an exact mint quantity.
+
+References: [Aiken — Validators](https://aiken-lang.org/language-tour/validators), [Aiken — Common Design Patterns / State Thread Tokens](https://aiken-lang.org/fundamentals/common-design-patterns), [Aiken — FAQ / Multivalidators](https://aiken-lang.org/faq).
+
+Cardano reference inputs can expose an output to a transaction without consuming it (CIP-31: [Reference inputs](https://cips.cardano.org/cips/cip31)). That makes an immutable anchor/reference-state pattern possible. It does **not** make a reference input authoritative by itself: the consumer must check the expected credential, actual token policy/name/quantity, datum and uniqueness. The existing Reveal SyncBeacon code already documents this precise limitation: a script-credential reference read does not execute the Registry spending validator or authenticate Registry provenance.
+
+These are language/ledger primitives only. No H_A/H_N Aiken code has been compiled; no candidate script hashes, transaction contexts, ExUnits or ledger outcomes exist.
+
+#### B. Shared trust assumption and naming convention
+
+For this comparison only, use abstract labels:
+
+- `R_D`: independently governed deployment trust record/root;
+- `N`: one logical network + deployment namespace;
+- `H_A`: immutable common-anchor script identity;
+- `H_N`: common namespace script identity;
+- `H_G`: separate G1 governance/configuration script identity;
+- `H_F`: separate multi-purpose Factory identity;
+- `T_A`, `T_G`, `T_F`: abstract identity/state tokens, not selected asset names;
+- `C_G`: current canonical ApplicationConfig commitment/version.
+
+No literal token name, datum field order, redeemer constructor or ABI is implied by these symbols.
+
+Before either topology is canonical, the relying participants need an independently approved deployment record that binds the selected network and namespace to the exact source commit, Aiken compiler/stdlib pair, Plutus V3 target, script artifact digests, derived script hashes, parameters, one-time seed reference and seed authorization condition. The identity record must itself have an approved issuer/relying policy and reproducible verification path; a self-hash is integrity, not authorization.
+
+The current C1 envelope is non-normative and reports `manifestAuthorityCryptographicallyVerified=false`. GOV-30 remains a discussion draft with no normative trust-root, key-purpose or lifecycle decision. Therefore **R_D is not currently established**. If the owner/governance process does not approve an external deployment root and one-time bootstrap authorization, both candidates must stop at `HALT / DEPLOYMENT AUTHORITY NOT ESTABLISHED`. A permissionless submitter cannot manufacture canonical deployment identity merely by being first to create a self-consistent set of UTxOs.
+
+A one-time seed is not sufficient just because its out-reference is unique. The approved record must specify the seed's actual locking/authorization condition. At bootstrap the transaction must consume the exact out-reference and satisfy that condition (for example, a required signature where the seed is key-locked, or the exact approved spending-script condition where it is script-locked). Do not assume that checking `seedRef ∈ inputs` proves who authorized it.
+
+#### C. Option 1 — H_A common anchor: normative predicates for a future prototype
+
+**Build graph**
+
+```text
+R_D + exact seed / network / namespace
+                 |
+                 v
+        derive and pin H_A
+                 |
+                 v
+      H_A immutable anchor identity
+                 |
+          /              \
+         v                v
+   H_G parameterized   H_F parameterized
+       by H_A              by H_A
+         \                /
+          \              /
+           H_R / H_B1 / H_B2 / H_B3
+                     |
+                     v
+                 consumers
+```
+
+H_A is derived without H_G or H_F as compile-time parameters. Its initial anchor datum can commit to the final H_G and H_F identities as **transaction data**. H_G and H_F are then compiled independently against the already pinned H_A identity. This is acyclic only if H_A's own source/parameters do not include the resulting H_G/H_F hashes.
+
+**HA-ROOT — H_A identity admission**
+
+A consumer may accept an anchor only if all predicates hold:
+
+```text
+HA_ROOT_VALID =
+  Approved(R_D)
+  ∧ ExactNetworkAndNamespace(N)
+  ∧ ExactH_AArtifactAndParameters
+  ∧ ReDerivedH_AHash
+  ∧ ExactSeedOutRefAndAuthorizationCondition
+  ∧ ExactAnchorTokenIdentity(T_A)
+```
+
+- The H_A script/policy identity and token identity are externally pinned. A different seed that derives a different H_A is a different deployment, not an alternative canonical root.
+- A manifest that merely repeats its own digest, a caller-selected address, an environment variable or an unsigned commit reference does not satisfy `Approved(R_D)`.
+- The approved deployment evidence must authenticate which H_G/H_F artifact hashes and parameters the one-time bootstrap is authorized to materialize. H_A can enforce transaction-level identity consistency; it cannot inspect source code semantics or decide whether arbitrary code is a safe Governance/Factory implementation.
+
+**HA-BOOT — one-time atomic bootstrap**
+
+The initial transaction must satisfy all of the following together:
+
+1. It consumes the exact externally pinned seed UTxO and satisfies that UTxO's actual authorization condition. A different seed, missing signer/required spending condition, already-consumed seed or seed supplied only in a datum rejects.
+2. The complete mint map under the H_A policy contains exactly the one authorized anchor asset at quantity (+1). Any extra asset name, quantity other than one, duplicate mint or burn rejects.
+3. Exactly one anchor output is created at the exact H_A script credential/address. It contains exactly one `T_A`; its inline datum (or fully resolved and hash-checked datum if that representation is later approved) binds the exact network, namespace, schema/version and the approved H_G/H_F identities/parameters.
+4. Exactly one initial G1 configuration state and one initial Factory state are created. Their actual payment credentials, actual token policy/name/quantity, actual datum and namespace commitments must match the identities recorded in the anchor and the approved deployment evidence.
+5. The H_G and H_F state-token mint maps must each satisfy their own exact bootstrap predicate. A fake ordinary output with a copied datum, a token under an alternate policy, the correct token at the wrong credential, duplicated role states or an unexpected token name rejects.
+6. Each G1/Factory bootstrap mint handler verifies the same H_A output in the **same bootstrap transaction** and checks that its own executing identity and the companion state match the anchored commitment. H_A's mint handler symmetrically checks the actual G1/Factory outputs and tokens. No handler may accept an identity found only in an untrusted datum without matching the real Value and output credential.
+7. Bootstrap must create no second Factory cursor or competing G1/Factory state for the same authorized namespace. The exact initial configuration and cursor values must match the approved genesis manifest.
+
+Because H_A, H_G and H_F are separate identities, the bootstrap transaction must invoke each relevant minting predicate; H_A merely seeing output-shaped data is not a substitute for the H_G/H_F policy predicates. Conversely, the presence of G1/Factory tokens does not authenticate H_A unless the exact pinned H_A predicate and output are also present.
+
+If H_A uses a multi-purpose validator for its anchor NFT, its minting-policy ID and spending credential share the same script hash as documented by Aiken. Its spend handler must reject all spends/replacements of the anchor UTxO, and its mint handler must reject subsequent mint/burn/transfer attempts. The anchor must remain quantity one at the canonical H_A output. The exact implementation still needs a compile/ledger test; this document does not approve that handler arrangement as the final ABI.
+
+**HA-REF — immutable anchor consumption**
+
+Every G1, Factory and downstream consumer that relies on deployment identity must locate exactly one reference input satisfying all of:
+
+- exact H_A payment script credential;
+- exact `T_A` policy/name and quantity one;
+- expected network/namespace/schema;
+- expected anchor datum and datum hash/witness if hashed;
+- no second anchor candidate or conflicting anchor token elsewhere in the relevant input/reference-input set.
+
+Credential-only matching, familiar address, datum-only matching, or an arbitrary NFT under another policy is insufficient. The anchor's immutable-spend rule plus the unique NFT establishes the materialized state; the independently pinned H_A hash establishes that it is the canonical deployment anchor.
+
+**HA-CROSS — bilateral G1/Factory binding**
+
+- H_G checks that its own executing validator/policy identity equals the H_G identity committed by the authentic anchor; it also checks the actual companion Factory state carries the exact anchored Factory token/credential and namespace.
+- H_F performs the symmetric checks: its own identity equals the anchored H_F identity and the actual companion G1 state carries the exact anchored G1 token/credential and namespace.
+- If a role uses a multi-purpose State Thread Token, its policy ID may equal its spending credential hash. If it uses a separate token policy and spending validator, the anchor and predicates must bind **both** identities; do not silently assume equality.
+- Neither side can obtain the companion identity only from caller input, redeemer or mutable datum. It must compare against the same authentic anchor and the actual transaction input/output Value and credentials.
+- The deployment trust record must bind each committed hash to the exact source commit, compiler/stdlib, parameter digest and independently re-derived artifact. A matching hash proves which script identity is present, not that the source was approved unless this evidence chain exists.
+
+**HA-UPDATE — canonical configuration successor**
+
+An `UpdateProfilePolicy` transaction must consume and continue both current G1 and Factory state predecessors atomically:
+
+```text
+UPDATE_POLICY_VALID =
+  CurrentAnchor
+  ∧ CurrentG1Input ∧ UniqueG1Continuation
+  ∧ CurrentFactoryInput ∧ UniqueFactoryContinuation
+  ∧ SameNamespaceAndDeployment
+  ∧ AuthorizedCanonicalApplicationConfigSuccessor
+  ∧ ConfigVersionAdvancesExactlyOnce
+  ∧ FactoryIdentityUnchanged
+  ∧ FactoryLastRoundUnchanged
+  ∧ ExactCompanionStateBindings
+```
+
+A G1-only or Factory-only update, stale predecessor, duplicate continuation, version skip/rewind, changed Factory identity, changed round cursor or configuration whose decision has not completed GOV-18 adoption/conformance/canonicalization rejects. The vote, VotingOpened marker or a datum at the expected address is not itself an active policy. A policy update and an OpenRound competing from the same Factory predecessor are mutually exclusive: at most one can consume that predecessor.
+
+**HA-OPEN — one shared cursor, profile selected per new round**
+
+`OpenRound` must consume exactly the current Factory state and reference exactly the current G1 config plus H_A:
+
+- one Factory namespace input and one continuing Factory output, each with the exact Factory STT;
+- monotonic shared `lastRound` advancement by exactly one;
+- the referenced G1 configuration commitment/version equals the one pinned in the Factory predecessor;
+- the selected profile belongs to the adopted allowed set and is at/above the adopted minimum floor;
+- the selected profile's own B1/B2/B3 opening predicate passes in the same transaction;
+- the new Registry identity and immutable RoundBinding bind namespace, numeric/canonical sequence, selected profile, policy version, complete target and the appropriate publication/evidence contract;
+- no profile-specific Factory cursor, duplicate identity or cross-profile issuance for the same namespace/round is accepted.
+
+The assurance independence rule remains unchanged: B1 must operate without B2/B3; B2 without B3; B3 is not a prerequisite for B1/B2. The policy floor determines permitted fallback for a *new* round. An invalid/stale/contradictory higher-profile package rejects/conflicts; it does not silently downgrade. An omitted higher-profile package is not proof that the higher service is unavailable. The round's profile and policy version are immutable after opening.
+
+**HA-CONSUMERS — no legacy bypass**
+
+Every RegistryPublish, ticket MintPolicy, PrizeValidator, SyncBeacon and TypeScript/relayer selector that accepts the new profile system must resolve the same approved deployment anchor/Factory identity and RoundBinding. An alternate but internally valid H_A/H_G/H_F set is noncanonical.
+
+The present Aiken Reveal SyncBeacon reader checks unique Registry script credential and target consistency, but explicitly does not authenticate Factory provenance. The existing Haskell V2 BeaconRegistry/MintPolicy/PrizeValidator readers retain their legacy datum-nominated/first-match or B1 publisher semantics. None is automatically rebound by introducing H_A. Until each consumer has an exact profile-aware binding and parity evidence, new Factory-backed B1/B2/B3 Registry states must not be silently accepted by legacy consumers.
+
+#### D. Option 2 — H_N common namespace multi-purpose script: normative predicates
+
+H_N uses one independently pinned multi-purpose script identity for both the governance/configuration and Factory namespace states. Its `mint` policy ID and `spend` payment credential share one hash. The external deployment root pins H_N and its exact seed/authorization condition. The same script can hold role-separated G1-config and Factory state UTxOs under distinct role-specific token names, or a single combined namespace state; neither representation is selected.
+
+Minimum predicates:
+
+1. **Root pin:** exact H_N artifact, source commit, compiler/stdlib, parameters, script hash, network, namespace and seed authorization are independently approved and re-derived. A different seed/H_N hash is a different noncanonical namespace.
+2. **Bootstrap:** consume exact authorized seed once; mint only the exact allowed namespace/config/Factory role token set under H_N; create exactly the required role state output(s) at the H_N credential; validate complete mint map, exact quantities, role datum, network, namespace, configuration and initial cursor. Reject duplicate roles, extra own-policy names, unexpected outputs and second bootstrap.
+3. **Role separation:** each spend identifies its role using the actual token policy/name/quantity and a matching typed datum; a caller-supplied role label alone is insufficient. Config-role and Factory-role transitions cannot satisfy each other's redeemer path.
+4. **Config update:** if configuration and Factory cursor are separate UTxOs, an update must consume/continue both in one transaction and preserve the common H_N namespace, Factory identity and cursor. If a single combined NamespaceState is chosen, the whole state transition must preserve the same invariants, with the explicit consequence that all operations contending for that state serialize.
+5. **OpenRound:** advance only the one shared cursor, reference the current authenticated config state, enforce policy floor/allowed profiles and the selected profile's predicate, and mint exactly the next identity. No independent B1/B2/B3 cursor is allowed.
+6. **Consumers:** all consumers pin the same H_N policy/credential and validate role token, datum, namespace, round binding and profile. Alternate H_N identities are rejected.
+
+**H_N's key trade-off:** it eliminates the reverse G1→Factory hash link because there are no separate H_G/H_F script identities. It does not eliminate the external deployment trust root: H_N itself still has to be pinned and authorized. It also puts governance and Factory branches in one validator codebase, increasing the common trusted-code surface. With two role UTxOs, a paired update executes the shared spend validator for each spent input; with one combined state UTxO, all configuration and round operations contend on one predecessor. Script size, per-input execution, audit separation, contention and migration must be measured, not assumed.
+
+#### E. Option 3 — one-way H_F → H_G: explicit residual trust model
+
+Under this option only H_F is required on-chain to pin and verify H_G. H_G does not prove which Factory is its canonical companion. The deployment trust record and every consumer independently pin both H_F and H_G. This is **not bilateral on-chain binding**.
+
+It can be considered only if the owner expressly accepts that residual assumption. It is not the default and must not be described as H_G authenticating Factory. A genuine G1 config paired with an alternate, internally valid Factory is an adversarial test that should pass H_G alone only under this stated model, but must be rejected by every canonical relying consumer.
+
+#### F. Comparison and feasibility cost surfaces
+
+| Property | H_A common anchor | H_N common script | One-way H_F → H_G |
+|---|---|---|---|
+| Reverse G1/Factory binding | Both check same immutable anchor and companion state | No separate hashes to bind | Not enforced by G1 |
+| External deployment trust | Required to pin H_A and authorize one-time seed/bootstrap | Required to pin H_N and authorize one-time seed/bootstrap | Required to pin both hashes |
+| Separate G1/Factory code domains | Yes | No; one shared code identity | Yes |
+| Additional immutable reference state | One H_A NFT/output | No separate H_A required; role states/root pin are under H_N | No additional common anchor required |
+| Additional reference-input overhead | Anchor reference on each transition/consumer that needs canonical deployment identity | No separate H_A reference; authenticated H_N role state still required | Lower on-chain read overhead |
+| Main implementation risk | Bootstrap cross-check among H_A, H_G and H_F; exact anchor/reference authentication | Validator coupling, role confusion, larger shared code surface and contention | External consumer trust must substitute for bilateral on-chain proof |
+| Preferred use | Preserve separation with common authenticated identity | Minimize hash edges and unify namespace identity | Only with explicit accepted one-way trust |
+
+H_A is the **first feasibility candidate to falsify**, not an adopted topology. H_N is the required challenger prototype/design comparison before a topology decision. Option 3 remains an explicit weaker trust model.
+
+For either H_A or H_N, a future controlled feasibility test must report separately:
+
+- exact Aiken compiler, stdlib lock and target Plutus V3/cost-model version;
+- deterministic source + parameter → script artifact/hash reproduction;
+- bootstrap, config-update and OpenRound serialized transaction bytes, including every datum/redeemer, witness, mint entry, output and reference input;
+- exact token policy maps and all UTxO/output counts;
+- compiled script bytes, CEK CPU and memory for every invoked handler, including duplicate spend invocations where two role states are consumed;
+- minimum-ADA/reserve footprint of persistent anchor/role outputs;
+- worst-case transaction size against the 16,384-byte limit and actual ledger execution limits;
+- ledger-positive and ledger-negative evidence with raw transactions, exact chain point, evaluator/cost-model version, ExUnits and accept/reject outcome.
+
+No size or cost claim is made by this design decomposition.
+
+#### G. Adversarial acceptance matrix
+
+| ID | Adversarial vector | H_A expected result | H_N expected result |
+|---|---|---|---|
+| ROOT-01 | Alternate seed derives a self-consistent but unpinned root identity | Reject as canonical | Reject as canonical |
+| ROOT-02 | Self-hash-only manifest or unapproved key/workflow claims deployment authority | Reject | Reject |
+| ROOT-03 | Current Issue/V3 Ed25519 key is silently reused as universal root | Reject | Reject |
+| BOOT-01 | Seed missing, different, already consumed or its required authorization absent | Reject | Reject |
+| BOOT-02 | Extra own-policy asset name, duplicate token, burn or quantity other than one | Reject | Reject |
+| BOOT-03 | Correct-looking datum but missing token, wrong policy/name or wrong script credential | Reject | Reject |
+| BOOT-04 | Duplicate config/Factory role state or second bootstrap for same namespace | Reject | Reject |
+| CROSS-01 | Authentic root with alternate but internally valid G1 identity | Reject against anchored identity | Not a separate identity; role/state mismatch rejects |
+| CROSS-02 | Authentic root with alternate but internally valid Factory identity | Reject against anchored identity | Not a separate identity; role/state mismatch rejects |
+| CROSS-03 | G1 and Factory disagree on network, namespace, version, token, address or successor | Reject | Reject |
+| IMMUTABLE-01 | Spend, replace, burn, move, split or duplicate the immutable H_A state | Reject | Not applicable as a separate H_A; namespace state rules apply |
+| REF-01 | Missing, duplicate, stale, wrong-namespace anchor/config reference or counterfeit datum | Reject | Reject |
+| UPDATE-01 | Only G1 or only Factory state is continued during policy update | Reject | Reject |
+| UPDATE-02 | Stale predecessor, skipped version, changed cursor/Factory identity or mismatched companion successor | Reject | Reject |
+| OPEN-01 | OpenRound uses stale config or Factory predecessor | Reject | Reject |
+| OPEN-02 | Separate B1/B2/B3 cursor issues the same namespace/round twice | Reject | Reject |
+| PROFILE-01 | B1 opened while B2/B3 are absent but B1 is permitted by policy | Accept B1 independently | Accept B1 independently |
+| PROFILE-02 | B2 opened without B3 when B2 is permitted | Accept B2 independently | Accept B2 independently |
+| PROFILE-03 | Selected profile is below floor or outside allowed set | Reject/HALT | Reject/HALT |
+| PROFILE-04 | Invalid higher-profile evidence is supplied and submitter attempts silent fallback | Reject/conflict, no downgrade | Reject/conflict, no downgrade |
+| CONSUMER-01 | Legacy first-match/datum-only consumer receives new Factory-backed Registry | Reject until explicitly rebound | Reject until explicitly rebound |
+| CONSUMER-02 | Consumer receives alternate root/profile/namespace/target or stale RoundBinding | Reject | Reject |
+
+For Option 3, add a separate negative vector proving that G1 alone does not enforce the companion Factory identity; canonical consumers must reject the alternate Factory using their external deployment pin. If that distinction is unacceptable to the owner, Option 3 is disqualified.
+
+#### H. Upgrade, recovery and canonical-root succession — OPEN
+
+An immutable H_A cannot be edited to authorize a new G1 or Factory script hash. H_N is likewise an identity-bearing deployment; changing its source/parameters produces a different script identity. Therefore an on-chain configuration-version update under the same scripts is not the same operation as a code/validator upgrade.
+
+Before any production topology decision, specify how a new deployment generation succeeds the old one without allowing two simultaneously accepted Factory cursors for the same logical namespace. The migration must bind old root, final old Factory cursor, new root, new G1/Factory identities, network/namespace and the authorized successor transition; all consumers must reject stale or superseded roots. Key compromise, lost seed, retired code, rollback and historical verification must remain explicit. GOV-30/C1 has not selected this succession/revocation model. Until then, script-identity upgrade/recovery is a hard OPEN gate, not an assumed administrative operation.
+
+#### I. Disposition and next gate
+
+- H_A now has a falsifiable bootstrap, immutability, bilateral-binding, update, OpenRound and consumer predicate set.
+- H_N has an equivalent common-script predicate set and a documented role-state/contention trade-off.
+- H_A is the first feasibility candidate to test; H_N remains the required challenger. Neither is approved.
+- The independent deployment trust root, seed authorization, exact Aiken toolchain, G1/F artifact provenance, upgrade/succession policy, consumer migration and measured ledger cost remain OPEN.
+- The current Reveal/Pyth Aiken packages remain isolated prototypes. No G1 source package, validator, token identity or ABI is created by this section.
+- Aiken V3 remains the sole ledger implementation direction. Haskell source is diagnostic only; no Haskell patch is requested.
+- No Aiken/Haskell/TypeScript source, ABI, token, key, workflow, branch topology, wallet, transaction, deployment or ledger change was made. PR #70 remains documentation-only, Draft and unmerged; Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
