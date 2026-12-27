@@ -233,8 +233,9 @@ The Factory's accepted OpenRound transition must atomically:
 - mint exactly one new per-round identity token;
 - create exactly one Pending Registry output at the exact Registry script credential/address pinned by Factory state;
 - put the new identity token in that Registry output with quantity exactly one;
-- set the seven existing datum fields from the authenticated target and Factory's B1 profile, including the configured publisher identity;
-- reject any extra Registry output, duplicate token, wrong target, wrong publisher, wrong state version, or unauthorized mint.
+- set the seven existing datum fields from the authenticated target and the selected per-round profile contract; the mandatory `brRelayerPkh` field must use that profile's explicitly defined semantics in §7.3, not a Factory-lifetime B1 default;
+- bind the selected profile, policy version, verifier identity, target and evidence contract to the round through the authenticated identity representation (the exact Value/script-credential topology remains a design candidate, not an ABI decision);
+- reject any extra Registry output, duplicate or mismatched identity/marker, wrong target, wrong profile-specific `brRelayerPkh` value, wrong state version, or unauthorized mint.
 
 The submitter remains permissionless. There is no separate per-round signer.
 
@@ -258,17 +259,42 @@ The minimum transition contract is:
 ### 7.3 RegistryPublish transition
 
 RegistryPublish must:
-- consume exactly one authenticated Registry input carrying exactly one expected per-round identity token;
-- require the existing B1 publisher authorization for the already-fixed Registry datum;
-- preserve the complete Registry `Value`, including the identity token, from input to the sole continuing Registry output;
-- preserve the exact Registry address and immutable round/target/publisher identity fields;
+- consume exactly one authenticated Registry input carrying exactly one expected per-round Factory identity token;
+- resolve exactly one authenticated RoundBinding/profile marker for the same namespace, round, selected profile, policy version and complete target;
+- dispatch publication validation according to that authenticated profile, never according to an untrusted `brRelayerPkh` field or caller-supplied profile label;
+- preserve the complete Registry `Value`, including every authenticated identity asset, from input to the sole continuing Registry output;
+- preserve the exact Registry address and immutable round/target/profile/policy/publisher-semantics fields;
 - enforce Pending → Ready only, no duplicate continuation, no token loss, no extra matching Registry output;
-- retain the existing B1 beacon derivation and non-empty receipt/context checks;
-- reject publisher substitution, copied or changed round, and any reduced/inflated/substituted Value.
+- verify the selected profile's publication predicate and evidence contract; a successful opening marker is not, by itself, proof that later publication/finality checks have passed;
+- reject profile substitution, publisher-mode substitution, copied or changed round, stale/replayed/contradictory evidence, and any reduced/inflated/substituted Value.
 
-The B1 publisher is bound when OpenRound creates the token-bearing Pending output. RegistryPublish cannot change that identity. For the initial v1 deployment, publisher rotation must not be silently performed through a mutable off-chain setting; it requires an explicitly versioned and authorized configuration/deployment transition.
+#### Profile-scoped meaning of the existing seventh field
 
-A Factory reference input may be used to bind RegistryPublish to the configured Factory state, but it must be exactly authenticated and must not serialize publication by consuming the Factory state. The final choice between immutable Factory publisher parameters and a reference to a versioned Factory/config state is a D3/D4 design detail requiring review; neither may create a publisher's authority to select the target or open rounds.
+The seven-field `BeaconRegistryDatum` is frozen for this design exercise. Its seventh field remains `brRelayerPkh :: PubKeyHash` (mirrored as `VerificationKeyHash` in the isolated Aiken V3 type). It is mandatory data, but its authority semantics must be selected by the authenticated per-round profile binding. Do not add an eighth field, change field order/type, or overload `btVersion`.
+
+| Selected profile | Required `brRelayerPkh` meaning | RegistryPublish authorization |
+|---|---|---|
+| **B1 — AUTHORIZED** | Exact configured B1 publisher/relayer PKH copied from the authenticated adopted configuration at OpenRound. | Require that PKH's signature and the existing B1 beacon derivation/receipt-context checks. This is the current Haskell V2 behavior and remains a publisher-authorized, not publisher-independent, path. |
+| **B2 — ATTESTED** | **OPEN:** either a configured B2 attester/publisher PKH, or a protocol-fixed no-signer sentinel if B2 publication is permissionless after its own independently verified attestation. | The B2 contract must explicitly choose and qualify one mode. Do not inherit B1's signer rule automatically, and do not treat a B2 attester signature as publisher-independent proof. |
+| **B3 — VERIFIED** | Candidate: a canonical no-signer sentinel represented in the existing 28-byte field and committed in the authenticated RoundBinding. Exact sentinel bytes/derivation are **NOT SELECTED**. | The B3 branch must not require a designated publisher signature. It must validate the B3 canonicality/finality/state proof itself (or through a separately authenticated verifier receipt) before Pending → Ready. A B1 signature alone must never satisfy B3. |
+
+A sentinel is a typed placeholder, not a signing authority. It is acceptable only if the authenticated profile binding fixes the exact sentinel value and the profile-aware Registry validator interprets it as “no signer required” for that profile. Do not assume that an arbitrary zero/empty PKH is valid or safe; the sentinel's encoding and validation are a separate review item.
+
+**B3 publisher-independence is a validator property, not a datum label.** The active `BeaconRegistry.hs::validatePublish` unconditionally calls `relayerSigned (brRelayerPkh datum)`; therefore the current script cannot implement B3 publisher independence merely by placing a sentinel in the datum. B3 requires a profile-aware RegistryPublish path whose B3 branch verifies the authenticated binding and B3 proof without checking a publisher signature. The exact proof transport and redeemer compatibility must be reviewed; do not smuggle proof semantics into `brRelayerPkh` or `btVersion`.
+
+For B1, publisher identity is fixed at OpenRound and cannot be changed at publication. For B2/B3, the field value and authorization mode must likewise be fixed at OpenRound and committed in the selected profile binding. A profile change after opening is always rejected.
+
+#### Existing production-path classification and rollout
+
+- The current Haskell V2 `BeaconRegistry` is a **legacy B1 publisher-authorized validator**, not a Factory-authenticated multi-profile Registry. It has no authenticated initialization/Factory identity check, and its publication path unconditionally requires `brRelayerPkh` to sign.
+- The current Haskell V2 `MintPolicy` is an **active legacy ticket-minting consumer**, not a profile-aware Factory Registry reader. It selects the first Registry reference by payment script hash and does not check Factory identity, a profile marker, or the unique RoundBinding.
+- The isolated Aiken V3 `SyncBeacon` reader requires one reference at the configured Registry script credential and decodes the datum fail-closed, but it does not yet verify Factory identity or the selected profile marker.
+- Accordingly, the existing Haskell V2 Registry/MintPolicy path may remain only as a separately bounded legacy B1 path for its own old script identities and outstanding state. It must not consume or authorize new Factory-backed B2/B3 rounds, and it must not be presented as the authenticated new B1 path either.
+- A new Factory-backed deployment requires profile-aware RegistryPublish, ticket-MintPolicy, SyncBeacon/PrizeValidator and off-chain selectors, or separately qualified replacements with an exact hash/parameter/consumer rebinding plan. Qualifying the Aiken V3 PrizeValidator alone does not replace the active Haskell V2 ticket MintPolicy.
+
+No legacy datum may be upgraded to an authenticated Factory Registry merely by adding a token or relabeling its profile. Existing tickets/Registry UTxOs remain subject to the separate D4 migration inventory and authorization gate.
+
+A Factory reference input may bind RegistryPublish to versioned configuration, but must be authenticated and must not serialize publication by consuming the Factory state. No publication profile may give a publisher authority to select the target or open the round.
 
 ### Current source gaps
 
@@ -2015,3 +2041,169 @@ The owner clarification [Issue #49 comment 8109862145](https://github.com/Libero
 The exact guarantee is: **the round uses a profile permitted by the adopted policy, at or above its minimum assurance floor, and the evidence predicate for that selected profile passes.** The protocol does not prove that the profile was the highest globally available at opening.
 
 If B3 assurance is mandatory for a class of rounds, G1 policy must set B3 as the minimum floor for that class; missing or omitted B3 evidence then produces HALT, never B2/B1 fallback. A B2 floor similarly excludes B1. The selected profile and policy version must be public and immutable, and participants must not be shown a B3-level assurance claim for a B2/B1 round. The negative/positive vectors are added to §10.
+
+
+## 10.30 — Aiken multi-purpose Factory and profile-bound RoundBinding candidate (2026-12-27)
+
+**Classification:** DESIGN COMPARISON / PROTOTYPE CANDIDATE ONLY. No ABI, token-name encoding, sentinel value, script topology, source change, implementation handoff or deployment is approved by this section.
+
+This section responds to the shared-namespace decision in [Issue #49 comment 8109817954](https://github.com/LiberoNuvola/Immortal-Protocol/issues/49#issuecomment-8109817954), the policy-floor clarification in [comment 8109862145](https://github.com/LiberoNuvola/Immortal-Protocol/issues/49#issuecomment-8109862145), and the D3 seventh-field/publisher-independence gate in [comment 8110253287](https://github.com/LiberoNuvola/Immortal-Protocol/issues/49#issuecomment-8110253287).
+
+### A. Aiken capability confirmed; repository qualification is still absent
+
+Aiken validators can contain multiple purpose handlers in one \`validator\` block. The official Aiken validator guide lists \`mint\` and \`spend\` as separate handlers; the common-design-patterns guide explicitly documents that a \`mint\` handler and \`spend\` handler in the same validator share the same script hash. The example uses that shared hash as both the STT minting policy and the state UTxO's payment credential:
+
+- [Aiken — Validators / multiple handlers](https://aiken-lang.org/language-tour/validators)
+- [Aiken — Common Design Patterns / State Thread Token](https://aiken-lang.org/fundamentals/common-design-patterns)
+- [Cardano Developer Portal — Native Token identifiers](https://developers.cardano.org/docs/build/native-tokens/overview/)
+- [Cardano Developer Portal — unchecked mint inputs and exact policy mint maps](https://developers.cardano.org/docs/developers/curriculum/smart-contracts/security/vulnerabilities/unchecked-inputs/)
+
+This validates the **language-level feasibility** of a single multi-purpose Factory candidate with \`spend\` and \`mint\` handlers under one hash. It does not qualify the IMMORTAL scripts, parameter ordering, serialization, cost, or ledger behavior. The repository's isolated Reveal package is pinned to Aiken v1.1.22 / Plutus V3 / stdlib v3.1.0 and explicitly says it is not deployable; the prototype must use the exact approved toolchain and a separate, minimal conformance fixture before any production integration.
+
+### B. Candidate transaction topology
+
+One logical namespace has one Factory multi-purpose script \`H_F\`:
+
+- \`spend\` validates the unique Factory state input, canonical predecessor, next-round cursor, current adopted G1 policy and exact continuing Factory output.
+- \`mint\` handles the one-shot Factory bootstrap and subsequent per-round identity issuance. Bootstrap and OpenRound must be distinct redeemer/state-machine branches. Bootstrap consumes the exact pinned seed and creates the exact initial Factory output; OpenRound must consume the continuing Factory state and cannot use the bootstrap branch again.
+- All unsupported purposes fail closed. There is no per-round signer, keeper, publisher, backend or administrator gate.
+- The Factory state UTxO contains exactly one continuing Factory STT. A successful OpenRound consumes it and creates exactly one continuing Factory state output with the cursor advanced by one. Competing transactions from the same predecessor cannot both be accepted.
+- The Factory mint branch issues one round identity asset under \`H_F\`; no other asset name under the Factory policy may be smuggled into the same mint. The policy must inspect its complete own-policy mint map, not merely check that one expected token is present.
+
+For the selected profile, one profile verifier script \`H_Bx\` (x = 1, 2 or 3) is invoked in the **same OpenRound transaction**:
+
+- Its \`mint\` handler validates only that profile's opening predicate and creates one profile marker.
+- Its \`spend\` handler rejects every spend, making the marker/record output a permanent reference UTxO. Unsupported purposes fail closed.
+- The marker and the full \`RoundBindingV1\` datum are placed in one output at the exact \`H_Bx\` script address. The output must contain exactly one marker token under \`H_Bx\`, with the same binding commitment as the Factory identity. The policy checks the exact output and datum at creation; consumers later verify the marker and datum.
+- The Factory's \`spend\` handler checks that the selected verifier policy is permitted by the adopted G1 profile policy and that its marker is minted in this same transaction. The profile verifier checks the same transaction contains the expected Factory identity and exactly one Registry output. This mutual transaction-level binding prevents a standalone or copied marker from being substituted.
+- The Registry output carries the Factory identity asset \`(H_F, bindingHash)\` in its \`Value\` and retains the existing seven-field \`BeaconRegistryDatum\`. No eighth field is introduced.
+
+This marker means only that the selected profile's **OpenRound predicate** executed and passed. It does not claim that later RegistryPublish, external observation, complete round execution, or settlement has already passed. Those remain separate profile-specific lifecycle predicates.
+
+### C. RoundBinding commitment candidate
+
+The immutable RoundBinding should commit to at least:
+
+- binding schema/version and a domain separator;
+- namespace identity (also enforced by \`H_F\`);
+- numeric round and the canonical progression position;
+- selected profile and profile-verifier policy/script identity;
+- adopted G1 policy hash/version and allowed-profile/floor commitment;
+- complete target commitment (network, round, mainchain reference, version);
+- profile-specific opening-evidence commitment and a distinct publication/evidence-contract identifier;
+- the exact \`brRelayerPkh\` field value and its profile-scoped interpretation (configured signer versus no-signer sentinel);
+- any profile-specific publisher/attester identity that is actually part of the selected contract.
+
+A candidate digest is:
+
+\`bindingHash = blake2b_256(domainSeparator ++ serialise_data(RoundBindingV1))\`
+
+The 32-byte digest fits the Cardano asset-name maximum of 32 bytes. Under two different policy IDs, the same asset name identifies two different assets: \`(H_F, bindingHash)\` is the Factory round identity and \`(H_Bx, bindingHash)\` is the profile marker. The exact domain separator, encoding, record field order, hash function API, and golden vectors are **not selected**. The record must use a fixed constructor/field order and a deterministic encoding; maps or implementation-dependent off-chain JSON serialization must not define the commitment.
+
+### D. Acyclic script-hash dependency candidate
+
+A non-circular build order to prototype is:
+
+1. Compile \`H_F\` without parameterizing it by the resulting Registry or profile-verifier hashes.
+2. Derive \`H_F\`; this is the Factory identity namespace and Factory STT policy ID.
+3. Compile Registry script \`H_R\` with \`H_F\` as an identity parameter.
+4. Compile profile verifiers \`H_B1\`, \`H_B2\`, \`H_B3\` with the already-derived \`H_F\` and, if required by their checks, \`H_R\`.
+5. Put \`H_R\` and the currently permitted profile-verifier identities in the authenticated initial Factory/config state. The Factory code reads these values from its datum/reference configuration; it is not parameterized by them.
+6. Compile/rebind all consumers to the approved \`H_F\`, \`H_R\`, and the profile-binding read contract.
+
+There is no hash cycle in this dependency order: \`H_F\` does not depend on \`H_R\` or \`H_Bx\`; those scripts may depend on \`H_F\`; and the Factory's authenticated state can contain their hashes as data. This remains a paper topology until Aiken compilation, exact script-hash reproduction and ledger transactions prove it.
+
+### E. Required atomic predicates
+
+The Factory and selected profile verifier must both inspect the same transaction and agree on the same binding:
+
+**Factory spend/mint predicates**
+
+- exactly one Factory input carrying the Factory STT at the canonical Factory address;
+- exactly one continuing Factory output carrying quantity one of that STT;
+- the predecessor datum and G1 adopted policy are canonical and current;
+- round equals the one permitted next sequence position; no per-profile cursor exists;
+- selected profile is in the adopted allowed set and at/above the minimum floor;
+- its verifier identity is the one currently authorized by G1 for that profile/version;
+- exactly one Factory identity token is minted for \`bindingHash\`, with no extra own-policy asset names, no duplicate output, and no burn;
+- exactly one Registry output at the configured Registry address carries that identity token and the seven-field Pending datum;
+- exactly one profile marker is minted by the authorized \`H_Bx\` policy and placed with the matching RoundBinding datum at the matching verifier address.
+
+**Profile verifier mint predicates**
+
+- its own policy ID is authorized for the selected profile and policy version;
+- the selected profile matches the verifier being executed; B1 cannot mint a B2/B3 marker, and vice versa;
+- that profile's own opening evidence/target predicate passes;
+- the transaction contains exactly one matching Factory identity and exactly one matching Pending Registry output;
+- the RoundBinding content, target, policy version, evidence commitment and \`brRelayerPkh\` semantics match the Registry and canonical configuration;
+- the own-policy mint map contains only the exact expected marker asset at quantity one; no extra names, duplicate marker, or burn is accepted.
+
+Both scripts must count and compare complete relevant inputs, outputs, mint entries and addresses/credentials. Checking only that a desired token appears is insufficient: Cardano's own security guidance warns that a policy which ignores other names under its currency symbol can authorize unintended assets.
+
+### F. Profile fallback is a policy floor, not a global availability detector
+
+The preference order \`B3 VERIFIED → B2 ATTESTED → B1 AUTHORIZED → HALT\` can be exposed as the adopted policy's preferred ranking/order, but without an independently verifiable availability signal it cannot be enforced as “the highest globally available profile.” On-chain enforcement is limited to:
+
+- selected profile belongs to the adopted allowed set;
+- selected profile is at/above the adopted minimum floor;
+- the selected profile's own opening predicate passes;
+- the actual selected profile and policy version are public and immutable.
+
+A submitter may choose a lower permitted profile even if a stronger package might have been obtainable elsewhere. If B3 is the floor, omitted B3 evidence means HALT. Invalid/stale/unauthorized/replayed/contradictory evidence for a profile actually presented/relied upon means reject/conflict, not downgrade. The profile-specific G2 contract must define how canonical/recognizable supplied evidence is identified so invalid presented evidence cannot be silently ignored. Never infer service outage from an omitted proof.
+
+### G. \`brRelayerPkh\` and profile-specific publication are a separate binding
+
+The opening verifier marker does not itself solve the seventh-field semantics. The D3 contract in §7.3 applies:
+
+- B1 copies the configured B1 publisher PKH into \`brRelayerPkh\`; the later RegistryPublish requires its signature.
+- B2 remains open between a configured B2 attester/publisher PKH and an authenticated permissionless proof-based mode with a fixed sentinel.
+- B3 must not use the active unconditional B1 signer rule. A no-signer sentinel is a candidate, but it is not selected. A profile-aware B3 RegistryPublish branch must verify B3 evidence without requiring a designated publisher signature.
+- The exact sentinel, profile-specific redeemer/evidence transport, and validator hash topology remain open. No eighth field or \`btVersion\` overloading is permitted.
+
+### H. Alternative topologies to compare before implementation
+
+| Candidate | Strength | Cost / unresolved risk |
+|---|---|---|
+| **One H_F Factory + H_F round NFT + H_Bx marker/RoundBinding output** | Strong explicit binding of namespace/round to one executed profile verifier; preserves seven-field Registry datum; supports autonomous profile scripts and one cursor. | Adds one permanent RoundBinding UTxO per round, another marker asset, a verifier policy and extra reference reads. Requires exact cross-script atomic predicates. **Preferred prototype candidate, not adopted.** |
+| **Profile-specific Registry script credentials under one H_F cursor** | Profile identity can be reflected in the Registry payment credential while one shared Factory still sequences openings. | Does not alone bind policy version, target and evidence contract; consumers must know the canonical allowed H_R for the round and prevent address/path confusion; hash/version migration is more complex. |
+| **H_F NFT name commits to profile/binding, with no verifier marker** | Minimal asset count and no second marker policy. | Proves Factory issuance and the contents of a commitment, but does not prove that the selected profile verifier executed its predicate. Requires another proof-of-execution design or is insufficient for the intended marker guarantee. |
+
+No option is selected by this comparison. The first is the recommended minimal prototype to falsify, not an implementation decision.
+
+### I. Resource, immutability and lifecycle consequences
+
+- The RoundBinding output is intended to be permanent and reference-readable. Its profile validator must reject spending; it cannot be “updated in place.” A correction requires a new separately authorized round identity/transition, not mutation of the old binding.
+- This adds at least one persistent UTxO per opened round, marker asset and reference read. It increases minimum-ADA occupancy, output count, serialized transaction size and consumer execution cost. Exact byte/ExUnit measurements are mandatory.
+- The Registry itself must preserve its full \`Value\` across Pending → Ready; the Factory identity cannot be burned or moved to an unrelated output.
+- A verifier policy must check its complete own-policy mint map for the exact expected marker and reject unexpected token names/quantities; likewise for the Factory policy. A presence-only check is unsafe.
+- A profile marker proves only the verifier's opening predicate, not publication, canonical external truth beyond that predicate, or economic admission. No marker may bypass the unchanged Economic Gate or other PRE-RICH invariants.
+
+### J. Acceptance tests for the prototype
+
+1. Factory bootstrap: wrong seed, seed replay, wrong initial G1 config, wrong Factory output address/datum/token quantity, duplicate Factory STT and counterfeit Factory.
+2. Shared sequence: two keepers submit OpenRound from the same predecessor; at most one accepted; stale predecessor rejected; next opening works only from the continuing Factory state.
+3. Cross-profile: B1/B2/B3 openings all consume the same cursor; no profile-specific Factory can issue the same namespace/round.
+4. Atomic marker: missing marker, wrong verifier policy ID, wrong marker name, marker quantity 0/2, duplicate marker output, altered RoundBinding datum, unexpected own-policy token name or burn all reject.
+5. Binding: mismatched namespace, round, selected profile, target, verifier version, adopted policy hash/version, evidence contract or \`brRelayerPkh\` value rejects in Factory, verifier and consumer.
+6. Floor: B3 floor + missing B3 proof = HALT; B2 floor + B1 selection rejects; valid B2 selected when B3 proof is omitted is permitted if policy allows it; no “B3 unavailable” claim is emitted.
+7. Evidence: malformed, stale, unauthorized, replayed or contradictory evidence that is supplied/identified as the selected profile's package rejects/conflicts and never triggers a lower profile. The exact recognition/cross-profile conflict rule is part of each G2 verifier contract.
+8. Publication: B1 requires its configured signer; B3 succeeds without a publisher signer only with the B3 proof predicate; B1 signer alone cannot satisfy B3; B2 tests follow the owner-approved B2 mode.
+9. Legacy isolation: current Haskell V2 Registry/MintPolicy cannot silently consume Factory-backed B2/B3; old Haskell V2 path remains restricted to its own legacy B1 script identities until a qualified profile-aware replacement/rebinding is deployed.
+10. Consumer parity: RegistryPublish, ticket MintPolicy, Aiken V3 SyncBeacon/PrizeValidator and off-chain selectors all resolve and compare the same Registry identity + RoundBinding; fake Ready, cross-profile, cross-namespace, duplicate and stale identities reject.
+11. Economics: identical PRE-RICH admission, EEV/USDM authority, liability, reserve, exposure, ProtectedCapital and payout invariants for B1/B2/B3.
+12. Resources: compile the exact approved Aiken version, derive reproducible hashes, measure bootstrap/OpenRound/RegistryPublish/Issue/SyncBeacon transactions and ExUnits, and retain raw ledger outcomes separately from harness status.
+
+### K. Unresolved decisions / authority boundary
+
+- Exact Factory, Registry and profile-verifier topology and whether the marker is placed in the RoundBinding output or another token-bearing output.
+- Exact binding record schema, constructor order, domain separator, hash API and asset-name derivation.
+- Exact B1/B2/B3 opening predicates and later publication evidence transport.
+- B2 \`brRelayerPkh\` mode (attester signature versus permissionless proof).
+- B3 sentinel value/encoding and profile-aware no-signature RegistryPublish predicate.
+- G1 Cardano-authenticated adopted policy/config and G2's independent target/evidence contract for every selectable profile.
+- How to identify a supplied but invalid higher-profile proof versus truly omitted evidence, without inventing a global availability oracle.
+- Exact migration boundary for old Haskell V2 B1 state and outstanding tickets.
+- SkipRound eligibility/terminal marker representation.
+- Exact Aiken compilation, serialization, transaction size, ExUnits and ledger evidence.
+
+This design remains **NOT IMPLEMENTED / NOT QUALIFIED / NOT AUTHORIZED**. It does not change Haskell V2 scripts, Aiken V3 Reveal/carrier/economics, the seven-field datum, redeemers, workflows, deployed hashes or ledger state.
