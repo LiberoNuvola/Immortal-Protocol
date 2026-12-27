@@ -3312,3 +3312,27 @@ This preserves the distinction between **permissionless invocation** and **condi
 - The release public key and H_A identity still require an independently approved, externally pinned trust root. GOV-02/GOV-30 do not currently select or authorize it; the current Issue/V3 key must not be silently reused.
 - No seed spending condition, release key, algorithm, canonical encoding, H_A/H_N topology, ABI or deployment procedure is selected. If neither a ratified root nor a one-time release authority is approved, bootstrap remains blocked.
 - Aiken V3 remains the chosen ledger implementation direction; this section is design-only. No Aiken/Haskell/TypeScript source, ABI, key, workflow, branch, transaction, deployment or ledger change was made. PR #70 remains documentation-only, Draft and unmerged; Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
+
+
+### 10.42 — Exact Aiken stdlib primitive check for the release candidate (2026-12-27)
+
+**Classification:** READ-ONLY UPSTREAM SOURCE FEASIBILITY CHECK. This validates only the narrow language/library prerequisites for §10.41; it does not compile an IMMORTAL validator or select the G1 toolchain.
+
+The existing Reveal package pins Aiken compiler v1.1.22, Plutus V3 and aiken-lang/stdlib v3.1.0. I checked the exact upstream v3.1.0 source files rather than relying only on current/latest API documentation:
+
+- [stdlib v3.1.0 — lib/aiken/crypto.ak](https://raw.githubusercontent.com/aiken-lang/stdlib/v3.1.0/lib/aiken/crypto.ak) exports verify_ed25519_signature with a VerificationKey, message ByteArray and Signature, delegating to the Plutus Ed25519 verification builtin.
+- [stdlib v3.1.0 — lib/cardano/transaction.ak](https://raw.githubusercontent.com/aiken-lang/stdlib/v3.1.0/lib/cardano/transaction.ak) defines Transaction with inputs, reference_inputs, outputs, mint and extra_signatories; ScriptPurpose includes Mint(PolicyId) and Spend(OutputReference). It also represents the same transaction context to script handlers, with purpose-specific identity.
+- [stdlib compatibility matrix](https://github.com/aiken-lang/stdlib#compatibility) states that stdlib versions >=3.0.0 and <4.0.0 support Aiken >=v1.1.17 targeting Plutus V3. Therefore the repository's existing Reveal pair v1.1.22 / stdlib v3.1.0 is a compatible environment for experimenting with those primitives.
+
+**Implication for H_A Phase 1:** an Aiken mint handler can, at the primitive/API level, inspect the shared transaction's actual input references, mint Value and newly created outputs, while also verifying a supplied Ed25519 release signature over a message byte sequence. H_G and H_F mint handlers can independently inspect the same transaction context and enforce the companion token/output bindings. This supports the proposed separation: the release signature can be supplied as transaction data and verified by the scripts, rather than automatically requiring the release key to appear among the Cardano transaction signatories.
+
+**Important boundary:** this does not remove a separate seed-spending constraint. If the seed UTxO is key-locked, the ledger still requires that key's transaction signature to consume it. A permissionless-submit path needs an independently pinned seed-spending script/anti-replay condition that allows any eligible submitter when the valid release signature and exact bootstrap bundle are present. The same transaction context exposes the fields needed to check the bundle, but the exact helper script, parameterization, release encoding and policy still require design.
+
+This check establishes **primitive availability**, not protocol qualification:
+- no Aiken G1/H_A/seed validator has been written or compiled;
+- no exact release-message encoding, domain separator, signature vector or off-chain/on-chain golden vector has been selected;
+- no source provenance/release authority is approved by GOV-02/GOV-30;
+- no script hash, transaction size, CEK CPU/memory, ExUnits or ledger outcome has been measured;
+- the Aiken v1.1.22 / stdlib v3.1.0 pair is existing Reveal precedent, not yet an owner-approved G1 toolchain choice.
+
+**Disposition:** the signed-release + shared-context bootstrap is technically expressible at the documented Aiken/Plutus primitive level, subject to the separate seed-spending design. All deployment trust, permission, canonicalization and ledger-cost gates remain open. No source, ABI, key, workflow, branch, transaction, deployment or ledger change was made.
