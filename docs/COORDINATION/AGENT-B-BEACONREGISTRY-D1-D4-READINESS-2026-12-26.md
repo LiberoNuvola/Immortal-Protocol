@@ -2443,7 +2443,7 @@ The owner review of §10.31 accepted its documentation-level lifecycle and activ
 
 §10.30's Registry publication prototype must add a direct, named exact-Value preservation test. For each profile-specific RegistryPublish path:
 
-- Positive: the complete input Registry `Value` equals the complete continuing Ready Registry `Value`, subject only to any explicitly approved and separately accounted protocol rule; the Factory identity token remains quantity one in the continuing Registry.
+- Positive: the complete input Registry `Value` equals the complete continuing Ready Registry `Value` exactly, with no unapproved asset, lovelace or quantity delta; the Factory identity token remains quantity one in the continuing Registry.
 - Negative: reducing lovelace; removing or transferring the Factory identity NFT; changing any other asset quantity; adding an unexpected asset; duplicating or redirecting the continuing Registry output — all reject.
 - This is not satisfied by checking the datum fields, checking token presence only, or verifying only one expected output. The current Haskell V2 validator remains quarantined; no request to modify it is made here.
 
