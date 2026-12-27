@@ -2840,8 +2840,9 @@ Independent, governed deployment trust root
 ```
 
 - H_G and H_F are compiled independently against the exact H_A identity; neither is parameterized by the other's resulting hash.
-- H_G must require the unique H_A anchor reference token at the pinned H_A credential, verify the anchor datum's G1 identity matches its own executing script identity, and verify the actual companion Factory state against the anchored H_F identity/token/address.
-- H_F must require the same unique anchor reference, verify that its own executing identity matches the anchored H_F identity, and verify the actual companion G1 configuration state against the anchored H_G identity/token/address and active config commitment.
+**Bootstrap transaction (Phase 1):** H_G and H_F do not reference the H_A output being created in that same transaction. Their required `mint` bootstrap handlers inspect the shared transaction context and verify the H_A token in the mint map plus exactly one newly created H_A output at the pinned H_A credential, including its datum/namespace/identity commitment. H_A's mint handler symmetrically verifies the actual G1 and Factory token maps and outputs. All three mint purposes must execute; H_A-only minting with G1/Factory-shaped ordinary outputs is insufficient.
+
+**Every later transition (Phase 2):** H_G and H_F require exactly one reference input carrying the already-existing H_A token at the pinned H_A credential. Each checks the anchor datum, its own identity against the corresponding anchored identity, and the actual companion G1/Factory state against the other anchored identity/token/address.
 - `UpdateProfilePolicy` must consume and continue both authenticated G1 and Factory predecessors in the same transaction. Both state validators must check the same namespace, anchor, successor policy/version and companion outputs; the Factory identity and `lastRound` remain unchanged. A G1-only or Factory-only update is invalid.
 - `OpenRound` consumes the single Factory predecessor and authenticates the current G1 configuration through its anchored token/state; it uses the one shared namespace cursor and the selected per-round profile policy.
 - `H_R` and profile verifiers `H_B1/H_B2/H_B3` are compiled only after the canonical Factory/anchor identities are derived. All Registry, ticket MintPolicy, PrizeValidator, SyncBeacon and off-chain selectors must resolve the same approved deployment identity and RoundBinding.
@@ -3068,16 +3069,16 @@ The initial transaction must satisfy all of the following together:
 3. Exactly one anchor output is created at the exact H_A script credential/address. It contains exactly one `T_A`; its inline datum (or fully resolved and hash-checked datum if that representation is later approved) binds the exact network, namespace, schema/version and the approved H_G/H_F identities/parameters.
 4. Exactly one initial G1 configuration state and one initial Factory state are created. Their actual payment credentials, actual token policy/name/quantity, actual datum and namespace commitments must match the identities recorded in the anchor and the approved deployment evidence.
 5. The H_G and H_F state-token mint maps must each satisfy their own exact bootstrap predicate. A fake ordinary output with a copied datum, a token under an alternate policy, the correct token at the wrong credential, duplicated role states or an unexpected token name rejects.
-6. Each G1/Factory bootstrap mint handler verifies the same H_A output in the **same bootstrap transaction** and checks that its own executing identity and the companion state match the anchored commitment. H_A's mint handler symmetrically checks the actual G1/Factory outputs and tokens. No handler may accept an identity found only in an untrusted datum without matching the real Value and output credential.
+6. The G1 and Factory bootstrap `mint` purposes are mandatory and must execute in this transaction. Each inspects the shared transaction context and verifies the H_A token in the mint map plus exactly one matching H_A output at the pinned credential, including its datum commitment. The H_A mint handler independently inspects the same context and verifies the actual G1 configuration and Factory state outputs/tokens. H_A, H_G and H_F cross-check the atomic bootstrap through the transaction's mint map and outputs, **not through a reference input to the newly created H_A output**. H_A's output cannot be a reference input until a later transaction.
 7. Bootstrap must create no second Factory cursor or competing G1/Factory state for the same authorized namespace. The exact initial configuration and cursor values must match the approved genesis manifest.
 
 Because H_A, H_G and H_F are separate identities, the bootstrap transaction must invoke each relevant minting predicate; H_A merely seeing output-shaped data is not a substitute for the H_G/H_F policy predicates. Conversely, the presence of G1/Factory tokens does not authenticate H_A unless the exact pinned H_A predicate and output are also present.
 
 If H_A uses a multi-purpose validator for its anchor NFT, its minting-policy ID and spending credential share the same script hash as documented by Aiken. Its spend handler must reject all spends/replacements of the anchor UTxO, and its mint handler must reject subsequent mint/burn/transfer attempts. The anchor must remain quantity one at the canonical H_A output. The exact implementation still needs a compile/ledger test; this document does not approve that handler arrangement as the final ABI.
 
-**HA-REF — immutable anchor consumption**
+**HA-REF — immutable anchor consumption (Phase 2 and later)**
 
-Every G1, Factory and downstream consumer that relies on deployment identity must locate exactly one reference input satisfying all of:
+Only after the bootstrap transaction has created and ledger-materialized the anchor UTxO may a later transaction include it as a reference input. The transaction that creates H_A must validate it through the H_A/G1/Factory mint maps and newly created outputs; a new output cannot simultaneously be an input or reference input of that same transaction. Every later G1, Factory and downstream consumer that relies on deployment identity must locate exactly one reference input satisfying all of:
 
 - exact H_A payment script credential;
 - exact `T_A` policy/name and quantity one;
@@ -3226,3 +3227,46 @@ Before any production topology decision, specify how a new deployment generation
 - The current Reveal/Pyth Aiken packages remain isolated prototypes. No G1 source package, validator, token identity or ABI is created by this section.
 - Aiken V3 remains the sole ledger implementation direction. Haskell source is diagnostic only; no Haskell patch is requested.
 - No Aiken/Haskell/TypeScript source, ABI, token, key, workflow, branch topology, wallet, transaction, deployment or ledger change was made. PR #70 remains documentation-only, Draft and unmerged; Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
+
+
+### 10.40 — Owner correction: H_A bootstrap is mint/output validation; reference input begins later (2026-12-27)
+
+**Classification:** OWNER-REVIEWED TRANSACTION-TOPOLOGY CORRECTION. This section records owner review [#8121716030](https://github.com/LiberoNuvola/Immortal-Protocol/pull/70#issuecomment-8121716030). It clarifies §10.37 and §10.39 without changing their trust model or approving an ABI.
+
+Cardano's eUTxO transaction context distinguishes existing inputs/reference inputs from outputs created by the current transaction. A transaction cannot reference an output that it is creating. See [Cardano — Transactions](https://developers.cardano.org/docs/developers/curriculum/fundamentals/core-concepts/transactions/), [CIP-0031 — Reference inputs](https://cips.cardano.org/cip/CIP-0031), and [Cardano — Transaction context](https://developers.cardano.org/docs/developers/onboarding/lectures/intermediate/transaction-context/).
+
+The H_A protocol must therefore have two explicit validation phases.
+
+#### Phase 1 — initial atomic bootstrap transaction
+
+At this point H_A does not yet exist as a reference UTxO:
+
+1. Consume the exact precommitted bootstrap seed and satisfy its actual spending/authorization condition.
+2. Execute the H_A `mint` handler; mint exactly one anchor token under the H_A policy and create exactly one H_A output at the pinned H_A script credential with the exact datum commitment.
+3. Execute the G1 configuration `mint` handler under H_G and the Factory state `mint` handler under H_F. These state-thread/role-token mints are mandatory: the corresponding mint purposes must run in this transaction.
+4. Each of the H_A, H_G and H_F mint handlers inspects the same transaction context. H_G/H_F validate the H_A token in the mint map and exactly one H_A output at the pinned credential, including the datum/network/namespace/identity commitment. H_A independently validates the actual G1 configuration and Factory outputs, tokens, credentials, values and datums.
+5. All three handlers compare the same namespace and deployment commitments. Complete own-policy mint maps are checked; extra asset names, wrong quantities, duplicate outputs, missing counterpart tokens, fake script-address outputs and mismatched datum commitments reject.
+
+Thus the cross-binding is established by **same-transaction mint and output inspection**. A validator's presence of output-shaped data alone is not enough; the H_G/H_F minting predicates must execute. The bootstrap transaction must not attempt to include its newly created H_A output as a reference input.
+
+#### Phase 2 — all subsequent transitions
+
+Once the bootstrap transaction is accepted and the H_A output exists in the UTxO set:
+
+- H_A's spend handler rejects spending/replacement, preserving the anchor state.
+- G1, Factory and consumers may require exactly one reference input with the pinned H_A token at the pinned H_A credential.
+- Each validates the anchor datum and token, its own identity, its companion identity/state, network and namespace. Missing, stale, duplicate or alternate anchor references fail closed.
+- `UpdateProfilePolicy` still updates G1 and Factory predecessors atomically; `OpenRound` still uses the one Factory cursor and the current G1 configuration.
+
+#### Required two-phase vectors
+
+| ID | Vector | Required result |
+|---|---|---|
+| HA-BOOT-PH1-01 | Positive bootstrap: seed consumed, H_A/H_G/H_F mint handlers all execute, one anchor/G1/Factory token and output each, common identity commitment | Accept |
+| HA-BOOT-PH1-02 | H_A token minted but output absent, duplicated, at the wrong credential or with a mismatched datum | Reject |
+| HA-BOOT-PH1-03 | G1 or Factory state token/output absent, duplicated, wrong address/value/datum or wrong identity | Reject |
+| HA-BOOT-PH1-04 | Only H_A mint handler executes while fake G1/Factory-shaped ordinary outputs are present | Reject |
+| HA-BOOT-PH1-05 | Bootstrap attempts to use the newly created H_A output as a reference input | Invalid transaction construction; must not be a positive fixture |
+| HA-BOOT-PH2-01 | Later G1/Factory transition omits H_A reference or uses stale/duplicate/wrong-namespace anchor | Reject |
+
+**Disposition:** the candidate remains H_A-first for feasibility, with H_N as challenger. The two-phase distinction is now mandatory in any future Aiken design/test: bootstrap uses all three mint purposes plus same-transaction output checks; only later transitions use H_A as a reference input. Exact contexts, Aiken serialization, script hashes, resource cost and ledger proof remain OPEN. No source, ABI, key, workflow, branch, transaction, deployment or ledger change was made.
