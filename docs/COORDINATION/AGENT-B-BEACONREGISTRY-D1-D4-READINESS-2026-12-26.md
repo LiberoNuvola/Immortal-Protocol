@@ -2678,3 +2678,97 @@ Aiken unit tests and compilation are necessary but not sufficient. A successful 
 - No Haskell source change is planned for G1-DEL-01. Haskell findings remain diagnostic only.
 - No Aiken source, ABI, token identity, workflow, branch topology, wallet, transaction, deployment or ledger state was changed. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
 
+
+### 10.36 — Owner follow-up: canonical pre-Voting delegation order and deployment-pinned G1 root (2026-12-27)
+
+**Classification:** DESIGN/ACCEPTANCE REFINEMENT. This section records the two subsequent owner reviews [#8113698536](https://github.com/LiberoNuvola/Immortal-Protocol/pull/70#issuecomment-8113698536) and [#8113771608](https://github.com/LiberoNuvola/Immortal-Protocol/pull/70#issuecomment-8113771608). It refines §§10.32–10.35 without selecting an Aiken ABI, seed, token encoding, script hash, proof system or deployment mechanism.
+
+#### A. G1-DEL-01 requires a real pre-Voting canonical event, not a timestamp-only edit
+
+A valid delegation fixture must be placed in the canonical event history **after the proposal exists but before the event that opens Voting**. Its predecessor must be the actual immediately preceding canonical event in that history (for example, the terminal CommunityReview event when that is the lifecycle predecessor). It must not retain the current `gov-vote-open` predecessor or remain after the Voting-open event in the replay list.
+
+The acceptance fixture must therefore change all three linked dimensions together:
+
+1. **Canonical list order:** the delegation event is replayed before the typed `VotingOpened` transition.
+2. **Predecessor identity:** the delegation points to the real preceding proposal/lifecycle event, not to the future Voting-open event.
+3. **Strict time:** `eventTimestamp < T_v`; equality is not before the snapshot.
+
+Changing only the timestamp while preserving the old predecessor and list position is not a valid correction. The canonical chain currently enforces non-decreasing timestamps, so that edit would create a history-order conflict rather than test a genuine pre-Voting transition. The future Aiken state design must serialize pre-snapshot delegation updates against the same proposal predecessor consumed by `VotingOpened`; a stale competing update cannot mutate the frozen state after the snapshot transition wins.
+
+**Required positive sequence:**
+
+`ProposalSubmitted (no authoritative snapshot) → CommunityReview/lifecycle predecessor → valid pre-T_v delegation update(s) → typed VotingOpened(T_v, authenticated snapshot evidence) → vote`
+
+At VotingOpened, the actual delegation state effective strictly before T_v and the complete eligible PRE snapshot are frozen together. Subsequent vote weights and quorum calculations consume only that frozen SnapshotState. A proposal-submission snapshot must not be silently reused as the Voting-start snapshot.
+
+**Required negative twins:**
+
+- the same delegation event at exactly T_v rejects;
+- a delegation at or after T_v rejects for the active proposal even if the source has not yet voted;
+- a late revoke/redelegate/transfer cannot change the active SnapshotState;
+- a positive fixture with the old `gov-vote-open` predecessor or post-Voting list placement must not be accepted as “pre-Voting”;
+- retain the separate “delegator already voted” negative case because it proves the no-double-vote rule, not the snapshot cutoff;
+- generic `StatusChanged → Voting` without typed snapshot evidence rejects, as do missing, stale, wrong-proposal, wrong-network, wrong-point or wrong-ruleset snapshot inputs.
+
+The exact snapshot payload/state representation remains unselected, but the transition must bind one proposal, one network, the exact T_v/ledger point and finality rule, the PRE asset identity, the complete snapshot commitment and the applicable ruleset.
+
+**Implementation direction:** this is an Aiken V3 acceptance requirement. The Haskell model/test files identified in §§10.32–10.34 remain diagnostic inventory only; this comment does not authorize or request a Haskell patch. No current Aiken Governance verifier or SnapshotState exists in the inspected tree.
+
+#### B. G1 uniqueness means one deployment-pinned identity per authorized namespace
+
+The existing `GenesisCarrierMintPolicy.hs` is not a sufficient G1 root. It consumes a caller-supplied seed reference and mints one configured token under the policy ID derived from that seed. The companion `GenesisRegimeCarrier.hs` reads carrier policy/name from its datum and does not independently pin the canonical expected identity. Consequently, the existing mechanic establishes at most **one-shot-per-policy/seed**. A different seed can derive another policy ID and another self-declared carrier; token quantity one under its own policy does not prove that the token is the canonical G1 root.
+
+Do not reuse this as proof of global or namespace-canonical authority. The required uniqueness scope is one authorized network/deployment namespace, not one universal state across every independent deployment.
+
+Before permissionless bootstrap, an **independently fixed deployment trust root** must commit to the exact seed reference and the resulting G1 identity. The deployment record/release process that fixes this trust root is itself an open trust-assumption and reproducibility question; a caller-selected seed, mutable datum, environment variable, untrusted address or self-declared policy ID cannot establish it. The canonical identity to be fixed includes, at minimum:
+
+- exact network and logical deployment namespace;
+- exact seed TxOutRef and the derived G1 verifier/policy identity;
+- exact configuration-token policy/name and quantity-one rule;
+- exact G1 script credential/address;
+- exact Factory identity expected for the namespace;
+- the initial configuration identity/version and allowed-profile policy.
+
+The same pinned G1 identity must be checked by the Factory and by every consumer that can accept an active configuration or round. A datum claiming a policy ID is not a substitute for checking the actual token and canonical script credential.
+
+#### C. Acyclic build/bootstrap graph — candidate to evaluate, not selected
+
+One possible dependency order that avoids a compile-time hash cycle is:
+
+| Stage | Candidate dependency | Required property |
+|---|---|---|
+| 1 | Deployment-authorized seed reference + fixed G1 token-name/network/namespace commitments → derive `H_G` | `H_G` is determined independently of `H_F`; the derived identity is pinned by the deployment trust root before bootstrap is permissionlessly submitted. |
+| 2 | Compile Factory `H_F` with the exact `H_G` policy ID and G1 token name pinned | Factory code cannot accept an arbitrary caller/datum-selected G1 verifier. |
+| 3 | Compile Registry `H_R` and the profile-specific `H_B1/H_B2/H_B3` consumers against the exact Factory identity and shared namespace contract | All consumers resolve one Factory/G1 identity and one round cursor; no profile-specific duplicate Factory cursor. Exact parameters/which hashes require each other remain open. |
+| 4 | One-shot bootstrap transaction creates the initial G1 configuration state and the single Factory state atomically | G1-side and Factory-side predicates cross-check the actual companion token/output identities, network, namespace, addresses/credentials and initial configuration/Factory commitments. The seed is consumed once and supplies no continuing authority. |
+| 5 | `UpdateProfilePolicy` consumes and continues both authenticated state predecessors in one transaction | Both validators agree on the same namespace and successor; the G1 verifier/policy identity and Factory identity remain fixed; `H_F` and `lastRound` remain unchanged; only the canonical policy/config version and its committed content advance. |
+| 6 | `OpenRound` consumes the current Factory state and authenticates the current G1 configuration state | It rejects stale, duplicate, copied, wrong-namespace or alternate G1 states and selects only a profile allowed by the current canonical policy. |
+
+This graph is a **candidate for detailed Aiken/ledger feasibility review**, not an approved topology. In particular, the exact bootstrap transaction predicates, state-output cross-reference representation, G1 successor proof, namespace identity, and consumer parameterization must be worked through without introducing a hash cycle. It is not yet demonstrated that the candidate compiles or fits Cardano transaction/ExUnits limits.
+
+The essential invariant is bilateral: a genuine G1 state must identify the authorized Factory for its namespace, and the Factory must pin and verify the genuine G1 state identity. Neither side may trust a datum-supplied identity that the other side does not independently enforce.
+
+#### D. Minimum adversarial bootstrap and identity tests
+
+| ID | Adversarial input | Required result |
+|---|---|---|
+| G1-ROOT-01 | Alternate seed creates a different internally one-shot G1 policy | Reject as canonical; only the deployment-pinned G1 identity is accepted by the canonical Factory. |
+| G1-ROOT-02 | Config-like datum has no authentic pinned G1 token, or token is under the wrong policy/name | Reject. |
+| G1-ROOT-03 | Genuine-looking token is at the wrong script credential/address; or counterfeit datum is at the right address without the token | Reject both cases. |
+| G1-ROOT-04 | G1 token quantity is not exactly one; duplicate current config states exist; or predecessor is stale/spent | Reject. |
+| G1-ROOT-05 | G1 and Factory states disagree on network, namespace, version, Factory identity or cross-bound output identity | Reject bootstrap/update/open. |
+| G1-ROOT-06 | Second bootstrap uses another seed or second Factory identity to claim the same authorized namespace | Reject; the namespace trust root must admit only its pinned identity. |
+| G1-ROOT-07 | Registry, ticket MintPolicy, PrizeValidator, SyncBeacon or an off-chain selector points to an alternate G1/Factory identity | Reject; all consumers must pin the same root. |
+| G1-ROOT-08 | `UpdateProfilePolicy` continues only one of the paired states, changes Factory identity/cursor, skips a version, uses a stale predecessor or mismatches the companion successor | Reject atomically. |
+| G1-ROOT-09 | `OpenRound` uses a copied datum, stale config, duplicate token-bearing state or wrong-namespace G1 reference | Reject. |
+
+These tests supplement, and do not replace, the Registry full-Value conservation vectors in §10.32.G.1 and the profile/consumer parity vectors in §10.30. In particular, every active Registry, ticket-mint, PrizeValidator, SyncBeacon and TypeScript/relayer selector must resolve the exact deployment-pinned G1/Factory identity; an alternate but internally consistent token is still noncanonical.
+
+#### E. Disposition
+
+- G1-DEL-01 acceptance now explicitly requires a genuinely pre-Voting canonical event position, correct predecessor and strict timestamp ordering. A timestamp-only adjustment is insufficient.
+- The existing Genesis carrier is a cautionary precedent for one-shot-per-seed, not an available G1 trust root.
+- The `H_G → H_F → H_R/H_Bx` order is an acyclic candidate for evaluation only. Bilateral bootstrap binding and pinned deployment identity are mandatory properties; no seed, token name, address, script hash, ABI or proof system is selected.
+- PRE census completeness, voter credential/representation binding, exact voting-start ledger point/finality, canonical GOV lifecycle, G1 configuration state, consumer parity, Aiken script hashes, transaction size and ledger evidence remain unimplemented or unqualified.
+- Aiken V3 remains the sole implementation direction for the ledger path. No Haskell source change is authorized or planned by this section.
+- No Aiken/Haskell/TypeScript source, ABI, token identity, workflow, branch topology, wallet, transaction, deployment or ledger change was made. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
