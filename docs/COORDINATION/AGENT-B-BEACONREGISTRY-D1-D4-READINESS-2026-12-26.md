@@ -2561,3 +2561,54 @@ Minimum negative twins: generic StatusChanged-to-Voting shortcut; missing/empty/
 - The model correction remains **NOT IMPLEMENTED**. No Aiken governance verifier exists in the inspected source baseline; Haskell model fixes would not establish Cardano authority or PRE-census completeness.
 - No source, ABI, workflow, branch topology, wallet, transaction, deployment or ledger change is authorized by this section. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
 
+### 10.34 — Aiken V3 implementation boundary; Haskell governance remains diagnostic reference only (2026-12-27)
+
+**Classification:** ARCHITECTURE ALIGNMENT / IMPLEMENTATION-BOUNDARY CLARIFICATION. This section reconciles §§10.32–10.33 with the established implementation direction: Aiken V3 is the primary on-chain implementation path. The Haskell governance code inspected above is evidence of a current reference-model defect, not an instruction to start a parallel Haskell implementation or to move the protocol back to Haskell.
+
+#### A. No Haskell implementation handoff
+
+The Haskell files and Cabal suites named in §10.33 are a read-only impact inventory used to establish exactly why the current model/test results cannot be treated as GOV-14/GOV-17 conformance. They are **not an approved write allowlist**.
+
+- Do not patch `IMMORTAL/governance/*.hs`, Plutus Haskell validators, Haskell serialization or Cabal test behavior as the implementation of G1-DEL-01.
+- Do not make Haskell output, Haskell suite GREEN or a corrected Haskell projection the authority for Cardano governance.
+- Preserve the source-backed finding: the current model accepts a delegation at Voting start and after Voting start, while the frozen rule requires it to be strictly before the snapshot.
+- GOV-14/GOV-17/GOV-18 remain the normative source. Haskell is useful only as a diagnostic/differential reference until a separately approved retirement or reconciliation decision says otherwise.
+
+#### B. Aiken V3 is the only implementation target for the ledger path
+
+The inspected source baseline contains no Aiken governance snapshot/delegation state machine, no Cardano governance validator and no governance state carrier in the Plutus export set. The existing Aiken V3 Reveal/SyncBeacon candidate is not a governance implementation and must not be modified or treated as one.
+
+The next Aiken design must represent, without silently changing the frozen GOV rules:
+
+1. **Proposal before vote:** there is no authoritative voting snapshot yet. Proposal creation must not install a caller-supplied future PRE denominator as trusted state.
+2. **Pre-snapshot delegation:** a valid delegation relation may be committed before T_v. Its source/recipient identity and authority must eventually be proven; structural validity alone is not credential authority.
+3. **VotingOpened:** one exact transition freezes the complete eligible PRE snapshot, the direct delegation state effective strictly before T_v, the proposal/ruleset identity and the exact Cardano point/time binding.
+4. **Vote:** every vote uses only that frozen state; each eligible representation is counted once; delegated weight cannot be cast directly by its source or redelegated onward.
+5. **Post-snapshot immutability:** no delegation, revocation, transfer or replacement can change the active proposal's voting weights or representation.
+6. **GOV lifecycle:** voting close, challenge/finality, decision finalization, adoption, application conformance and canonicalization remain distinct. A successful vote does not activate the Factory policy by itself.
+
+The PRE completeness/credential proof boundary remains separate from the Aiken state transition. The validator must not treat a supplied list, Merkle root without completeness proof, indexer answer, Haskell replay or off-chain signature as proof that the entire eligible PRE population was included.
+
+#### C. Aiken acceptance gates — implementation does not start from the Haskell tests
+
+Before a ledger implementation can be claimed, the Aiken V3 design must identify and then test:
+
+- a unique proposal/snapshot state identity and immutable predecessor chain;
+- a typed VotingOpened transition whose public inputs bind proposal, network, exact voting-start point, PRE asset identity, snapshot commitment and ruleset;
+- an independently justified complete PRE census and credential/representation binding;
+- pre-T_v delegation authorization and structural validity, plus snapshot membership at freeze;
+- strict rejection at T_v and after T_v, including stale competing transactions against the same predecessor;
+- exact-once weight conservation, duplicate votes, delegator direct-vote rejection, no recursive delegation and abstention semantics;
+- invalid/missing/stale/replayed/contradictory proof rejection, with no silent fallback to a weaker denominator;
+- GOV-18 lifecycle separation and prevention of generic status shortcuts;
+- compiled Aiken V3 script hashes, canonical serialization vectors, CEK/CPU/memory, reference inputs and transaction bytes under the 16,384-byte limit, plus positive and negative local-ledger submissions.
+
+Haskell fixtures may be retained as historical regression observations, but their currently accepted late-delegation scenarios must be labelled **known normative mismatch**, not a passing acceptance oracle. The Aiken test vectors must be derived from GOV-14/GOV-17/GOV-18, and independent ledger evidence must decide whether the implementation meets them.
+
+#### D. Disposition
+
+- §10.33's Haskell source inventory is diagnostic only; **no Haskell write is authorized or planned by this G1 correction path**.
+- Aiken V3 governance snapshot/delegation implementation remains **NOT PRESENT / NOT IMPLEMENTED / NOT QUALIFIED** in the inspected repository.
+- G1-DEL-01 remains a confirmed reference-model defect and a required Aiken acceptance property; fixing it does not close PRE census completeness, actor/credential identity, governance finality or canonical ApplicationConfig authenticity.
+- No Aiken/Haskell/TypeScript source, ABI, validator, token identity, workflow, branch topology, wallet, transaction, deployment or ledger change was made. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
+
