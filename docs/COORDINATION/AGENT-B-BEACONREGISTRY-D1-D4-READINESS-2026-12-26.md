@@ -3336,3 +3336,156 @@ This check establishes **primitive availability**, not protocol qualification:
 - the Aiken v1.1.22 / stdlib v3.1.0 pair is existing Reveal precedent, not yet an owner-approved G1 toolchain choice.
 
 **Disposition:** the signed-release + shared-context bootstrap is technically expressible at the documented Aiken/Plutus primitive level, subject to the separate seed-spending design. All deployment trust, permission, canonicalization and ledger-cost gates remain open. No source, ABI, key, workflow, branch, transaction, deployment or ledger change was made.
+
+
+### 10.43 — Agent A review: non-circular H_S seed-spend and complete H_G / T_G lifecycle (2026-12-27)
+
+**Classification:** AGENT A DESIGN REVIEW / ACCEPTANCE REFINEMENT. This section records [PR #70 comment 8121916831](https://github.com/LiberoNuvola/Immortal-Protocol/pull/70#issuecomment-8121916831) and continues the §10.41 permissionless-bootstrap feasibility analysis. These are engineering review proposals, not owner adoption, normative amendments, topology selection or source authorization.
+
+#### A. H_G / T_G lifecycle predicates must be as explicit as Factory / STT
+
+§10.30 specifies the Factory state-thread lifecycle: exact one-time bootstrap issuance, full own-policy mint-map checking, no later unintended round-token minting/burning, and exactly one continuing Factory STT at the canonical Factory credential. G1 state token `T_G` needs the same precision. The Anchor NFT's immutability is not a substitute for the G1 state token's own issuance and continuity rules.
+
+Use abstract `P_G` for the policy ID of `T_G` and `C_G` for the canonical G1 state credential. If H_G is a single Aiken multi-purpose validator whose `mint` and `spend` handlers share one hash, then `P_G = C_G)'s script hash. If minting policy and spending validator are separate, the Anchor/deployment record and every predicate must pin **both** `P_G` and `C_G); do not infer equality.
+
+**TG-BOOT — exactly one initial state token**
+
+During the authorized atomic bootstrap transaction:
+
+1. The H_G bootstrap `mint` purpose executes and the complete mint map under `P_G` contains exactly one asset name, the pinned `T_G`, with quantity `+1`.
+2. No other asset name under `P_G` may be minted or burned in that transaction. Duplicate quantities, a second config token/name, any negative quantity or unexpected own-policy asset rejects.
+3. Exactly one G1 state output exists at the exact pinned `C_G` payment credential/address. It contains exactly one unit of `T_G`, with the exact authorized initial configuration commitment/version and namespace.
+4. The actual output credential, token policy/name/quantity and datum must match the release commitment and the same H_A/H_G/H_F bootstrap bundle. A copied datum, correct-looking address without `T_G`, token under another policy, or correct token at the wrong credential rejects.
+
+**TG-MINT-LOCK — no post-bootstrap re-issuance or destruction**
+
+After the exact seed has been consumed and the single `T_G` issued:
+
+- Every later mint/burn attempt under `P_G` must reject. The one-time Bootstrap mint branch can succeed only when the exact designated seed input and valid release commitment are present; the consumed seed can never satisfy it again.
+- The complete own-policy mint map must be checked, not just the presence/quantity of the expected `T_G`. No second `T_G`, alternate name under `P_G`, quantity increase, burn, replacement token or policy-map side asset is permitted.
+- Any attempted burn of `T_G` invokes the relevant minting policy and must fail; any attempted additional mint likewise fails. The anchor's own NFT rule does not enforce this G1 policy rule.
+
+This is a lifecycle invariant for the specific G1 deployment identity; it is not permission for a generic administrator or release signer to mint future configuration identities.
+
+**TG-CONTINUITY — every G1 state transition conserves the authentic state identity**
+
+For every G1 configuration-state spending transition (including a future canonical policy/version update):
+
+1. Consume exactly one authentic predecessor input at `C_G` carrying exactly one `T_G` under `P_G`.
+2. Reject a missing, duplicated, stale, wrong-namespace or wrong-policy predecessor; reject more than one candidate G1 state input or any counterfeit token/datum/address combination.
+3. Create exactly one canonical continuation output at `C_G`, carrying exactly one unit of the same `T_G` under the same `P_G`. No other output may carry `T_G`.
+4. Preserve the namespace, deployment/anchor identity, Factory identity, configuration schema and state-thread identity. Only the fields explicitly permitted by the relevant G1 transition may change (for example the adopted application policy commitment/version after its full governance gate).
+5. The transaction mint map under `P_G` must be zero for ordinary configuration transitions: no mint, burn, replacement name or extra own-policy asset. The G1 spending validator verifies the exact input and output Values/credentials and the unique continuation.
+6. Where the G1 transition also requires a paired Factory successor (e.g. `UpdateProfilePolicy`), consume exactly one authentic Factory predecessor and create exactly one matching Factory continuation in the same transaction. Both scripts validate the same anchor, namespace and configuration successor. A G1-only or Factory-only transition fails.
+
+The exact ADA/reserve Value policy for the G1 state UTxO is still to be specified. This section requires exact `T_G` identity/quantity/location conservation and does not silently select whether unrelated assets or a bounded ADA delta are allowed in the state Value.
+
+**Reference-only G1 reads:** `OpenRound` may read the current G1 config as a reference input rather than consume it. That does not create a G1 continuation; it must still require exactly one authentic `T_G` at `C_G`, the pinned `P_G`, correct datum and current configuration commitment. The Factory predecessor remains the sole shared round cursor. Reference reads must not weaken the G1 state-thread spending predicates.
+
+**Required G1 vectors**
+
+| ID | Adversarial/positive vector | Required result |
+|---|---|---|
+| TG-01 | Bootstrap mints exactly one `T_G` under `P_G` and creates one canonical `C_G` output | Accept |
+| TG-02 | Bootstrap omits `T_G`, uses wrong policy/name/credential, quantity 0 or 2, or creates duplicate G1 outputs | Reject |
+| TG-03 | Bootstrap own-policy mint map contains another asset name, duplicate mint, extra quantity or burn | Reject |
+| TG-04 | Post-bootstrap attempt to remint `T_G`, mint another G1 identity/name or mint an extra own-policy asset | Reject |
+| TG-05 | Post-bootstrap attempt to burn `T_G` or replace it with a different token identity | Reject |
+| TG-06 | G1 state transition omits the continuation, creates two continuations, moves `T_G` to another credential or duplicates it in another output | Reject |
+| TG-07 | G1 continuation carries wrong policy/name/quantity or changes the namespace/anchor/Factory identity | Reject |
+| TG-08 | Ordinary G1 transition has nonzero mint/burn under `P_G` | Reject |
+| TG-09 | Reference-only OpenRound sees missing, duplicate, stale, wrong-namespace or wrong-policy `T_G` state | Reject |
+| TG-10 | G1 policy update consumes/continues authentic G1 and Factory predecessors atomically, conserving both `T_G` and Factory STT | Accept if the governance/configuration successor independently passes |
+| TG-11 | G1 update competes with OpenRound from the same Factory predecessor, or two G1 updates compete from the same G1 predecessor | At most one consumes each canonical predecessor; loser is stale/conflicting |
+
+#### B. Permissionless seed-spending validator H_S — break the seed-address / TxOutRef cycle
+
+§10.41 correctly identifies that a conventional key-locked seed makes the key holder the exclusive transaction submitter. A release signature alone does not remove that ledger spending condition. A script-locked seed could let any eligible submitter invoke the bootstrap, but its dependency graph must avoid a subtle self-reference.
+
+**Do not parameterize H_S by the exact TxOutRef of the seed UTxO if that UTxO is locked at H_S's own script address.** The dependency would be circular:
+
+`H_S hash → seed output address → seed TxOutRef → H_S parameter → H_S hash`.
+
+That cycle must be avoided, not solved by an off-chain order-of-operations claim.
+
+**Candidate H_S construction without that cycle:**
+
+- Derive H_S from an independently approved, purpose-bound release verification key plus fixed network, namespace and deployment-generation commitments. H_S does **not** contain the future seed TxOutRef, H_A hash, H_G hash or H_F hash as compile-time parameters.
+- Materialize the exact seed UTxO at the already-derived H_S script credential. Its TxOutRef is known only after that funding transaction is accepted. Funding/materializing this output does not itself authorize a G1/Factory deployment.
+- The approved deployment trust record then pins the actual seed TxOutRef and H_S artifact/hash for that network/namespace/generation. The one-time release commitment binds that exact TxOutRef.
+- Derive H_A using the now-known exact seed TxOutRef and release verification key. Then derive H_G/H_F against H_A and H_R/H_Bx against the exact Factory/anchor identities.
+- At spend time, H_S obtains its own spending input reference from the actual `Spend(OutputReference)` purpose/context and requires it to equal the seed TxOutRef committed in the signed release message. H_S verifies the one-time release signature under its fixed purpose-bound key and checks the signed network/namespace/generation/domain. A different seed output at the same H_S address cannot satisfy a release signed for the pinned TxOutRef.
+- H_A/H_G/H_F mint purposes independently verify the same release commitment and same-transaction bootstrap output/mint bundle under §§10.40–10.41. H_S need not be parameterized by the resulting H_A/H_G/H_F identities; those identities are authenticated by the signed release commitment and checked by their own on-chain predicates.
+- The release signer is not an input witness or transaction submitter by default. Any eligible submitter can supply the signed commitment, spend the exact H_S-locked seed, attach the three mint purposes and fund the transaction. The seed is spent once, preventing replay.
+
+**Candidate dependency order**
+
+```text
+Independent deployment root R_D
+  (pins H_S source/artifact, release key, network, namespace, generation)
+                    |
+                    v
+        derive H_S (no seed TxOutRef parameter)
+                    |
+                    v
+      fund exact seed UTxO at H_S address
+                    |
+                    v
+          obtain/pin seed TxOutRef
+                    |
+                    v
+      derive H_A(seed TxOutRef, release key)
+                    |
+                    v
+            derive H_G / H_F
+                    |
+                    v
+             derive H_R / H_Bx
+                    |
+                    v
+      sign exact one-time release commitment
+                    |
+                    v
+     permissionless submitter spends seed:
+       H_S spend + H_A/H_G/H_F mint
+```
+
+The signature is produced only after the final H_A/H_G/H_F hashes and all initial configuration commitments are known. H_S verifies the message using the fixed public key; the message includes its own input TxOutRef, so H_S does not need to hard-code the reference into its own hash. This yields a non-circular candidate graph, but only if R_D independently pins H_S and its purpose-bound key before relying participants accept it.
+
+**Critical limitation:** this is not yet a complete trust-root solution. H_S still requires an externally approved/pinned source, compiler/parameters/hash and release key; otherwise an alternate H_S/key can host another seed and claim a parallel deployment. H_S does not create canonicality by being a script. The canonical deployment record must identify one H_S and one exact seed TxOutRef per authorized namespace/generation, and all Factory/Registry consumers must reject alternate roots.
+
+**Exact H_S predicates**
+
+1. The spending input's actual TxOutRef equals the one signed into the one-time release commitment; no different input/seed may be substituted.
+2. The release signature is valid under the public key pinned in H_S; the message uses an explicit domain separator and exact network, namespace, generation and release ID.
+3. The same signed commitment binds H_A, H_G/H_F script/policy identities, G1 configuration token, Factory STT, initial canonical config and exact source/compiler/parameter/artifact digests.
+4. H_S rejects a wrong domain, network, namespace, generation, TxOutRef, expiry/replay state or non-canonical/ambiguous signed message.
+5. The bootstrap transaction contains exactly the H_A/G1/Factory mint and output bundle committed by the release. H_A/H_G/H_F purposes must all execute and independently enforce their own complete mint maps and exact outputs under §10.40.
+6. A second attempt cannot spend the same seed UTxO; a different seed TxOutRef cannot reuse the signature. A second release/bootstrap for the same namespace/generation is rejected by the externally pinned deployment registry/record and the single canonical Factory identity.
+7. No key-controlled seed owner signature is required from the release signer for the candidate permissionless-submit path. If the seed lock requires such a witness, classify the design as exclusive-submitter, not permissionless.
+
+A script-locked seed does not remove the need for the initial seed funding transaction, an independently fixed H_S source and a governed R_D. It only separates the one-time release authorization from the bootstrap submitter.
+
+#### C. Minimal acceptance and falsification sequence before any implementation handoff
+
+The combined H_S/H_A/H_G/H_F candidate must pass the following in a minimal isolated Aiken V3 feasibility harness before any source topology or ABI is selected:
+
+1. Deterministic H_S compilation from its approved source/key/network/namespace/generation parameters; repeat build reproduces its exact script hash.
+2. Seed output is created at H_S address; exact TxOutRef is recorded; H_A compilation with that reference reproduces the pinned H_A hash without a dependency cycle.
+3. H_G/H_F and downstream hash graph reproduces exactly from pinned sources/parameters.
+4. Off-chain release builder and on-chain Aiken verification share one canonical encoding/domain; golden vectors cover valid signature, invalid signature, changed TxOutRef, changed script hash, changed config version, wrong network/namespace and replay.
+5. An arbitrary non-release-key submitter can spend the exact H_S seed and submit H_A/H_G/H_F mint purposes, with all outputs matching the signed release.
+6. A key-controlled seed variant fails the permissionless-submission requirement, demonstrating the difference.
+7. Alternate seed, alternate H_S, alternate public key or alternate release commitment for the same claimed namespace is rejected by the canonical R_D/consumer verification path.
+8. All three Phase-1 mint handlers and H_S spend handler pass the positive bootstrap and every adversarial vector; omitting any one purpose/output rejects.
+9. Post-bootstrap T_G/Factory STT mint maps reject remint/burn; G1/Factory state transitions preserve exactly one token at their pinned credentials.
+10. Concurrent bootstrap, duplicate release, concurrent G1 config updates and competing OpenRound/UpdateProfilePolicy submissions prove one canonical successor/cursor at most.
+11. Measure bootstrap bytes, script sizes, CEK CPU/memory, ExUnits, collateral and minimum-ADA; retain raw positive/negative ledger transactions and exact evaluation/chain-point evidence.
+
+#### D. Disposition
+
+- H_G/T_G now has explicit one-time issuance, mint-lock, no-burn/remint and unique-successor conservation requirements parallel to the Factory STT contract.
+- H_S can avoid the seed-address/TxOutRef self-cycle if its hash is derived before seed funding and does not take the future TxOutRef or H_A/H_G/H_F hashes as parameters. The exact seed TxOutRef is instead committed in the signed release and checked against the actual spending purpose.
+- This remains an Agent A design candidate, not owner approval. It does not choose H_S/H_A/H_G/H_F topology, source, key, seed, ABI, token encoding or governance authority.
+- External R_D/H_S/key provenance, release serialization, seed materialization, script-hash reproduction, validator compilation, cost and ledger proof remain OPEN.
+- Aiken V3 remains the sole ledger implementation direction. No Aiken/Haskell/TypeScript source, ABI, workflow, branch, key, seed, transaction, deployment or ledger change was made. PR #70 remains documentation-only, Draft and unmerged; the shared branch remains untouched; Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
