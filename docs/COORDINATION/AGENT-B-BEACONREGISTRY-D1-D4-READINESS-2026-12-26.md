@@ -3346,7 +3346,7 @@ This check establishes **primitive availability**, not protocol qualification:
 
 §10.30 specifies the Factory state-thread lifecycle: exact one-time bootstrap issuance, full own-policy mint-map checking, no later unintended round-token minting/burning, and exactly one continuing Factory STT at the canonical Factory credential. G1 state token `T_G` needs the same precision. The Anchor NFT's immutability is not a substitute for the G1 state token's own issuance and continuity rules.
 
-Use abstract `P_G` for the policy ID of `T_G` and `C_G` for the canonical G1 state credential. If H_G is a single Aiken multi-purpose validator whose `mint` and `spend` handlers share one hash, then `P_G = C_G)'s script hash. If minting policy and spending validator are separate, the Anchor/deployment record and every predicate must pin **both** `P_G` and `C_G); do not infer equality.
+Use abstract `P_G` for the policy ID of `T_G` and `C_G` for the canonical G1 state credential. If H_G is a single Aiken multi-purpose validator whose `mint` and `spend` handlers share one hash, then the `P_G` policy ID equals the `C_G` payment script credential hash. If minting policy and spending validator are separate, the Anchor/deployment record and every predicate must pin **both** `P_G` and `C_G`; do not infer equality.
 
 **TG-BOOT — exactly one initial state token**
 
@@ -3412,7 +3412,7 @@ That cycle must be avoided, not solved by an off-chain order-of-operations claim
 
 - Derive H_S from an independently approved, purpose-bound release verification key plus fixed network, namespace and deployment-generation commitments. H_S does **not** contain the future seed TxOutRef, H_A hash, H_G hash or H_F hash as compile-time parameters.
 - Materialize the exact seed UTxO at the already-derived H_S script credential. Its TxOutRef is known only after that funding transaction is accepted. Funding/materializing this output does not itself authorize a G1/Factory deployment.
-- The approved deployment trust record then pins the actual seed TxOutRef and H_S artifact/hash for that network/namespace/generation. The one-time release commitment binds the exact H_S script identity, actual seed-input spending credential and exact TxOutRef.
+- The approved deployment trust record then pins exactly one canonical seed TxOutRef and the H_S artifact/hash for that network/namespace/generation. The one-time release commitment binds the exact H_S script identity, actual seed-input spending credential and exact TxOutRef. H_S itself is a permissionless seed-spending gate, not a global singleton registry: it cannot prevent the authorized release key from signing a second release for another seed unless R_D/consumers enforce one canonical release.
 - Derive H_A using the now-known exact seed TxOutRef and release verification key. Then derive H_G/H_F against H_A and H_R/H_Bx against the exact Factory/anchor identities.
 - At spend time, H_S obtains its own spending input reference from the actual `Spend(OutputReference)` purpose/context and requires it to equal the seed TxOutRef committed in the signed release message. It also checks that the actual input payment credential equals the H_S script identity/credential in that signed commitment. H_S verifies the one-time release signature under its fixed purpose-bound key and checks the signed network/namespace/generation/domain. A different seed output at the same H_S address cannot satisfy a release signed for the pinned TxOutRef.
 - H_A/H_G/H_F mint purposes independently verify the same release commitment, the exact seed TxOutRef and its actual H_S payment credential, and the same-transaction bootstrap output/mint bundle under §§10.40–10.41. H_S need not be parameterized by the resulting H_A/H_G/H_F identities; those identities are authenticated by the signed release commitment and checked by their own on-chain predicates.
@@ -3452,7 +3452,7 @@ Independent deployment root R_D
 
 The signature is produced only after the final H_A/H_G/H_F hashes and all initial configuration commitments are known. H_S verifies the message using the fixed public key; the message includes its own input TxOutRef, so H_S does not need to hard-code the reference into its own hash. This yields a non-circular candidate graph, but only if R_D independently pins H_S and its purpose-bound key before relying participants accept it.
 
-**Critical limitation:** this is not yet a complete trust-root solution. H_S still requires an externally approved/pinned source, compiler/parameters/hash and release key; otherwise an alternate H_S/key can host another seed and claim a parallel deployment. H_S does not create canonicality by being a script. The canonical deployment record must identify one H_S and one exact seed TxOutRef per authorized namespace/generation, and all Factory/Registry consumers must reject alternate roots.
+**Critical limitation:** this is not yet a complete trust-root solution. H_S still requires an externally approved/pinned source, compiler/parameters/hash and release key; otherwise an alternate H_S/key can host another seed and claim a parallel deployment. Even with one H_S, the release key could sign two different commitments for two seed UTxOs. H_S would validate each signature independently; it has no global spent-release registry and cannot compare a different H_A script instance. Canonicality therefore depends on R_D and every relying consumer pinning exactly one release ID, seed TxOutRef, H_A/H_G/H_F set and generation. If the threat model requires the ledger itself to prevent competing roots across distinct script hashes, this candidate is insufficient without a prior authenticated namespace registry/root state. H_S does not create canonicality by being a script.
 
 **Exact H_S predicates**
 
@@ -3461,7 +3461,7 @@ The signature is produced only after the final H_A/H_G/H_F hashes and all initia
 3. The same signed commitment binds H_S identity and actual seed-input credential, H_A identity, H_G/H_F script/policy identities, G1 configuration token, Factory STT, initial canonical config and exact source/compiler/parameter/artifact digests. H_A/H_G/H_F must check the actual seed input credential/TxOutRef against that commitment, not merely verify the signature bytes.
 4. H_S rejects a wrong domain, network, namespace, generation, TxOutRef, expiry/replay state or non-canonical/ambiguous signed message.
 5. The bootstrap transaction contains exactly the H_A/G1/Factory mint and output bundle committed by the release. H_A/H_G/H_F purposes must all execute and independently enforce their own complete mint maps and exact outputs under §10.40.
-6. A second attempt cannot spend the same seed UTxO; a different seed TxOutRef cannot reuse the signature. A second release/bootstrap for the same namespace/generation is rejected by the externally pinned deployment registry/record and the single canonical Factory identity.
+6. A second attempt cannot spend the same seed UTxO; a different seed TxOutRef cannot reuse the same signed commitment. A second distinct release/bootstrap for the same namespace/generation is **not prevented by H_S alone** if the release key signs it. The canonical R_D/relying policy and every consumer must reject every release other than the one pinned for that namespace/generation. If the requirement is on-chain prevention of a second root under a different script hash, an independently authenticated on-chain namespace root/registry is still needed; this candidate does not provide that.
 7. No key-controlled seed owner signature is required from the release signer for the candidate permissionless-submit path. If the seed lock requires such a witness, classify the design as exclusive-submitter, not permissionless.
 
 A script-locked seed does not remove the need for the initial seed funding transaction, an independently fixed H_S source and a governed R_D. It only separates the one-time release authorization from the bootstrap submitter.
@@ -3499,6 +3499,25 @@ The one-time release commitment must identify the spending script that guards th
 
 - H_S verifies that its own resolved spending input reference equals the signed TxOutRef and that the actual input payment credential equals the signed H_S identity/credential.
 - H_A, H_G and H_F locate that exact input in the common transaction context and verify the same TxOutRef, actual H_S payment credential and signed release bytes before accepting their respective mint/output bundle.
-- The deployment trust record independently pins the H_S source/artifact/compiler/parameters/hash, release verification key and the seed UTxO's actual TxOutRef. The release message alone is not the trust root; its signature is accepted only under that independently pinned key and policy.
+- The deployment trust record independently pins the H_S source/artifact/compiler/parameters/hash, release verification key and exactly one canonical seed UTxO TxOutRef per namespace/generation. The release message alone is not the trust root; its signature is accepted only under that independently pinned key and policy. A second valid signature is not automatically canonical: relying consumers must verify the release ID and identity tuple against R_D.
 
 This closes the data-binding gap between “a valid release signature” and “the exact seed-spending validator actually used”. It does not make H_S self-authenticating or remove R_D. No source, ABI, key, seed, workflow, branch, transaction, deployment or ledger change was made.
+
+
+### 10.45 — H_S residual: one-time seed consumption is not global release uniqueness (2026-12-27)
+
+**Classification:** AGENT A THREAT-MODEL CLARIFICATION. This section prevents the H_S candidate from being overstated as an on-chain singleton authority.
+
+H_S has a clear local guarantee: the exact signed seed input can be consumed at most once, and the same release commitment cannot be replayed against a different TxOutRef because the message binds that reference. It does **not** by itself guarantee that the release verification key signs only one distinct release for a namespace/generation.
+
+An authorized or compromised release key could sign two messages with different seed references, H_A/H_G/H_F hashes and release IDs. Because H_S is deliberately compiled without a fixed seed TxOutRef or H_A hash to avoid the address/reference cycle, its signature predicate could validate either message if each is otherwise well-formed. The resulting independent script identities could form two internally consistent but competing Factory roots.
+
+Therefore separate these guarantees:
+
+- **On-chain local anti-replay:** one H_S-locked seed outpoint is consumed only once; a signed commitment is bound to that exact outpoint and H_S credential.
+- **Deployment canonicality:** R_D/relying policy approves exactly one release ID, seed outpoint, H_S identity/key, H_A/H_G/H_F artifact set and generation for the namespace. Every Factory, Registry, profile verifier and off-chain consumer must reject any alternate identity tuple.
+- **Global on-chain singleton:** not established by H_S/H_A alone. If required independently of consumer pinning, a previously authenticated namespace root/registry state must serialize creation/succession of deployment generations across script identities. That root itself needs an already-established trust path; it cannot be bootstrapped by whichever H_S/H_A submits first.
+
+A mandatory adversarial test must create two different, internally valid release commitments for the same namespace/generation, with two distinct seed outpoints and two H_A/H_G/H_F sets. H_S may locally validate both if both are signed by its configured release key; the canonical relying path must accept only the R_D-pinned release and reject the other. If the desired invariant is that the **ledger alone** makes the second root impossible, this H_S topology is insufficient and must be revised before implementation.
+
+This is not a defect in the local seed-spend predicate; it is the explicit boundary between an externally governed deployment trust assumption and an on-chain namespace singleton guarantee. The required trust model remains OPEN. No source, key, seed, ABI, workflow, branch, transaction, deployment or ledger change was made.
