@@ -363,10 +363,14 @@ A future implementation must test the following on the exact candidate SHA and w
 ### Per-round assurance-profile selection and autonomy
 - B1 opens, publishes, verifies and completes a full round while B2/B3 evidence services and proof paths are unavailable; no B2/B3 call is made.
 - B2 opens, verifies and completes a full round while B3 is unavailable; no B3 call is made.
-- With a policy permitting all profiles, valid B3 evidence selects B3; absent/unobtained B3 evidence before opening permits B2 only when B2 is allowed and its own evidence predicate passes; if B2 evidence is also absent, B1 may be selected only when permitted and its own predicate passes; otherwise HALT/no opening.
-- A caller cannot select a profile below the policy's minimum, outside the allowed set, or out of fallback order.
+- With a policy permitting all profiles and a floor below B3, valid B3 evidence may select B3; a submitter who does not present B3 evidence may still select B2/B1 when allowed and when the selected profile's own evidence predicate passes. This does not prove B3 was unavailable or that the selected profile was highest globally available.
+- With B3 as the policy floor, omitted/absent B3 evidence causes HALT; a B2/B1 opening rejects. Repeat the same floor test for each permitted minimum.
+- A caller cannot select a profile below the policy's minimum, outside the allowed set, or out of fallback order; the opened Registry and public presentation must identify the actual selected profile and policy version.
 - Missing/unobtained higher-profile evidence is distinguished from malformed, stale, unauthorized, replayed, contradictory or invalid evidence. Invalid/conflicting evidence rejects and never triggers downgrade.
-- No test or protocol claim treats caller-reported timeout or omitted evidence as proof that a provider is globally offline. Record only that the required package was not obtained/presented before opening.
+- No test or protocol claim treats caller-reported timeout or omitted evidence as proof that a provider is globally offline. Record only that the required package was not obtained/presented before opening. Because a permissionless submitter may simply omit a stronger package, a lower permitted profile can be selected even when that stronger package might have been obtainable elsewhere; this is the consequence of a policy that permits fallback, not proof of global unavailability.
+- **The honest on-chain guarantee is policy-floor compliance:** the selected profile is in the adopted allowed set, is at or above the adopted minimum assurance floor, and its own evidence predicate passes. Do not claim that the protocol proved the selected profile was the highest globally available profile.
+- If the owner requires B3 assurance for a class of rounds, the adopted policy must set the minimum floor to B3. Missing B3 evidence then means HALT; B2/B1 are not permitted fallbacks for that class. The same floor rule applies to any required minimum profile.
+- The selected profile must be visible to participants and bound to the policy/config version; a B1/B2 round must never be represented as B3 assurance.
 - The selected profile, policy/config version, namespace, round, target and evidence references are immutable after opening; later profile unavailability cannot downgrade or mix the active round.
 - All profile-specific Factory/Registry paths are subordinated to one namespace round cursor; competing openings from the same predecessor permit at most one round identity across all profiles.
 - Profile selection/fallback does not change PRE-RICH ticket admission, Economic Gate, EEV/USDM authority, liabilities, reserve, exposure, ProtectedCapital, payout rules or the 500×P limit.
@@ -1983,9 +1987,11 @@ The canonical adopted namespace policy must bound, at minimum, the preferred pro
 
 For a new round only:
 
-- **Absent/unobtained higher-profile evidence before opening:** the permissionless submitter may try the next profile only when canonical policy permits it and that next profile's own complete evidence predicate passes.
+- **Absent/unobtained higher-profile evidence before opening:** a submitter may try the next profile only when canonical policy permits it and that next profile's own complete evidence predicate passes. The protocol cannot tell whether the stronger package was unobtainable or simply omitted by the submitter.
+- **Policy floor governs the guarantee:** the ledger guarantees only that the selected profile is allowed, at or above the adopted minimum floor, and its own evidence predicate passes. A policy permitting lower profiles allows a caller to choose one even if stronger evidence may have existed elsewhere; do not describe this as selecting the objectively highest available profile.
+- **Floor-specific HALT:** if policy requires B3, missing/omitted B3 evidence means HALT; the transaction cannot fall back to B2/B1. If B2 is the minimum, B1 is not an allowed fallback.
 - **Malformed, stale, unauthorized, replayed, contradictory or invalid evidence:** reject/conflict; never use it as a fallback signal.
-- **No false availability claim:** Cardano cannot infer that an external service is offline merely because the caller omits its evidence or reports a timeout. Without a separately designed and adopted objective availability proof, the protocol may say only that the required package was not obtained/presented before opening and that the selected profile was policy-permitted and its own evidence predicate passed. It must not claim global unavailability or objectively highest availability.
+- **No false availability claim:** Cardano cannot infer that an external service is offline merely because the caller omits its evidence or reports a timeout. Without a separately designed and adopted objective availability proof, the protocol must not claim global unavailability or objectively highest availability.
 - **After opening:** profile, policy version, namespace, round, target and evidence contract/references are immutable. No retroactive downgrade, target/profile substitution or profile mixing.
 - **No privileged selector:** no backend, publisher, relayer, keeper, uptime service or administrator may issue a discretionary fallback command. OpenRound remains permissionless; no per-round signer is introduced.
 
@@ -1993,10 +1999,19 @@ For a new round only:
 
 B1/B2/B3 are assurance profiles, not economic modes. Profile choice/fallback must not alter PRE-RICH ticket admission, Economic Gate, EEV/USDM authority, liabilities, reserve, exposure, ProtectedCapital, payout rules or the 500×P limit.
 
-The acceptance matrix in §10 is expanded accordingly. At minimum it must show full B1 completion without B2/B3, full B2 completion without B3, policy-permitted fallback only on absent/unobtained higher-profile evidence, reject/conflict for invalid higher-profile evidence, immutable selected-profile/target/policy/evidence binding, shared sequence uniqueness across profiles, and identical economic admission/accounting invariants.
+The acceptance matrix in §10 is expanded accordingly. At minimum it must show full B1 completion without B2/B3, full B2 completion without B3, a lower permitted profile selected despite a stronger package being omitted (without a false highest-available claim), HALT when the selected profile is below the policy floor, reject/conflict for invalid higher-profile evidence, public/immutable selected-profile and policy binding, shared sequence uniqueness across profiles, and identical economic admission/accounting invariants.
 
 #### E. G1/G2 remain distinct proof gates
 
 G1 is the common canonical governance/configuration boundary; it must authenticate the profile-selection policy and its version. G2 must be specified independently for each selectable profile: B1's deterministic target and publisher-observation contract; B2's target and attestation contract; B3's target plus publisher-independent Materios finality/authority/state proof. B3's G2 proof path must not become a hidden runtime dependency of B1 or B2.
 
 **Disposition:** the owner has settled the system-wide autonomy, preference order, shared namespace uniqueness boundary and fallback semantics. Agent B still owes the non-circular topology and immutable per-round profile/Registry binding design. G1 and each profile's G2 remain blocked until their own evidence/verifier contracts pass. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
+
+
+#### F. Policy-floor guarantee — 2026-12-27 owner clarification
+
+The owner clarification [Issue #49 comment 8109862145](https://github.com/LiberoNuvola/Immortal-Protocol/issues/49#issuecomment-8109862145) makes the fallback guarantee explicit. Without an independently verifiable availability signal, the ledger cannot distinguish a higher-profile package that genuinely could not be obtained from a submitter who chose not to present it. A permissionless caller may therefore open under a lower profile whenever the adopted policy allows that profile and the selected profile's own evidence predicate passes, even if stronger evidence might have been obtainable elsewhere. This is not a validator defect; it is the unavoidable consequence of permissionless selection under a policy that permits fallback.
+
+The exact guarantee is: **the round uses a profile permitted by the adopted policy, at or above its minimum assurance floor, and the evidence predicate for that selected profile passes.** The protocol does not prove that the profile was the highest globally available at opening.
+
+If B3 assurance is mandatory for a class of rounds, G1 policy must set B3 as the minimum floor for that class; missing or omitted B3 evidence then produces HALT, never B2/B1 fallback. A B2 floor similarly excludes B1. The selected profile and policy version must be public and immutable, and participants must not be shown a B3-level assurance claim for a B2/B1 round. The negative/positive vectors are added to §10.
