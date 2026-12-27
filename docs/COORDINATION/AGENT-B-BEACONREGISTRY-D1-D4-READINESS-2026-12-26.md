@@ -2612,3 +2612,69 @@ Haskell fixtures may be retained as historical regression observations, but thei
 - G1-DEL-01 remains a confirmed reference-model defect and a required Aiken acceptance property; fixing it does not close PRE census completeness, actor/credential identity, governance finality or canonical ApplicationConfig authenticity.
 - No Aiken/Haskell/TypeScript source, ABI, validator, token identity, workflow, branch topology, wallet, transaction, deployment or ledger change was made. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
 
+### 10.35 — Aiken repository inventory and G1 implementation isolation boundary (2026-12-27)
+
+**Classification:** EXACT-HEAD Aiken SOURCE INVENTORY / READINESS ANALYSIS. Reviewed source tree: `work/immortal-green-closure @ fa6bc29a230cd84027c1163f75996adbb066f0eb`. This is not a source write, an Aiken implementation or a deployment decision.
+
+#### A. What Aiken currently exists in the repository
+
+The complete Git tree at the reviewed source commit contains 38 Aiken-related project/source/test entries, grouped into exactly two isolated Aiken projects:
+
+| Project | Compiler / Plutus / stdlib | Current scope | G1 relevance |
+|---|---|---|---|
+| `poc/aiken-reveal-parity` | `v1.1.22` / Plutus V3 / stdlib `v3.1.0` | Isolated Prize Reveal/Claim/Expire/SyncBeacon and B1 PrizePool parity/migration harness | No Governance, PRE snapshot, delegation, voting, actor credential or governance finality implementation |
+| `poc/aiken-pyth-ada-usd` | `v1.1.21` / Plutus V3 / stdlib `v3.0.0` | Isolated Pyth ADA/USD signed-update and quote-carrier probe | Unrelated oracle experiment; no PRE census or governance state |
+
+The Reveal package README explicitly classifies that project as an isolated parity prototype, **not production-qualified or deployable**. Its `validators/reveal.ak` is a parameterized Prize validator routing SyncBeacon, Reveal, Expire and Claim. Its `reveal_types.ak` mirrors the existing Prize/BeaconRegistry/B1PrizePool data types; it is not a governance schema. The SyncBeacon reader enforces exactly one matching Registry reference by script credential but explicitly warns that a reference input does not execute the Registry spending validator and does not authenticate Factory provenance.
+
+The Pyth package is separately pinned to an older compiler/stdlib pair and explicitly says it is not a production oracle, is not wired to Issue and is not deployed. It must not be used as evidence of governance or PRE-census capability.
+
+No `aiken.toml`, `.ak` governance module, Aiken Governance validator, VotingOpened handler, SnapshotState carrier, delegation state machine or PRE snapshot proof verifier exists in the inspected source tree. No Aiken Governance script is exported or wired through the current Plutus export/application graph.
+
+#### B. Reuse boundary — do not fold G1 into Reveal or the Pyth probe
+
+The two existing Aiken projects provide useful engineering precedent only:
+
+- `poc/aiken-reveal-parity` demonstrates typed `cardano/transaction` context access, unique input/reference/output selection, inline/hashed datum resolution and pure transition seams. Its state types and Prize validator are not a governance state machine.
+- `poc/aiken-pyth-ada-usd` demonstrates a narrowly scoped Plutus V3 oracle-consumer probe. It does not prove complete PRE census, non-membership, voting power or Cardano actor-to-entity authority.
+
+Do not append Governance fields to `PrizeDatum`, `BeaconRegistryDatum`, the seven-field Registry contract or the V3 economic carriers as a shortcut. Do not route a GOV-18 lifecycle through the Reveal redeemer. Do not import the Pyth price probe as a PRE governance proof. These are separate domains and separate trust boundaries.
+
+#### C. Recommended Aiken-only G1 prototype boundary
+
+The technically clean next feasibility step is a separate, isolated Aiken V3 G1 governance prototype/package, kept independent of Reveal, PrizePool, Oracle and economic carriers. This is a recommended design boundary, **not a selected directory, datum, token, redeemer, script hash, proof format or source-path authorization**.
+
+Its minimum conceptual state/transition surfaces are:
+
+1. **Proposal lifecycle state:** canonical proposal identity, class, ruleset/version and lifecycle predecessor; no trusted future voting snapshot at proposal creation.
+2. **Pre-snapshot delegation state:** authenticated direct delegation records for eligible ledger entities, changeable only before T_v and serialized against the VotingOpened transition.
+3. **Snapshot proof boundary:** an independently verifiable proof/statement for the complete eligible PRE set and balances at one deterministic Cardano point, plus the frozen address/entity representation and credential-authority binding. The actual completeness proof system and trust anchor remain open.
+4. **VotingOpened transition:** consumes the current proposal/delegation predecessor and the authenticated snapshot proof; verifies T_v, proposal/network/asset/ruleset bindings, strict pre-T_v delegation order and eligibility of both sides of every delegation; emits one unique frozen SnapshotState.
+5. **Voting transitions:** For/Against/Abstain votes use only the frozen SnapshotState, one vote per eligible representation and exactly-once delegation weight; no post-snapshot mutation.
+6. **GOV-18 finality and application transition:** voting close, challenges, decision finalization, adoption, application conformance and canonicalization must remain distinct. The Factory may consume only a separately authenticated canonical ApplicationConfig successor, never a VotingOpened event or vote result alone.
+
+A profile policy/Factory activation consumer must later verify the exact canonical ApplicationConfig state. This G1 governance prototype does not independently qualify G2 B1/B2/B3 target verifiers, Factory STT bootstrap, Registry identity, per-round profile binding, seven-field `brRelayerPkh` semantics or consumer parity; those gates remain separate.
+
+#### D. Feasibility and release gate before any Aiken source write
+
+Before creating or compiling this prototype, a reviewed design must identify:
+
+- the exact Aiken compiler and stdlib pair to pin; do not silently mix the Reveal `v1.1.22 / stdlib 3.1.0` and Pyth `v1.1.21 / stdlib 3.0.0` manifests;
+- the ledger-supported Plutus V3 version/cost model and actual Yaci/native-ledger evaluator path;
+- the PRE proof-verifier primitive, key/circuit/trust-anchor lifecycle, public inputs and failure semantics;
+- the canonical Cardano network, PRE policy/name, eligible entity encoding and voting-start slot/block/hash/finality rule;
+- state uniqueness, transaction contention and stale-predecessor semantics for delegation updates versus VotingOpened;
+- serialization golden vectors and independent adversarial test vectors;
+- exact compiled script hashes, datum/redeemer sizes, reference-input payloads, CEK/CPU/memory and full transaction sizes under the 16,384-byte limit;
+- a real local-ledger sequence that opens the snapshot, rejects equal/post-boundary delegation and demonstrates no post-snapshot mutation.
+
+Aiken unit tests and compilation are necessary but not sufficient. A successful synthetic proof-verifier test does not qualify the PRE census. A local ledger submission must be accompanied by raw transaction, exact point, evaluator/cost-model version, script hashes, datum/redeemer bytes, ExUnits and accept/reject evidence.
+
+#### E. Disposition
+
+- Aiken V3 is the chosen implementation direction, but the inspected repository currently has **no G1 Governance Aiken implementation**.
+- The existing Reveal and Pyth packages are isolated precedents only and must not be presented as G1 progress or repurposed as governance validators.
+- A separate G1 Aiken prototype is the recommended next design/feasibility task. Its directory, schema, proof system, state token and script topology remain unselected pending a source design review.
+- No Haskell source change is planned for G1-DEL-01. Haskell findings remain diagnostic only.
+- No Aiken source, ABI, token identity, workflow, branch topology, wallet, transaction, deployment or ledger state was changed. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
+
