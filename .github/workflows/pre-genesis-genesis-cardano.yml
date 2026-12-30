@@ -152,7 +152,7 @@ jobs:
             `serialized_plutus_script_bytes=${scriptBytes.length}`,
             `artifact_json_sha256=${sha256(raw)}`,
             `serialized_plutus_script_sha256=${sha256(scriptBytes)}`,
-          ].join("\\n") + "\\n";
+          ].join(String.fromCharCode(10)) + String.fromCharCode(10);
           writeFileSync(
             "audit/yaci-evidence/b1-prizepool-factory-provenance.txt",
             report,
