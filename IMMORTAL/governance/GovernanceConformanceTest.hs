@@ -96,7 +96,10 @@ main = do
   assert "late vote rejected"
     (not (voteWindowOpen openedProposal (votingAt + votingSeconds)))
 
-  let ungated = finalProposal { proposalGates = GateResult False False False False }
+  let ungated = finalProposal
+        { proposalClass = Application
+        , proposalGates = GateResult False False False False
+        }
       closeAt = votingAt + votingSeconds
       ungatedClose = applyEvent (votedAgainst { proposals = [ungated] })
         (StatusChanged 1 DecisionRecorded closeAt)
