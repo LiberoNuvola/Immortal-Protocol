@@ -54,8 +54,23 @@ jobs:
   genesis-ledger-conformance:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout exact head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_COMMIT }}
+
+      - name: Verify exact source checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$SOURCE_COMMIT"
+          echo "source_commit=$SOURCE_COMMIT"
+          echo "workflow_event_sha=$GITHUB_SHA"
+          echo "source_tree=$(git rev-parse HEAD^{tree})"
 
       - uses: actions/setup-node@v4
         with:
@@ -114,57 +129,101 @@ jobs:
         run: |
           mkdir -p audit/yaci-evidence
           {
-            echo "artifact_commit=$GITHUB_SHA"
+            echo "artifact_commit=$SOURCE_COMMIT"
+            echo "workflow_event_sha=$GITHUB_SHA"
+            echo "source_tree=$(git rev-parse HEAD^{tree})"
             sha256sum plutus/out/genesisRegimeCarrier.plutus.json plutus/out/genesisCarrierMintPolicy.plutus.json
           } | tee audit/yaci-evidence/genesis-artifact-hashes.txt
 
-      - name: Record and validate generated B1 PrizePool factory
+      - name: Record and validate B1 validator factory bundle
         run: |
           set -euo pipefail
-          factory="plutus/out/b1PrizePoolFactory.plutus.json"
-          mirror="src/plutusScripts/b1PrizePoolFactory.plutus.json"
           evidence="audit/yaci-evidence"
-          test -s "$factory"
-          test -s "$mirror"
-          cp "$factory" "$evidence/b1PrizePoolFactory.plutus.json"
-          cp "$mirror" "$evidence/b1PrizePoolFactory.frontend-mirror.plutus.json"
+          mkdir -p "$evidence"
           node --input-type=module <<'NODE'
           import { createHash } from "node:crypto";
-          import { readFileSync, writeFileSync } from "node:fs";
+          import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 
-          const artifactPath = "plutus/out/b1PrizePoolFactory.plutus.json";
-          const raw = readFileSync(artifactPath);
-          const envelope = JSON.parse(raw.toString("utf8"));
-          if (envelope.type !== "PlutusScriptV2") {
-            throw new Error(`Unexpected B1 factory type: ${envelope.type}`);
-          }
-          if (typeof envelope.cborHex !== "string" ||
-              !/^(?:[0-9a-f]{2})+$/i.test(envelope.cborHex)) {
-            throw new Error("B1 factory cborHex is missing or malformed");
+          const factories = [
+            {
+              name: "b1PrizePoolFactory",
+              generated: "plutus/out/b1PrizePoolFactory.plutus.json",
+              mirror: "src/plutusScripts/b1PrizePoolFactory.plutus.json",
+            },
+            {
+              name: "prizeValidatorFactory",
+              generated: "plutus/out/prizeValidatorFactory.plutus.json",
+              mirror: "src/plutusScripts/prizeValidatorFactory.plutus.json",
+            },
+            {
+              name: "mintPolicyFactory",
+              generated: "plutus/out/mintPolicyFactory.plutus.json",
+              mirror: "src/plutusScripts/mintPolicyFactory.plutus.json",
+            },
+          ];
+
+          const sha256 = value =>
+            createHash("sha256").update(value).digest("hex");
+
+          function inspect(path, label) {
+            const raw = readFileSync(path);
+            const envelope = JSON.parse(raw.toString("utf8"));
+            if (envelope.type !== "PlutusScriptV2") {
+              throw new Error(`${label}: unexpected script type ${envelope.type}`);
+            }
+            if (typeof envelope.cborHex !== "string" ||
+                !/^(?:[0-9a-f]{2})+$/i.test(envelope.cborHex)) {
+              throw new Error(`${label}: missing or malformed cborHex`);
+            }
+            const script = Buffer.from(envelope.cborHex, "hex");
+            if (script.length === 0) throw new Error(`${label}: empty script`);
+            return { raw, script };
           }
 
-          const scriptBytes = Buffer.from(envelope.cborHex, "hex");
-          if (scriptBytes.length === 0) throw new Error("B1 factory script is empty");
-          const sha256 = value => createHash("sha256").update(value).digest("hex");
           const report = [
-            `commit=${process.env.GITHUB_SHA}`,
-            `artifact_json_bytes=${raw.length}`,
-            `serialized_plutus_script_bytes=${scriptBytes.length}`,
-            `artifact_json_sha256=${sha256(raw)}`,
-            `serialized_plutus_script_sha256=${sha256(scriptBytes)}`,
-          ].join(String.fromCharCode(10)) + String.fromCharCode(10);
-          writeFileSync(
-            "audit/yaci-evidence/b1-prizepool-factory-provenance.txt",
-            report,
-          );
-          process.stdout.write(report);
+            `source_commit=${process.env.SOURCE_COMMIT}`,
+            `workflow_event_sha=${process.env.GITHUB_SHA}`,
+          ];
+          const mismatches = [];
+
+          for (const factory of factories) {
+            const generated = inspect(factory.generated, factory.name + " generated");
+            const mirror = inspect(factory.mirror, factory.name + " frontend mirror");
+            const generatedJson = `${factory.name}.generated.plutus.json`;
+            const mirrorJson = `${factory.name}.frontend-mirror.plutus.json`;
+
+            copyFileSync(factory.generated, `audit/yaci-evidence/${generatedJson}`);
+            copyFileSync(factory.mirror, `audit/yaci-evidence/${mirrorJson}`);
+
+            const equal = generated.raw.equals(mirror.raw);
+            report.push(
+              `${factory.name}.generated_json_bytes=${generated.raw.length}`,
+              `${factory.name}.generated_script_bytes=${generated.script.length}`,
+              `${factory.name}.generated_json_sha256=${sha256(generated.raw)}`,
+              `${factory.name}.generated_script_sha256=${sha256(generated.script)}`,
+              `${factory.name}.frontend_json_bytes=${mirror.raw.length}`,
+              `${factory.name}.frontend_script_bytes=${mirror.script.length}`,
+              `${factory.name}.frontend_json_sha256=${sha256(mirror.raw)}`,
+              `${factory.name}.frontend_script_sha256=${sha256(mirror.script)}`,
+              `${factory.name}.byte_for_byte_parity=${equal}`,
+            );
+
+            if (!equal) mismatches.push(factory.name);
+          }
+
+          const output = report.join(String.fromCharCode(10)) + String.fromCharCode(10);
+          writeFileSync("audit/yaci-evidence/b1-factory-bundle-provenance.txt", output);
+          process.stdout.write(output);
+
+          if (mismatches.length > 0) {
+            console.error(
+              `::error title=B1 factory bundle drift::Generated Haskell factories differ from frontend mirrors: ${mismatches.join(", ")}. All generated and frontend artifacts plus SHA-256 provenance are retained.`,
+            );
+            process.exitCode = 1;
+          } else {
+            console.log("PASS: B1, PrizeValidator and MintPolicy factories match their frontend mirrors byte-for-byte");
+          }
           NODE
-          if cmp -s "$factory" "$mirror"; then
-            echo "PASS: generated Haskell B1 factory matches frontend mirror byte-for-byte"
-          else
-            echo "::error title=B1 factory mirror drift::Fresh Haskell export differs from src/plutusScripts/b1PrizePoolFactory.plutus.json. Generated factory, frontend mirror and SHA-256 provenance are retained in the evidence artifact."
-            exit 1
-          fi
 
       - name: Install pinned Yaci DevKit
         run: npm install -g @bloxbean/yaci-devkit@0.12.0-beta5
