@@ -17,12 +17,14 @@ authorizationValid e =
     (EProposalSubmitted, Proposer)   -> True
     (EProposalClassified, System)    -> True
     (EStatusChanged, System)         -> True
+    (EVotingOpened, System)           -> True
     (EDecisionFinalized, System)      -> True
     (EAdoptionRecorded, System)       -> True
     (EConformanceRecorded, Reviewer) -> True
     (ECanonicalized, System)         -> True
     (EVoteCast, Voter)               -> True
-    (EDelegationSet, Delegate)       -> True
+    -- EDelegationSet is retained as a rejected legacy extension; the final
+    -- delegation map is committed in VOTING_OPENED.
     (EGatesSet, Reviewer)            -> True
     _                                -> False
 

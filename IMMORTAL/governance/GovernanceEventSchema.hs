@@ -14,6 +14,7 @@ data ActorClass = System | Proposer | Voter | Delegate | Reviewer | Auditor | Em
   deriving (Eq, Show)
 
 data EventType = EProposalSubmitted | EProposalClassified | EStatusChanged
+  | EVotingOpened
   | EDecisionFinalized
   | EAdoptionRecorded | EConformanceRecorded | ECanonicalized
   | EVoteCast | EDelegationSet | EGatesSet
@@ -28,6 +29,7 @@ data CanonicalPayload
   = PayloadProposalSubmitted Proposal
   | PayloadProposalClassified ProposalId ProposalClass Timestamp
   | PayloadStatusChanged ProposalId ProposalStatus Timestamp
+  | PayloadVotingOpened ProposalId Snapshot [SnapshotDelegation] Timestamp
   | PayloadDecisionFinalized DecisionRecord
   | PayloadAdoptionRecorded ProposalId Timestamp
   | PayloadConformanceRecorded ConformanceRecord
@@ -64,6 +66,13 @@ canonicalPayloadText p = case p of
     "type=ProposalClassified;proposal_id=" ++ show pid ++ ";class=" ++ show cls ++ ";timestamp=" ++ show at
   PayloadStatusChanged pid st at ->
     "type=StatusChanged;proposal_id=" ++ show pid ++ ";status=" ++ show st ++ ";timestamp=" ++ show at
+  PayloadVotingOpened pid snap delegations at ->
+    "type=VotingOpened;proposal_id=" ++ show pid ++
+    ";snapshot_id=" ++ show (snapshotId snap) ++
+    ";snapshot_at=" ++ show (snapshotAt snap) ++
+    ";snapshot_weights=" ++ show (snapshotWeights snap) ++
+    ";delegations=" ++ show [(snapshotDelegatorId d, snapshotDelegateId d, snapshotDelegatedAt d) | d <- delegations] ++
+    ";timestamp=" ++ show at
   PayloadDecisionFinalized r ->
     "type=DecisionFinalized;proposal_id=" ++ show (decisionProposalId r) ++
     ";snapshot_id=" ++ show (decisionSnapshotId r) ++
@@ -142,6 +151,10 @@ eventSchemaValid e =
 payloadStateValid :: CanonicalPayload -> Bool
 payloadStateValid p = case p of
   PayloadProposalSubmitted proposal -> proposalSubmissionValid proposal
+  PayloadVotingOpened _ snap delegations at ->
+    snapshotValid snap &&
+    snapshotAt snap == at &&
+    snapshotDelegationsValid snap delegations
   _ -> True
 
 payloadRulesetVersionCompatible :: CanonicalEvent -> Bool
@@ -157,6 +170,7 @@ payloadProposalId p = case p of
   PayloadProposalSubmitted x -> proposalId x
   PayloadProposalClassified x _ _ -> x
   PayloadStatusChanged x _ _ -> x
+  PayloadVotingOpened x _ _ _ -> x
   PayloadDecisionFinalized r -> decisionProposalId r
   PayloadAdoptionRecorded pid _ -> pid
   PayloadConformanceRecorded r -> conformanceProposalId r
@@ -177,6 +191,7 @@ payloadTimestamp p = case p of
   PayloadProposalSubmitted x -> proposalCreatedAt x
   PayloadProposalClassified _ _ t -> t
   PayloadStatusChanged _ _ t -> t
+  PayloadVotingOpened _ _ _ t -> t
   PayloadDecisionFinalized r -> decisionSnapshotAt r
   PayloadAdoptionRecorded _ t -> t
   PayloadConformanceRecorded _ -> 0
@@ -190,6 +205,7 @@ eventTypeMatchesPayload t p = case (t,p) of
   (EProposalSubmitted, PayloadProposalSubmitted _) -> True
   (EProposalClassified, PayloadProposalClassified _ _ _) -> True
   (EStatusChanged, PayloadStatusChanged _ _ _) -> True
+  (EVotingOpened, PayloadVotingOpened _ _ _ _) -> True
   (EDecisionFinalized, PayloadDecisionFinalized _) -> True
   (EAdoptionRecorded, PayloadAdoptionRecorded _ _) -> True
   (EConformanceRecorded, PayloadConformanceRecorded _) -> True

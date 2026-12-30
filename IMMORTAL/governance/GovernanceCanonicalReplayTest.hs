@@ -112,7 +112,7 @@ finalizationProposal =
     , proposalSnapshot = Snapshot 11 100 [(1,60),(2,40)]
     , proposalCreatedAt = 100
     , communityReviewOpenedAt = Nothing
-    , votingOpenedAt = Nothing
+    , votingOpenedAt = Just 100
     , votingClosedAt = Just 200
     , finalizationAt = Nothing
     , emergencyActivatedAt = Nothing
@@ -231,8 +231,12 @@ voteOpenedAt = 106 + communityReviewSeconds
 
 voteOpened :: CanonicalEvent
 voteOpened =
-  voteLifecycleEvent "gov-vote-open" EStatusChanged System voteOpenedAt
-    (PayloadStatusChanged 9 Voting voteOpenedAt) (Just "gov-vote-community")
+  voteLifecycleEvent "gov-vote-open" EVotingOpened System voteOpenedAt
+    (PayloadVotingOpened 9
+      (Snapshot 10 voteOpenedAt [(10,60),(20,40),(30,20)])
+      [SnapshotDelegation 10 20 (voteOpenedAt - 1)]
+      voteOpenedAt)
+    (Just "gov-vote-community")
 
 voteLifecyclePrefix :: [CanonicalEvent]
 voteLifecyclePrefix =
@@ -246,31 +250,11 @@ voteLifecyclePrefix =
   , voteOpened
   ]
 
-voteAAgainst :: CanonicalEvent
-voteAAgainst =
+postSnapshotDelegation :: CanonicalEvent
+postSnapshotDelegation =
   let at = voteOpenedAt + 1
-  in voteLifecycleEvent "gov-vote-a-against" EVoteCast Voter at
-       (PayloadVoteCast (Vote 9 10 Against at)) (Just "gov-vote-open")
-
-delegationAfterVote :: CanonicalEvent
-delegationAfterVote =
-  let at = voteOpenedAt + 2
-  in voteLifecycleEvent "gov-vote-a-delegates-late" EDelegationSet Delegate at
-       (PayloadDelegationSet 9 (Delegation 10 20) at)
-       (Just "gov-vote-a-against")
-
-voteBAfterLateDelegation :: CanonicalEvent
-voteBAfterLateDelegation =
-  let at = voteOpenedAt + 3
-  in voteLifecycleEvent "gov-vote-b-after-late-delegation" EVoteCast Voter at
-       (PayloadVoteCast (Vote 9 20 For at))
-       (Just "gov-vote-a-delegates-late")
-
-delegationBeforeVote :: CanonicalEvent
-delegationBeforeVote =
-  let at = voteOpenedAt + 1
-  in voteLifecycleEvent "gov-valid-delegation" EDelegationSet Delegate at
-       (PayloadDelegationSet 9 (Delegation 10 20) at)
+  in voteLifecycleEvent "gov-vote-late-delegation" EDelegationSet Delegate at
+       (PayloadDelegationSet 9 (Delegation 30 20) at)
        (Just "gov-vote-open")
 
 voteBFor :: CanonicalEvent
@@ -278,7 +262,7 @@ voteBFor =
   let at = voteOpenedAt + 2
   in voteLifecycleEvent "gov-valid-vote-b-for" EVoteCast Voter at
        (PayloadVoteCast (Vote 9 20 For at))
-       (Just "gov-valid-delegation")
+       (Just "gov-vote-open")
 
 voteCAgainst :: CanonicalEvent
 voteCAgainst =
@@ -588,18 +572,83 @@ main = do
     Left _ -> putStrLn "PASS: finalized decision must record Accepted outcome"
     Right _ -> error "FAIL: DecisionRecorded accepted as finalized outcome"
 
+  let genericVotingOpened =
+        voteLifecycleEvent "gov-vote-generic-open" EStatusChanged System voteOpenedAt
+          (PayloadStatusChanged 9 Voting voteOpenedAt) (Just "gov-vote-community")
   case replayCanonical ruleset emptyState
-         (voteLifecyclePrefix ++ [voteAAgainst, delegationAfterVote, voteBAfterLateDelegation]) of
-    Left _ -> putStrLn "PASS: canonical replay rejects delegation after an existing vote"
-    Right _ -> error "FAIL: canonical replay accepted delegation after an existing vote"
+         (init voteLifecyclePrefix ++ [genericVotingOpened]) of
+    Left _ -> putStrLn "PASS: generic status event cannot substitute for VOTING_OPENED"
+    Right _ -> error "FAIL: generic status event opened voting without a snapshot"
+
+  assert (eventSchemaValid postSnapshotDelegation)
+    "legacy DelegationSet keeps structural decoding for diagnostic compatibility"
+  assert (not (canonicalGovernanceEventValid ruleset (Just voteOpened) postSnapshotDelegation))
+    "legacy DelegationSet is not an authorized GOV-18 canonical event"
+
+  case replayCanonical ruleset emptyState (voteLifecyclePrefix ++ [postSnapshotDelegation]) of
+    Left _ -> putStrLn "PASS: canonical replay rejects post-snapshot delegation mutation"
+    Right _ -> error "FAIL: canonical replay accepted post-snapshot delegation mutation"
+
+  let duplicateVotingOpened =
+        voteLifecycleEvent "gov-vote-open-repeat" EVotingOpened System voteOpenedAt
+          (PayloadVotingOpened 9
+            (Snapshot 10 voteOpenedAt [(10,60),(20,40),(30,20)])
+            [SnapshotDelegation 10 20 (voteOpenedAt - 1)]
+            voteOpenedAt)
+          (Just "gov-vote-open")
+  case replayCanonical ruleset emptyState (voteLifecyclePrefix ++ [duplicateVotingOpened]) of
+    Left _ -> putStrLn "PASS: replay rejects an identical second VOTING_OPENED event"
+    Right _ -> error "FAIL: replay accepted an identical duplicate VOTING_OPENED event"
+
+  let secondVotingOpened =
+        voteLifecycleEvent "gov-vote-open-again" EVotingOpened System (voteOpenedAt + 1)
+          (PayloadVotingOpened 9
+            (Snapshot 11 (voteOpenedAt + 1) [(10,60),(20,40),(30,20)])
+            [SnapshotDelegation 30 20 voteOpenedAt]
+            (voteOpenedAt + 1))
+          (Just "gov-vote-open")
+  case replayCanonical ruleset emptyState (voteLifecyclePrefix ++ [secondVotingOpened]) of
+    Left _ -> putStrLn "PASS: replay rejects a second VOTING_OPENED snapshot"
+    Right _ -> error "FAIL: replay allowed a second VOTING_OPENED to replace the frozen snapshot"
+
+  let malformedOpen =
+        withCommitment
+          (voteOpened
+            { eventId = "gov-vote-open-malformed"
+            , eventPayload =
+                PayloadVotingOpened 9
+                  (Snapshot 10 (voteOpenedAt - 1) [(10,60),(20,40),(30,20)])
+                  [SnapshotDelegation 10 20 (voteOpenedAt - 1)]
+                  voteOpenedAt
+            })
+  assert (not (eventSchemaValid malformedOpen))
+    "VOTING_OPENED rejects a snapshot timestamp different from the event timestamp"
+
+  let lateDelegationOpen =
+        withCommitment
+          (voteOpened
+            { eventId = "gov-vote-open-late-delegation"
+            , eventPayload =
+                PayloadVotingOpened 9
+                  (Snapshot 10 voteOpenedAt [(10,60),(20,40),(30,20)])
+                  [SnapshotDelegation 10 20 voteOpenedAt]
+                  voteOpenedAt
+            })
+  assert (not (eventSchemaValid lateDelegationOpen))
+    "VOTING_OPENED rejects a delegation effective at or after the snapshot boundary"
 
   case replayCanonical ruleset emptyState
-         (voteLifecyclePrefix ++ [delegationBeforeVote, voteBFor, voteCAgainst]) of
+         (voteLifecyclePrefix ++ [voteBFor, voteCAgainst]) of
     Left err -> error ("FAIL: canonical replay rejected valid delegation-before-vote history: " ++ err)
     Right voteState -> do
       let p = head (proposals voteState)
           ds = proposalDelegations p
           vs = proposalVotes p
+      assert
+        (proposalSnapshot p == Snapshot 10 voteOpenedAt [(10,60),(20,40),(30,20)] &&
+         ds == [Delegation 10 20] &&
+         votingOpenedAt p == Just voteOpenedAt)
+        "canonical replay preserves the exact VOTING_OPENED snapshot and delegation map after votes"
       assert
         (participatingWeight (proposalSnapshot p) ds vs == 120 &&
          eligibleWeight (proposalSnapshot p) == 120 &&

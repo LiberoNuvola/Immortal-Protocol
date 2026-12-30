@@ -1,7 +1,8 @@
 module Governance
   ( EntityId, ProposalId, Weight, Timestamp, Snapshot(..)
   , ProposalClass(..), ProposalStatus(..), Choice(..), Vote(..)
-  , Delegation(..), GateResult(..), Proposal(..)
+  , Delegation(..), SnapshotDelegation(..), snapshotDelegationsValid
+  , GateResult(..), Proposal(..)
   , GovernanceState(..), GovernanceEvent(..), emptyState
   , communityReviewSeconds, votingSeconds, finalitySeconds, emergencySeconds
   , snapshotValid, proposalSubmissionValid, snapshotWeight, eligibleWeight, voteWeight
@@ -9,6 +10,7 @@ module Governance
   , approvalReached, gatesPassed, delegationValid, delegatedWeight
   , delegationConserves, transition, communityReviewOpen, voteWindowOpen
   , finalityWindowOpen, emergencyActive, emergencyExpired
+  , votingSnapshotAligned
   , applyEvent, replay, statusChangeAllowed
   ) where
 
@@ -49,6 +51,20 @@ data Delegation = Delegation
   , delegate :: EntityId
   } deriving (Eq, Show)
 
+-- A committed active delegation must have become effective strictly before
+-- the VOTING_OPENED snapshot boundary. Consent authentication remains separate.
+data SnapshotDelegation = SnapshotDelegation
+  { snapshotDelegatorId :: EntityId
+  , snapshotDelegateId :: EntityId
+  , snapshotDelegatedAt :: Timestamp
+  } deriving (Eq, Show)
+
+snapshotDelegationsValid :: Snapshot -> [SnapshotDelegation] -> Bool
+snapshotDelegationsValid s records =
+  all (\r -> snapshotDelegatedAt r >= 0 && snapshotDelegatedAt r < snapshotAt s) records &&
+  let ds = map (\r -> Delegation (snapshotDelegatorId r) (snapshotDelegateId r)) records
+  in delegationValid s ds && delegationConserves s ds
+
 data GateResult = GateResult
   { evidenceGate :: Bool
   , compatibilityGate :: Bool
@@ -59,6 +75,8 @@ data GateResult = GateResult
 data Proposal = Proposal
   { proposalId :: ProposalId
   , proposalClass :: ProposalClass
+  -- Retained in PROPOSAL_CREATED for canonical-byte compatibility only.
+  -- VOTING_OPENED replaces it with the authoritative voting snapshot.
   , proposalSnapshot :: Snapshot
   , proposalCreatedAt :: Timestamp
   , communityReviewOpenedAt :: Maybe Timestamp
@@ -82,6 +100,7 @@ data GovernanceEvent
   = ProposalSubmitted Proposal
   | ProposalClassified ProposalId ProposalClass
   | StatusChanged ProposalId ProposalStatus Timestamp
+  | VotingOpened ProposalId Snapshot [SnapshotDelegation] Timestamp
   | VoteCast Vote
   | DelegationSet ProposalId Delegation Timestamp
   | GatesSet ProposalId GateResult
@@ -209,7 +228,29 @@ communityReviewOpen p now =
 voteWindowOpen :: Proposal -> Timestamp -> Bool
 voteWindowOpen p now =
   case votingOpenedAt p of
-    Just t -> now >= t && now < t + votingSeconds
+    Just t -> snapshotAt (proposalSnapshot p) == t && now >= t && now < t + votingSeconds
+    Nothing -> False
+
+votingSnapshotAligned :: Proposal -> Bool
+votingSnapshotAligned p =
+  case votingOpenedAt p of
+    Just openedAt -> snapshotValid (proposalSnapshot p) && snapshotAt (proposalSnapshot p) == openedAt
+    Nothing -> False
+
+votingOpenAllowed :: Proposal -> Snapshot -> [SnapshotDelegation] -> Timestamp -> Bool
+votingOpenAllowed p snap ds at =
+  at >= 0 &&
+  proposalStatus p == CommunityReview &&
+  transition (proposalStatus p) Voting &&
+  votingOpenedAt p == Nothing &&
+  null (proposalVotes p) &&
+  null (proposalDelegations p) &&
+  case communityReviewOpenedAt p of
+    Just openedAt ->
+      at >= openedAt + communityReviewSeconds &&
+      snapshotValid snap &&
+      snapshotAt snap == at &&
+      snapshotDelegationsValid snap ds
     Nothing -> False
 
 finalityWindowOpen :: Proposal -> Timestamp -> Bool
@@ -292,9 +333,27 @@ applyEvent st ev = case ev of
       [_] -> Right st { proposals = ps, eventsApplied = eventsApplied st + 1 }
       _ -> Left "invalid lifecycle transition or unmet governance gates"
 
+  VotingOpened pid snap ds at -> do
+    current <- case [p | p <- proposals st, proposalId p == pid] of
+      [p] -> Right p
+      [] -> Left "proposal not found"
+      _ -> Left "duplicate proposal identifier"
+    if not (votingOpenAllowed current snap ds at)
+      then Left "VOTING_OPENED rejected: review window, snapshot, or delegation map invalid"
+      else do
+        ps <- updateProposal pid
+          (\p -> p { proposalStatus = Voting
+                    , votingOpenedAt = Just at
+                    , proposalSnapshot = snap
+                    , proposalDelegations = map (\d -> Delegation (snapshotDelegatorId d) (snapshotDelegateId d)) ds
+                    })
+          (proposals st)
+        Right st { proposals = ps, eventsApplied = eventsApplied st + 1 }
+
   VoteCast v -> do
     ps <- updateProposal (voteProposal v)
       (\p -> if proposalStatus p == Voting &&
+                 votingSnapshotAligned p &&
                  voteWindowOpen p (castAt v) &&
                  snapshotWeight (proposalSnapshot p) (voter v) > 0 &&
                  not (any ((== voter v) . voter) (proposalVotes p)) &&
@@ -307,20 +366,10 @@ applyEvent st ev = case ev of
       [_] -> Right st { proposals = ps, eventsApplied = eventsApplied st + 1 }
       _ -> Left "vote rejected: ineligible, delegated, late, or duplicate"
 
-  DelegationSet pid d at -> do
-    ps <- updateProposal pid
-      (\p -> if proposalStatus p == Voting &&
-                voteWindowOpen p at &&
-                delegationValid (proposalSnapshot p) (proposalDelegations p ++ [d]) &&
-                not (any ((== delegate d) . voter) (proposalVotes p)) &&
-                not (any ((== delegator d) . voter) (proposalVotes p))
-             then p { proposalDelegations = proposalDelegations p ++ [d] }
-             else p)
-      (proposals st)
-    case [p | p <- ps, proposalId p == pid,
-                    any (==d) (proposalDelegations p)] of
-      [_] -> Right st { proposals = ps, eventsApplied = eventsApplied st + 1 }
-      _ -> Left "delegation rejected"
+  -- The final delegation map is committed in VOTING_OPENED.
+  -- No independent DELEGATION_SET mutation is part of GOV-18's event vocabulary.
+  DelegationSet _ _ _ ->
+    Left "delegation changes are committed atomically with VOTING_OPENED"
 
   GatesSet pid g -> do
     ps <- updateProposal pid
@@ -340,17 +389,16 @@ applyEvent st ev = case ev of
 statusChangeAllowed :: Proposal -> ProposalStatus -> Timestamp -> Bool
 statusChangeAllowed p next at =
   at >= 0 &&
+  next /= Voting &&
   transition (proposalStatus p) next &&
   case next of
-    Voting ->
-      case communityReviewOpenedAt p of
-        Just openedAt -> at >= openedAt + communityReviewSeconds
-        Nothing -> False
+    Voting -> False
     DecisionRecorded ->
       case votingOpenedAt p of
-        Just openedAt -> at >= openedAt + votingSeconds
+        Just openedAt -> snapshotAt (proposalSnapshot p) == openedAt && at >= openedAt + votingSeconds
         Nothing -> False
     Accepted ->
+      votingSnapshotAligned p &&
       quorumReached
         (proposalSnapshot p)
         (proposalDelegations p)
