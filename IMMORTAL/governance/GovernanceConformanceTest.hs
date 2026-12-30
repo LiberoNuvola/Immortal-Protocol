@@ -97,11 +97,20 @@ main = do
     (not (voteWindowOpen openedProposal (votingAt + votingSeconds)))
 
   let ungated = finalProposal { proposalGates = GateResult False False False False }
+      closeAt = votingAt + votingSeconds
+      ungatedClose = applyEvent (votedAgainst { proposals = [ungated] })
+        (StatusChanged 1 DecisionRecorded closeAt)
+  assert "decision closure is recorded after the voting window even when acceptance gates are unresolved"
+    (case ungatedClose of
+       Right st -> proposalStatus (head (proposals st)) == DecisionRecorded
+       Left _ -> False)
   assert "acceptance requires gates"
-    (case applyEvent (votedAgainst { proposals = [ungated] })
-            (StatusChanged 1 DecisionRecorded (votingAt + votingSeconds)) of
-       Left _ -> True
-       Right _ -> False)
+    (case ungatedClose of
+       Right st ->
+         case applyEvent st (StatusChanged 1 Accepted (closeAt + 1)) of
+           Left _ -> True
+           Right _ -> False
+       Left _ -> False)
 
   let Right closed = applyEvent votedAgainst
         (StatusChanged 1 DecisionRecorded (votingAt + votingSeconds))
