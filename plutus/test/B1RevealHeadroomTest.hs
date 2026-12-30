@@ -706,11 +706,11 @@ main = do
     "direct-USDM CEK control: valid LOSS Reveal with unchanged physical Pool Value"
 
   assert
-    (runDirectUsdmReveal 10_000_000 5_000_000 == (True, True, 0, -500))
-    "direct-USDM CEK boundary: current validators accept exactly -500 USDM-subunit physical EEV delta"
+    (runDirectUsdmReveal 10_000_000 5_000_000 == (True, False, 0, -500))
+    "Reveal Pool-value guard: PrizeValidator accepts the Prize continuation, but B1 rejects a 500-subunit Pool Value reduction"
 
   assert
-    (runDirectUsdmReveal 10_000_000 4_990_000 == (True, True, 0, -501))
-    "OBSERVED GAP: both current Reveal validators accept -501 USDM-subunit direct-EEV delta against -500 USDM-subunit ProtectedCapital delta"
+    (runDirectUsdmReveal 10_000_000 4_990_000 == (True, False, 0, -501))
+    "Reveal Pool-value guard: B1 also rejects a 501-subunit Pool Value reduction"
 
   putStrLn "ALL B1 AND DUAL-VALIDATOR REVEAL HEADROOM CEK TESTS PASSED"
