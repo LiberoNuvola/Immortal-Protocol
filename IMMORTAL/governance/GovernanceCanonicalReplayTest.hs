@@ -589,6 +589,17 @@ main = do
     Left _ -> putStrLn "PASS: canonical replay rejects post-snapshot delegation mutation"
     Right _ -> error "FAIL: canonical replay accepted post-snapshot delegation mutation"
 
+  let duplicateVotingOpened =
+        voteLifecycleEvent "gov-vote-open-repeat" EVotingOpened System voteOpenedAt
+          (PayloadVotingOpened 9
+            (Snapshot 10 voteOpenedAt [(10,60),(20,40),(30,20)])
+            [SnapshotDelegation 10 20 (voteOpenedAt - 1)]
+            voteOpenedAt)
+          (Just "gov-vote-open")
+  case replayCanonical ruleset emptyState (voteLifecyclePrefix ++ [duplicateVotingOpened]) of
+    Left _ -> putStrLn "PASS: replay rejects an identical second VOTING_OPENED event"
+    Right _ -> error "FAIL: replay accepted an identical duplicate VOTING_OPENED event"
+
   let secondVotingOpened =
         voteLifecycleEvent "gov-vote-open-again" EVotingOpened System (voteOpenedAt + 1)
           (PayloadVotingOpened 9
