@@ -46,7 +46,7 @@ main = do
        Left _ -> True
        Right _ -> False)
 
-  let s2 = s
+  let s2 = Snapshot 2 100 [(1,60),(2,40)]
       g2 = g
       p0 = Proposal 1 DocumentationOnly s2 0 Nothing (Just 100) (Just 100) Nothing Nothing [] [] g2 DecisionRecorded
       p = p0 { votingClosedAt = Just 100 }
