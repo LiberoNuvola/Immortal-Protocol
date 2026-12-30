@@ -580,9 +580,25 @@ main = do
     Left _ -> putStrLn "PASS: generic status event cannot substitute for VOTING_OPENED"
     Right _ -> error "FAIL: generic status event opened voting without a snapshot"
 
+  assert (eventSchemaValid postSnapshotDelegation)
+    "legacy DelegationSet keeps structural decoding for diagnostic compatibility"
+  assert (not (canonicalGovernanceEventValid ruleset (Just voteOpened) postSnapshotDelegation))
+    "legacy DelegationSet is not an authorized GOV-18 canonical event"
+
   case replayCanonical ruleset emptyState (voteLifecyclePrefix ++ [postSnapshotDelegation]) of
     Left _ -> putStrLn "PASS: canonical replay rejects post-snapshot delegation mutation"
     Right _ -> error "FAIL: canonical replay accepted post-snapshot delegation mutation"
+
+  let secondVotingOpened =
+        voteLifecycleEvent "gov-vote-open-again" EVotingOpened System (voteOpenedAt + 1)
+          (PayloadVotingOpened 9
+            (Snapshot 11 (voteOpenedAt + 1) [(10,60),(20,40),(30,20)])
+            [SnapshotDelegation 30 20 voteOpenedAt]
+            (voteOpenedAt + 1))
+          (Just "gov-vote-open")
+  case replayCanonical ruleset emptyState (voteLifecyclePrefix ++ [secondVotingOpened]) of
+    Left _ -> putStrLn "PASS: replay rejects a second VOTING_OPENED snapshot"
+    Right _ -> error "FAIL: replay allowed a second VOTING_OPENED to replace the frozen snapshot"
 
   let malformedOpen =
         withCommitment
@@ -617,6 +633,11 @@ main = do
       let p = head (proposals voteState)
           ds = proposalDelegations p
           vs = proposalVotes p
+      assert
+        (proposalSnapshot p == Snapshot 10 voteOpenedAt [(10,60),(20,40),(30,20)] &&
+         ds == [Delegation 10 20] &&
+         votingOpenedAt p == Just voteOpenedAt)
+        "canonical replay preserves the exact VOTING_OPENED snapshot and delegation map after votes"
       assert
         (participatingWeight (proposalSnapshot p) ds vs == 120 &&
          eligibleWeight (proposalSnapshot p) == 120 &&
