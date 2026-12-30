@@ -183,7 +183,7 @@ delegationConserves :: Snapshot -> [Delegation] -> Bool
 delegationConserves s ds =
   delegationValid s ds &&
   sum [snapshotWeight s (delegator d) | d <- ds] ==
-  sum [delegatedWeight s ds (delegate d) | d <- ds]
+  sum [delegatedWeight s ds target | target <- unique (map delegate ds)]
 
 distinct :: Eq a => [a] -> Bool
 distinct xs = length xs == length (unique xs)
