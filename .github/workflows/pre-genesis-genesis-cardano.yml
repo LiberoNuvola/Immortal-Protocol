@@ -134,6 +134,18 @@ jobs:
             echo "source_tree=$(git rev-parse HEAD^{tree})"
             sha256sum plutus/out/genesisRegimeCarrier.plutus.json plutus/out/genesisCarrierMintPolicy.plutus.json
           } | tee audit/yaci-evidence/genesis-artifact-hashes.txt
+      - name: Download historical read-only Preprod B1 provenance
+        uses: actions/download-artifact@v4
+        with:
+          name: immortal-preprod-b1-script-provenance
+          path: audit/yaci-evidence/historical-preprod
+          repository: LiberoNuvola/Immortal-Protocol
+          run-id: 51889465544
+          github-token: ${{ github.token }}
+
+      - name: Compare fresh generated topology with historical Preprod identities (read-only)
+        run: node --import=tsx/esm audit/cardano-integration/preprod-b1-generated-factory-candidate.mjs
+
 
       - name: Record and validate B1 validator factory bundle
         run: |
@@ -145,21 +157,12 @@ jobs:
           import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 
           const factories = [
-            {
-              name: "b1PrizePoolFactory",
-              generated: "plutus/out/b1PrizePoolFactory.plutus.json",
-              mirror: "src/plutusScripts/b1PrizePoolFactory.plutus.json",
-            },
-            {
-              name: "prizeValidatorFactory",
-              generated: "plutus/out/prizeValidatorFactory.plutus.json",
-              mirror: "src/plutusScripts/prizeValidatorFactory.plutus.json",
-            },
-            {
-              name: "mintPolicyFactory",
-              generated: "plutus/out/mintPolicyFactory.plutus.json",
-              mirror: "src/plutusScripts/mintPolicyFactory.plutus.json",
-            },
+            { name: "treasury", generated: "plutus/out/treasury.plutus.json", mirror: "src/plutusScripts/treasury.plutus.json" },
+            { name: "counterValidator", generated: "plutus/out/counterValidator.plutus.json", mirror: "src/plutusScripts/counterValidator.plutus.json" },
+            { name: "beaconRegistry", generated: "plutus/out/beaconRegistry.plutus.json", mirror: "src/plutusScripts/beaconRegistry.plutus.json" },
+            { name: "prizeValidatorFactory", generated: "plutus/out/prizeValidatorFactory.plutus.json", mirror: "src/plutusScripts/prizeValidatorFactory.plutus.json" },
+            { name: "b1PrizePoolFactory", generated: "plutus/out/b1PrizePoolFactory.plutus.json", mirror: "src/plutusScripts/b1PrizePoolFactory.plutus.json" },
+            { name: "mintPolicyFactory", generated: "plutus/out/mintPolicyFactory.plutus.json", mirror: "src/plutusScripts/mintPolicyFactory.plutus.json" },
           ];
 
           const sha256 = value =>
