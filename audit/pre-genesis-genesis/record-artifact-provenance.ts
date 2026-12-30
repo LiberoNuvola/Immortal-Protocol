@@ -65,8 +65,12 @@ if (!witnessIdentityBound) {
   throw new Error('Signed Genesis transition witness script does not resolve to the generated Genesis carrier script hash')
 }
 
+const sourceCommit = process.env.SOURCE_COMMIT ?? process.env.GITHUB_SHA ?? 'unknown'
+const workflowEventSha = process.env.GITHUB_SHA ?? 'unknown'
+
 evidence.artifactProvenance = {
-  sourceCommit: process.env.GITHUB_SHA ?? 'unknown',
+  sourceCommit,
+  workflowEventSha,
   artifacts: Object.fromEntries(
     artifacts.map((path) => [path, sha256File(path)]),
   ),
@@ -81,7 +85,7 @@ evidence.artifactProvenance = {
   },
 }
 
-if (evidence.artifactProvenance.sourceCommit === 'unknown') {
+if (evidence.artifactProvenance.sourceCommit === 'unknown' || evidence.artifactProvenance.workflowEventSha === 'unknown') {
   throw new Error('GITHUB_SHA is required for artifact provenance binding')
 }
 if (carrierScriptHash !== evidence.carrier.scriptHash) {
