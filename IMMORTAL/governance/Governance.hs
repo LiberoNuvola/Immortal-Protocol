@@ -347,7 +347,7 @@ applyEvent st ev = case ev of
                     proposalStatus p == Voting,
                     votingOpenedAt p == Just at,
                     proposalSnapshot p == snap,
-                    proposalDelegations p == map (\\d -> Delegation (snapshotDelegatorId d) (snapshotDelegateId d)) ds] of
+                    proposalDelegations p == map (\d -> Delegation (snapshotDelegatorId d) (snapshotDelegateId d)) ds] of
       [_] -> Right st { proposals = ps, eventsApplied = eventsApplied st + 1 }
       _ -> Left "VOTING_OPENED rejected: review window, snapshot, or delegation map invalid"
 
