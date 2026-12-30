@@ -84,6 +84,22 @@ main = do
     (not (approvalReached DocumentationOnly snap [] [Vote 1 2 Abstain 4]))
   assert "direct delegation conserves weight"
     (delegationConserves snap [Delegation 1 2])
+  let fanInSnapshot = Snapshot 3 0 [(1,30),(2,20),(3,50),(4,20)]
+      fanInDelegations = [Delegation 1 3, Delegation 2 3]
+      fanInVotes = [Vote 1 3 For votingAt, Vote 1 4 Against votingAt]
+  assert "fan-in from multiple delegators is valid and conserves weight"
+    (delegationValid fanInSnapshot fanInDelegations &&
+     delegationConserves fanInSnapshot fanInDelegations)
+  assert "fan-in delegate receives each source weight exactly once"
+    (case fanInVotes of
+       [v,_] -> effectiveVoteWeight fanInSnapshot fanInDelegations v == 100
+       _ -> False)
+  assert "fan-in participation and quorum remain bounded by eligible weight"
+    (participatingWeight fanInSnapshot fanInDelegations fanInVotes == 120 &&
+     eligibleWeight fanInSnapshot == 120 &&
+     quorumReached fanInSnapshot fanInDelegations fanInVotes)
+  assert "fan-in approval uses the conserved For/Against weights"
+    (approvalReached DocumentationOnly fanInSnapshot fanInDelegations fanInVotes)
   assert "delegation cycle rejected"
     (not (delegationValid snap [Delegation 1 2, Delegation 2 1]))
   assert "late vote rejected"
