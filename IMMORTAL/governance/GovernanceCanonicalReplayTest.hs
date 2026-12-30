@@ -607,7 +607,7 @@ main = do
             , eventPayload =
                 PayloadVotingOpened 9
                   (Snapshot 10 (voteOpenedAt - 1) [(10,60),(20,40),(30,20)])
-                  [Delegation 10 20]
+                  [SnapshotDelegation 10 20 (voteOpenedAt - 1)]
                   voteOpenedAt
             })
   assert (not (eventSchemaValid malformedOpen))
