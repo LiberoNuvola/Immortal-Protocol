@@ -768,15 +768,16 @@ main = do
       foldr ((<>) . txOutValue) mempty (txInfoOutputs revealInfo)
 
   assert
-    (revealPrizeAccepted && revealPoolAccepted)
-    ("OBSERVED COMBINED GAP: compiled PrizeValidator Reveal and B1 TicketRevealed accept balanced transaction; prizeAccepted="
+    (revealPrizeAccepted && not revealPoolAccepted)
+    ("Reveal Pool-value guard: PrizeValidator accepts its own continuation, but B1 rejects the balanced diversion; prizeAccepted="
       ++ show revealPrizeAccepted ++ ", poolAccepted=" ++ show revealPoolAccepted)
 
   assert
     (revealPoolInputTusdm - revealPoolOutputTusdm == 1_000_000
       && revealOwnerTusdm == 1_000_000
+      && revealPoolInputValue /= revealPoolOutputValue
       && revealTotalInputValue == revealTotalOutputValue)
-    "Reveal drain fixture: canonical Prize/Pool Value balances, but 1,000,000 approved tUSDM atomic units leave the Pool and reach a PubKey output"
+    "Reveal negative twin is globally Value-balanced but diverts 1,000,000 approved tUSDM atomic units from the Pool to a PubKey output"
 
   let
     canonicalAdaFundContext =
