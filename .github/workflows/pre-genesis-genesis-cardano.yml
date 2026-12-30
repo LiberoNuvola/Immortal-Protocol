@@ -118,6 +118,54 @@ jobs:
             sha256sum plutus/out/genesisRegimeCarrier.plutus.json plutus/out/genesisCarrierMintPolicy.plutus.json
           } | tee audit/yaci-evidence/genesis-artifact-hashes.txt
 
+      - name: Record and validate generated B1 PrizePool factory
+        run: |
+          set -euo pipefail
+          factory="plutus/out/b1PrizePoolFactory.plutus.json"
+          mirror="src/plutusScripts/b1PrizePoolFactory.plutus.json"
+          evidence="audit/yaci-evidence"
+          test -s "$factory"
+          test -s "$mirror"
+          cp "$factory" "$evidence/b1PrizePoolFactory.plutus.json"
+          cp "$mirror" "$evidence/b1PrizePoolFactory.frontend-mirror.plutus.json"
+          node --input-type=module <<'NODE'
+          import { createHash } from "node:crypto";
+          import { readFileSync, writeFileSync } from "node:fs";
+
+          const artifactPath = "plutus/out/b1PrizePoolFactory.plutus.json";
+          const raw = readFileSync(artifactPath);
+          const envelope = JSON.parse(raw.toString("utf8"));
+          if (envelope.type !== "PlutusScriptV2") {
+            throw new Error(`Unexpected B1 factory type: ${envelope.type}`);
+          }
+          if (typeof envelope.cborHex !== "string" ||
+              !/^(?:[0-9a-f]{2})+$/i.test(envelope.cborHex)) {
+            throw new Error("B1 factory cborHex is missing or malformed");
+          }
+
+          const scriptBytes = Buffer.from(envelope.cborHex, "hex");
+          if (scriptBytes.length === 0) throw new Error("B1 factory script is empty");
+          const sha256 = value => createHash("sha256").update(value).digest("hex");
+          const report = [
+            `commit=${process.env.GITHUB_SHA}`,
+            `artifact_json_bytes=${raw.length}`,
+            `serialized_plutus_script_bytes=${scriptBytes.length}`,
+            `artifact_json_sha256=${sha256(raw)}`,
+            `serialized_plutus_script_sha256=${sha256(scriptBytes)}`,
+          ].join("\\n") + "\\n";
+          writeFileSync(
+            "audit/yaci-evidence/b1-prizepool-factory-provenance.txt",
+            report,
+          );
+          process.stdout.write(report);
+          NODE
+          if cmp -s "$factory" "$mirror"; then
+            echo "PASS: generated Haskell B1 factory matches frontend mirror byte-for-byte"
+          else
+            echo "::error title=B1 factory mirror drift::Fresh Haskell export differs from src/plutusScripts/b1PrizePoolFactory.plutus.json. Generated factory, frontend mirror and SHA-256 provenance are retained in the evidence artifact."
+            exit 1
+          fi
+
       - name: Install pinned Yaci DevKit
         run: npm install -g @bloxbean/yaci-devkit@0.12.0-beta5
 

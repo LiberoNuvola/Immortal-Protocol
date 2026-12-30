@@ -16,6 +16,7 @@ on:
   pull_request:
     branches:
       - b1-hardening
+      - work/immortal-green-closure
     paths:
       - "plutus/**"
       - "IMMORTAL/**"
