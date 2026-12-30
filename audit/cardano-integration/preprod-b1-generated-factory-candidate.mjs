@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 
+import { Constr } from 'lucid-cardano'
 import {
-  Constr,
   mintingPolicyToId,
   validatorToAddress,
   validatorToScriptHash,
