@@ -334,22 +334,21 @@ applyEvent st ev = case ev of
       _ -> Left "invalid lifecycle transition or unmet governance gates"
 
   VotingOpened pid snap ds at -> do
-    ps <- updateProposal pid
-      (\p -> if votingOpenAllowed p snap ds at
-             then p { proposalStatus = Voting
+    current <- case [p | p <- proposals st, proposalId p == pid] of
+      [p] -> Right p
+      [] -> Left "proposal not found"
+      _ -> Left "duplicate proposal identifier"
+    if not (votingOpenAllowed current snap ds at)
+      then Left "VOTING_OPENED rejected: review window, snapshot, or delegation map invalid"
+      else do
+        ps <- updateProposal pid
+          (\p -> p { proposalStatus = Voting
                     , votingOpenedAt = Just at
                     , proposalSnapshot = snap
                     , proposalDelegations = map (\d -> Delegation (snapshotDelegatorId d) (snapshotDelegateId d)) ds
-                    }
-             else p)
-      (proposals st)
-    case [p | p <- ps, proposalId p == pid,
-                    proposalStatus p == Voting,
-                    votingOpenedAt p == Just at,
-                    proposalSnapshot p == snap,
-                    proposalDelegations p == map (\d -> Delegation (snapshotDelegatorId d) (snapshotDelegateId d)) ds] of
-      [_] -> Right st { proposals = ps, eventsApplied = eventsApplied st + 1 }
-      _ -> Left "VOTING_OPENED rejected: review window, snapshot, or delegation map invalid"
+                    })
+          (proposals st)
+        Right st { proposals = ps, eventsApplied = eventsApplied st + 1 }
 
   VoteCast v -> do
     ps <- updateProposal (voteProposal v)
