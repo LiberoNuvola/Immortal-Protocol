@@ -17,8 +17,9 @@ canonicalPayloadToGovernanceEvent p = case p of
   PayloadProposalSubmitted x -> Just (ProposalSubmitted x)
   PayloadProposalClassified pid cls _ -> Just (ProposalClassified pid cls)
   PayloadStatusChanged pid st at -> Just (StatusChanged pid st at)
+  PayloadVotingOpened pid snap ds at -> Just (VotingOpened pid snap ds at)
   PayloadVoteCast v -> Just (VoteCast v)
-  PayloadDelegationSet pid d at -> Just (DelegationSet pid d at)
+  PayloadDelegationSet _ _ _ -> Nothing
   PayloadGatesSet pid g _ -> Just (GatesSet pid g)
   PayloadDecisionFinalized _ -> Nothing
   PayloadAdoptionRecorded _ _ -> Nothing
@@ -33,8 +34,9 @@ canonicalLifecycleAdmission :: GovernanceState -> CanonicalEvent -> Bool
 canonicalLifecycleAdmission st ce =
   case eventPayload ce of
     PayloadStatusChanged pid next at ->
-      not (next == Accepted || next == Rejected || next == Adopted || next == Canonical) &&
+      not (next == Voting || next == Accepted || next == Rejected || next == Adopted || next == Canonical) &&
       lifecycleEventAdmissible st pid next at
+    PayloadDelegationSet _ _ _ -> False
     _ -> True
 
 applyCanonicalEvent :: RulesetRegistry -> GovernanceState -> Maybe CanonicalEvent
@@ -43,7 +45,7 @@ applyCanonicalEvent rs st prev ce
   | not (canonicalGovernanceEventValid rs prev ce) =
       Left "canonical governance event invalid"
   | not (canonicalLifecycleAdmission st ce) =
-      Left "legacy collapsed lifecycle state is not a canonical event"
+      Left "generic lifecycle/delegation mutation is not a canonical event"
   | otherwise =
       case eventPayload ce of
         PayloadDecisionFinalized r -> applyDecisionFinalized st r (eventTimestamp ce)

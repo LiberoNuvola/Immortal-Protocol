@@ -33,62 +33,67 @@ expectRight label result =
 
 main :: IO ()
 main = do
-  let s = proposalSnapshot baseProposal
+  let seed = proposalSnapshot baseProposal
+      votingAt = 4 + communityReviewSeconds
+      openSnapshot = Snapshot 2 votingAt [(1,60),(2,40)]
+      openDelegations = [Delegation 1 2]
 
   -- GOV-C-01 / C-05
-  assert "snapshot valid" (snapshotValid s)
+  assert "submission seed snapshot valid" (snapshotValid seed)
   assert "snapshot duplicate entity rejected"
     (not (snapshotValid (Snapshot 2 0 [(1,50),(1,50)])))
 
   -- GOV-C-06 / C-07 / C-08 / C-09
   assert "25% quorum"
-    (quorumReached s [] [Vote 1 1 For 0])
+    (quorumReached openSnapshot openDelegations [Vote 1 2 For votingAt])
 
   assert "ordinary 50/50 rejected"
     (not (approvalReached DocumentationOnly
-      (Snapshot 2 0 [(1,50),(2,50)]) []
-      [Vote 1 1 For 0, Vote 1 2 Against 0]))
+      (Snapshot 3 votingAt [(1,50),(2,50)]) []
+      [Vote 1 1 For votingAt, Vote 1 2 Against votingAt]))
 
   assert "ordinary 60/40 accepted"
-    (approvalReached DocumentationOnly s []
-      [Vote 1 1 For 0, Vote 1 2 Against 0])
+    (approvalReached DocumentationOnly
+      (Snapshot 6 votingAt [(1,60),(2,40)]) []
+      [Vote 1 1 For votingAt, Vote 1 2 Against votingAt])
 
   assert "kernel 60/40 rejected"
-    (not (approvalReached ConstitutionalKernel s []
-      [Vote 1 1 For 0, Vote 1 2 Against 0]))
+    (not (approvalReached ConstitutionalKernel
+      (Snapshot 7 votingAt [(1,60),(2,40)]) []
+      [Vote 1 1 For votingAt, Vote 1 2 Against votingAt]))
 
   assert "kernel 70/30 accepted"
     (approvalReached ConstitutionalKernel
-      (Snapshot 2 0 [(1,70),(2,30)]) []
-      [Vote 1 1 For 0, Vote 1 2 Against 0])
+      (Snapshot 4 votingAt [(1,70),(2,30)]) []
+      [Vote 1 1 For votingAt, Vote 1 2 Against votingAt])
 
   assert "abstention counts for quorum"
-    (quorumReached s [] [Vote 1 2 Abstain 0])
+    (quorumReached openSnapshot [] [Vote 1 2 Abstain votingAt])
 
   assert "abstention excluded from approval"
-    (not (approvalReached DocumentationOnly s []
-      [Vote 1 2 Abstain 0]))
+    (not (approvalReached DocumentationOnly openSnapshot []
+      [Vote 1 2 Abstain votingAt]))
 
   -- GOV-C-03 / C-04
   assert "direct delegation conserves"
-    (delegationConserves s [Delegation 1 2])
+    (delegationConserves openSnapshot openDelegations)
 
   assert "self delegation rejected"
-    (not (delegationValid s [Delegation 1 1]))
+    (not (delegationValid openSnapshot [Delegation 1 1]))
 
   assert "delegation cycle rejected"
-    (not (delegationValid s [Delegation 1 2, Delegation 2 1]))
+    (not (delegationValid openSnapshot [Delegation 1 2, Delegation 2 1]))
 
   assert "recursive chain rejected"
     (not (delegationValid
-      (Snapshot 2 0 [(1,30),(2,30),(3,40)])
+      (Snapshot 5 votingAt [(1,30),(2,30),(3,40)])
       [Delegation 1 2, Delegation 2 3]))
 
-  -- Lifecycle / replay
+  -- Lifecycle / replay: the opening event owns the active snapshot and final delegation map.
   s1 <- expectRight "proposal submission" $
     applyEvent emptyState (ProposalSubmitted baseProposal)
 
-  s2 <- expectRight "proposal replay" $
+  reviewState <- expectRight "review lifecycle" $
     replay s1
       [ StatusChanged 1 Proposed 1
       , ProposalClassified 1 DocumentationOnly
@@ -96,50 +101,56 @@ main = do
       , StatusChanged 1 EvidenceReview 3
       , GatesSet 1 (GateResult True True True True)
       , StatusChanged 1 CommunityReview 4
-      , StatusChanged 1 Voting (4 + communityReviewSeconds)
       ]
 
-  let p = head (proposals s2)
+  assert "generic Voting status event rejected"
+    (case applyEvent reviewState (StatusChanged 1 Voting votingAt) of
+       Left _ -> True
+       Right _ -> False)
 
-  assert "first eligible vote accepted"
-    (case applyEvent s2
-      (VoteCast (Vote 1 1 For (4 + communityReviewSeconds))) of
-        Right _ -> True
-        Left _ -> False)
+  s2 <- expectRight "VOTING_OPENED snapshot and delegation" $
+    applyEvent reviewState
+      (VotingOpened 1 openSnapshot openDelegations votingAt)
+
+  let p = head (proposals s2)
+  assert "active snapshot timestamp equals voting start"
+    (snapshotAt (proposalSnapshot p) == votingAt &&
+     votingOpenedAt p == Just votingAt)
+
+  assert "delegation is frozen at opening"
+    (proposalDelegations p == openDelegations)
+
+  assert "first delegated vote accepted"
+    (case applyEvent s2 (VoteCast (Vote 1 2 For votingAt)) of
+       Right _ -> True
+       Left _ -> False)
 
   s3 <- expectRight "vote application" $
-    applyEvent s2
-      (VoteCast (Vote 1 1 For (4 + communityReviewSeconds)))
+    applyEvent s2 (VoteCast (Vote 1 2 For votingAt))
 
   assert "duplicate vote rejected"
-    (case applyEvent s3
-      (VoteCast (Vote 1 1 Against
-        (4 + communityReviewSeconds + 1))) of
-        Left _ -> True
-        Right _ -> False)
+    (case applyEvent s3 (VoteCast (Vote 1 2 Against (votingAt + 1))) of
+       Left _ -> True
+       Right _ -> False)
 
   assert "late vote rejected"
-    (not (voteWindowOpen p
-      (4 + communityReviewSeconds + votingSeconds)))
+    (not (voteWindowOpen p (votingAt + votingSeconds)))
 
   assert "ineligible voter rejected"
-    (case applyEvent s2
-      (VoteCast (Vote 1 99 For
-        (4 + communityReviewSeconds))) of
-        Left _ -> True
-        Right _ -> False)
+    (case applyEvent s2 (VoteCast (Vote 1 99 For votingAt)) of
+       Left _ -> True
+       Right _ -> False)
 
-  assert "delegated voter cannot direct vote"
+  assert "delegator cannot directly vote after opening"
+    (case applyEvent s2 (VoteCast (Vote 1 1 For votingAt)) of
+       Left _ -> True
+       Right _ -> False)
+
+  assert "delegation mutation after opening rejected"
     (case applyEvent s2
-      (DelegationSet 1 (Delegation 1 2)
-        (4 + communityReviewSeconds)) of
-        Left _ -> False
-        Right sd ->
-          case applyEvent sd
-            (VoteCast (Vote 1 1 For
-              (4 + communityReviewSeconds + 1))) of
-              Left _ -> True
-              Right _ -> False)
+       (DelegationSet 1 (Delegation 1 2) (votingAt + 1)) of
+       Left _ -> True
+       Right _ -> False)
 
   -- GOV-C-17 / gates
   assert "invalid classification rejected"

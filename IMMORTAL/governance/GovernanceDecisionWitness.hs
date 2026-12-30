@@ -29,6 +29,7 @@ data DecisionRecord = DecisionRecord
 
 decisionRecordValid :: Proposal -> DecisionRecord -> Bool
 decisionRecordValid p r =
+  votingSnapshotAligned p &&
   decisionProposalId r == proposalId p &&
   decisionProposalClass r == proposalClass p &&
   decisionSnapshotId r == snapshotId (proposalSnapshot p) &&

@@ -17,16 +17,29 @@ main = do
       pReview = Proposal 1 DocumentationOnly s 0 (Just 0) Nothing Nothing Nothing Nothing [] [] g CommunityReview
       reviewState = GovernanceState 1 [pReview] 0
 
-  assert "voting cannot open before 7d community review"
-    (case applyEvent reviewState (StatusChanged 1 Voting (communityReviewSeconds - 1)) of
+  let earlySnapshot = Snapshot 2 (communityReviewSeconds - 1) [(1,60),(2,40)]
+  assert "VOTING_OPENED cannot occur before 7d community review"
+    (case applyEvent reviewState
+            (VotingOpened 1 earlySnapshot [] (communityReviewSeconds - 1)) of
        Left _ -> True
        Right _ -> False)
 
-  let Right votingState = applyEvent reviewState (StatusChanged 1 Voting communityReviewSeconds)
-  assert "voting opens at 7d community-review boundary"
+  let openedSnapshot = Snapshot 2 communityReviewSeconds [(1,60),(2,40)]
+      Right votingState = applyEvent reviewState
+        (VotingOpened 1 openedSnapshot [] communityReviewSeconds)
+  assert "VOTING_OPENED creates the snapshot at the 7d boundary"
     (case votingState of
-       GovernanceState _ [p] _ -> proposalStatus p == Voting && votingOpenedAt p == Just communityReviewSeconds
+       GovernanceState _ [p] _ ->
+         proposalStatus p == Voting &&
+         votingOpenedAt p == Just communityReviewSeconds &&
+         proposalSnapshot p == openedSnapshot &&
+         snapshotAt (proposalSnapshot p) == communityReviewSeconds
        _ -> False)
+
+  assert "generic status change cannot substitute for VOTING_OPENED"
+    (case applyEvent reviewState (StatusChanged 1 Voting communityReviewSeconds) of
+       Left _ -> True
+       Right _ -> False)
 
   assert "decision cannot be recorded before 5d voting window"
     (case applyEvent votingState (StatusChanged 1 DecisionRecorded (communityReviewSeconds + votingSeconds - 1)) of
@@ -35,7 +48,7 @@ main = do
 
   let s2 = s
       g2 = g
-      p0 = Proposal 1 DocumentationOnly s2 0 Nothing Nothing (Just 100) Nothing Nothing [] [] g2 DecisionRecorded
+      p0 = Proposal 1 DocumentationOnly s2 0 Nothing (Just 100) (Just 100) Nothing Nothing [] [] g2 DecisionRecorded
       p = p0 { votingClosedAt = Just 100 }
 
   assert "challenge opens inside 3d window"
