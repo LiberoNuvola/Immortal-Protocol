@@ -234,7 +234,7 @@ voteOpened =
   voteLifecycleEvent "gov-vote-open" EVotingOpened System voteOpenedAt
     (PayloadVotingOpened 9
       (Snapshot 10 voteOpenedAt [(10,60),(20,40),(30,20)])
-      [Delegation 10 20]
+      [SnapshotDelegation 10 20 (voteOpenedAt - 1)]
       voteOpenedAt)
     (Just "gov-vote-community")
 
@@ -596,6 +596,19 @@ main = do
             })
   assert (not (eventSchemaValid malformedOpen))
     "VOTING_OPENED rejects a snapshot timestamp different from the event timestamp"
+
+  let lateDelegationOpen =
+        withCommitment
+          (voteOpened
+            { eventId = "gov-vote-open-late-delegation"
+            , eventPayload =
+                PayloadVotingOpened 9
+                  (Snapshot 10 voteOpenedAt [(10,60),(20,40),(30,20)])
+                  [SnapshotDelegation 10 20 voteOpenedAt]
+                  voteOpenedAt
+            })
+  assert (not (eventSchemaValid lateDelegationOpen))
+    "VOTING_OPENED rejects a delegation effective at or after the snapshot boundary"
 
   case replayCanonical ruleset emptyState
          (voteLifecyclePrefix ++ [voteBFor, voteCAgainst]) of

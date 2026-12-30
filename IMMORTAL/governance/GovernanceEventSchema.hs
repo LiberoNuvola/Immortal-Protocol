@@ -29,7 +29,7 @@ data CanonicalPayload
   = PayloadProposalSubmitted Proposal
   | PayloadProposalClassified ProposalId ProposalClass Timestamp
   | PayloadStatusChanged ProposalId ProposalStatus Timestamp
-  | PayloadVotingOpened ProposalId Snapshot [Delegation] Timestamp
+  | PayloadVotingOpened ProposalId Snapshot [SnapshotDelegation] Timestamp
   | PayloadDecisionFinalized DecisionRecord
   | PayloadAdoptionRecorded ProposalId Timestamp
   | PayloadConformanceRecorded ConformanceRecord
@@ -71,7 +71,7 @@ canonicalPayloadText p = case p of
     ";snapshot_id=" ++ show (snapshotId snap) ++
     ";snapshot_at=" ++ show (snapshotAt snap) ++
     ";snapshot_weights=" ++ show (snapshotWeights snap) ++
-    ";delegations=" ++ show [(delegator d, delegate d) | d <- delegations] ++
+    ";delegations=" ++ show [(snapshotDelegatorId d, snapshotDelegateId d, snapshotDelegatedAt d) | d <- delegations] ++
     ";timestamp=" ++ show at
   PayloadDecisionFinalized r ->
     "type=DecisionFinalized;proposal_id=" ++ show (decisionProposalId r) ++
@@ -154,8 +154,7 @@ payloadStateValid p = case p of
   PayloadVotingOpened _ snap delegations at ->
     snapshotValid snap &&
     snapshotAt snap == at &&
-    delegationValid snap delegations &&
-    delegationConserves snap delegations
+    snapshotDelegationsValid snap delegations
   _ -> True
 
 payloadRulesetVersionCompatible :: CanonicalEvent -> Bool

@@ -22,12 +22,19 @@ main = do
         , GatesSet 1 gates
         , StatusChanged 1 CommunityReview 4
         ]
-      opening = VotingOpened 1 activeSnapshot [Delegation 1 2] votingAt
+      opening = VotingOpened 1 activeSnapshot [SnapshotDelegation 1 2 (votingAt - 1)] votingAt
 
   assert "generic status change cannot open voting without a committed snapshot"
     (case applyEvent reviewState (StatusChanged 1 Voting votingAt) of
        Left _ -> True
        Right _ -> False)
+
+  assert "snapshot delegation effective before opening is valid"
+    (snapshotDelegationsValid activeSnapshot
+      [SnapshotDelegation 1 2 (votingAt - 1)])
+  assert "snapshot delegation at or after opening is invalid"
+    (not (snapshotDelegationsValid activeSnapshot
+      [SnapshotDelegation 1 2 votingAt]))
 
   assert "vote cannot be cast before VOTING_OPENED"
     (case applyEvent reviewState (VoteCast (Vote 1 2 For votingAt)) of

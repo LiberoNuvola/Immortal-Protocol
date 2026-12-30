@@ -1,7 +1,8 @@
 module Governance
   ( EntityId, ProposalId, Weight, Timestamp, Snapshot(..)
   , ProposalClass(..), ProposalStatus(..), Choice(..), Vote(..)
-  , Delegation(..), GateResult(..), Proposal(..)
+  , Delegation(..), SnapshotDelegation(..), snapshotDelegationsValid
+  , GateResult(..), Proposal(..)
   , GovernanceState(..), GovernanceEvent(..), emptyState
   , communityReviewSeconds, votingSeconds, finalitySeconds, emergencySeconds
   , snapshotValid, proposalSubmissionValid, snapshotWeight, eligibleWeight, voteWeight
@@ -50,6 +51,20 @@ data Delegation = Delegation
   , delegate :: EntityId
   } deriving (Eq, Show)
 
+-- A committed active delegation must have become effective strictly before
+-- the VOTING_OPENED snapshot boundary. Consent authentication remains separate.
+data SnapshotDelegation = SnapshotDelegation
+  { snapshotDelegatorId :: EntityId
+  , snapshotDelegateId :: EntityId
+  , snapshotDelegatedAt :: Timestamp
+  } deriving (Eq, Show)
+
+snapshotDelegationsValid :: Snapshot -> [SnapshotDelegation] -> Bool
+snapshotDelegationsValid s records =
+  all (\r -> snapshotDelegatedAt r >= 0 && snapshotDelegatedAt r < snapshotAt s) records &&
+  let ds = map (\r -> Delegation (snapshotDelegatorId r) (snapshotDelegateId r)) records
+  in delegationValid s ds && delegationConserves s ds
+
 data GateResult = GateResult
   { evidenceGate :: Bool
   , compatibilityGate :: Bool
@@ -85,7 +100,7 @@ data GovernanceEvent
   = ProposalSubmitted Proposal
   | ProposalClassified ProposalId ProposalClass
   | StatusChanged ProposalId ProposalStatus Timestamp
-  | VotingOpened ProposalId Snapshot [Delegation] Timestamp
+  | VotingOpened ProposalId Snapshot [SnapshotDelegation] Timestamp
   | VoteCast Vote
   | DelegationSet ProposalId Delegation Timestamp
   | GatesSet ProposalId GateResult
@@ -222,7 +237,7 @@ votingSnapshotAligned p =
     Just openedAt -> snapshotValid (proposalSnapshot p) && snapshotAt (proposalSnapshot p) == openedAt
     Nothing -> False
 
-votingOpenAllowed :: Proposal -> Snapshot -> [Delegation] -> Timestamp -> Bool
+votingOpenAllowed :: Proposal -> Snapshot -> [SnapshotDelegation] -> Timestamp -> Bool
 votingOpenAllowed p snap ds at =
   at >= 0 &&
   proposalStatus p == CommunityReview &&
@@ -235,8 +250,7 @@ votingOpenAllowed p snap ds at =
       at >= openedAt + communityReviewSeconds &&
       snapshotValid snap &&
       snapshotAt snap == at &&
-      delegationValid snap ds &&
-      delegationConserves snap ds
+      snapshotDelegationsValid snap ds
     Nothing -> False
 
 finalityWindowOpen :: Proposal -> Timestamp -> Bool
@@ -325,7 +339,7 @@ applyEvent st ev = case ev of
              then p { proposalStatus = Voting
                     , votingOpenedAt = Just at
                     , proposalSnapshot = snap
-                    , proposalDelegations = ds
+                    , proposalDelegations = map (\d -> Delegation (snapshotDelegatorId d) (snapshotDelegateId d)) ds
                     }
              else p)
       (proposals st)
@@ -333,7 +347,7 @@ applyEvent st ev = case ev of
                     proposalStatus p == Voting,
                     votingOpenedAt p == Just at,
                     proposalSnapshot p == snap,
-                    proposalDelegations p == ds] of
+                    proposalDelegations p == map (\\d -> Delegation (snapshotDelegatorId d) (snapshotDelegateId d)) ds] of
       [_] -> Right st { proposals = ps, eventsApplied = eventsApplied st + 1 }
       _ -> Left "VOTING_OPENED rejected: review window, snapshot, or delegation map invalid"
 

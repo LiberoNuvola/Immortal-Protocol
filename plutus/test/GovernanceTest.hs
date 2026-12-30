@@ -37,6 +37,7 @@ main = do
       votingAt = 4 + communityReviewSeconds
       openSnapshot = Snapshot 2 votingAt [(1,60),(2,40)]
       openDelegations = [Delegation 1 2]
+      openingDelegations = [SnapshotDelegation 1 2 (votingAt - 1)]
 
   -- GOV-C-01 / C-05
   assert "submission seed snapshot valid" (snapshotValid seed)
@@ -110,7 +111,7 @@ main = do
 
   s2 <- expectRight "VOTING_OPENED snapshot and delegation" $
     applyEvent reviewState
-      (VotingOpened 1 openSnapshot openDelegations votingAt)
+      (VotingOpened 1 openSnapshot openingDelegations votingAt)
 
   let p = head (proposals s2)
   assert "active snapshot timestamp equals voting start"
