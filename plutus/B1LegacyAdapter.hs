@@ -11,6 +11,7 @@ module B1LegacyAdapter
   , legacyB1ToUniversalEconomicState
   , directV2B1ToUniversalEconomicState
   , b1PoolProtectedCapital
+  , b1DirectClaimMarginValid
   , v3ToLegacyB1
   , legacyAggregateMatchesV3
   , legacyProjectionIsLossless
@@ -150,6 +151,13 @@ b1PoolProtectedCapital profile d =
     B1DirectUsdmV2Datum{} ->
       UniversalEconomicKernel.protectedCapital
         (directV2B1ToUniversalEconomicState profile d)
+
+-- | Shared B1 realization of the owner-ratified non-erosive Claim
+-- candidate: Direct EEV must fall no faster than represented ProtectedCapital.
+{-# INLINABLE b1DirectClaimMarginValid #-}
+b1DirectClaimMarginValid :: Integer -> Integer -> Bool
+b1DirectClaimMarginValid deltaDirectEEV deltaProtectedCapital =
+  deltaDirectEEV >= deltaProtectedCapital
 
 {-# INLINABLE hasClassComposition #-}
 hasClassComposition :: [TicketClassState] -> Bool
