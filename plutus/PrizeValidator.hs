@@ -19,6 +19,7 @@ import PlutusTx
 import PlutusTx.Prelude hiding (unless)
 import qualified PlutusTx.Builtins as Builtins
 import qualified PlutusTx.AssocMap as AssocMap
+import qualified PlutusLedgerApi.V1.Value as LedgerValue
 import qualified Economic
 
 import Beacon
@@ -306,6 +307,52 @@ rawClaimantValue ownerHash rawCtx outputs =
             case rawList rawOutputsData of
               Nothing -> mempty
               Just rawOutputs -> rawOutputAtAddress rawExpectedAddress rawOutputs outputs
+
+-- | Aggregate every input controlled by the claimant payment credential,
+-- independent of staking credential. This is subtracted from the canonical
+-- enterprise-address gross outputs before settlement valuation.
+{-# INLINABLE claimantCredentialInputsValue #-}
+claimantCredentialInputsValue :: PubKeyHash -> [TxInInfo] -> Value
+claimantCredentialInputsValue _ [] = mempty
+claimantCredentialInputsValue owner (i:is) =
+  let
+    resolved = txInInfoResolved i
+    matches =
+      case addressCredential (txOutAddress resolved) of
+        PubKeyCredential pkh -> pkh == owner
+        _ -> False
+  in
+    if matches
+      then txOutValue resolved <> claimantCredentialInputsValue owner is
+      else claimantCredentialInputsValue owner is
+
+{-# INLINABLE positiveValueDifference #-}
+positiveValueDifference :: Value -> Value -> Value
+positiveValueDifference outputValue inputValue =
+  go (LedgerValue.flattenValue outputValue)
+  where
+    go [] = mempty
+    go ((cs, tn, quantity):rest) =
+      let
+        netQuantity = quantity - valueOf inputValue cs tn
+      in
+        if netQuantity > 0
+          then
+            LedgerValue.singleton cs tn netQuantity <> go rest
+          else
+            go rest
+
+{-# INLINABLE b1ProtectedCapital #-}
+b1ProtectedCapital :: B1PrizePoolDatum -> Integer
+b1ProtectedCapital d =
+    ppPendingLiabilities d
+  + 500 * ppUnresolvedReserve d
+  + ppLockedJackpot d
+
+{-# INLINABLE b1ProtectedCapitalDelta #-}
+b1ProtectedCapitalDelta :: B1PrizePoolDatum -> B1PrizePoolDatum -> Integer
+b1ProtectedCapitalDelta before after =
+  b1ProtectedCapital after - b1ProtectedCapital before
 
 {-# INLINABLE continuingScriptOuts #-}
 continuingScriptOuts :: ScriptHash -> [TxOut] -> [TxOut]
@@ -857,7 +904,13 @@ validateClaim oracleState oraclePublisher datum rawCtx ctx =
     claimantValue =
       case maybeOwner of
         Just ownerHash ->
-          rawClaimantValue (toBuiltinData ownerHash) rawCtx (txInfoOutputs info)
+          let
+            enterpriseOutputs =
+              rawClaimantValue (toBuiltinData ownerHash) rawCtx (txInfoOutputs info)
+            claimantInputs =
+              claimantCredentialInputsValue ownerHash (txInfoInputs info)
+          in
+            positiveValueDifference enterpriseOutputs claimantInputs
         Nothing -> mempty
     paidUsdm =
       Economic.totalUsdmValue
@@ -901,8 +954,14 @@ validateClaim oracleState oraclePublisher datum rawCtx ctx =
             && traceIfFalse "16"
                  (ppPrizeHash poolIn == ownPrizeHash)
             && traceIfFalse "51"
-                 (ppTotalLiquidity poolOut
-                    == ppTotalLiquidity poolIn - payout)
+                 (case (poolIn, poolOut) of
+                    (B1PrizePoolDatum{}, B1PrizePoolDatum{}) ->
+                      ppTotalLiquidity poolOut
+                        == ppTotalLiquidity poolIn - payout
+                    (B1DirectUsdmV2Datum{}, B1DirectUsdmV2Datum{}) ->
+                         ppTotalLiquidity poolOut - ppTotalLiquidity poolIn
+                           >= b1ProtectedCapitalDelta poolIn poolOut
+                    _ -> False)
             && traceIfFalse "18"
                  (ppPendingLiabilities poolOut
                     == ppPendingLiabilities poolIn - payout)
