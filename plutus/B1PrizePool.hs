@@ -178,9 +178,9 @@ exactDirectUsdmEev policyBytes nameBytes val =
   in
     if quantity < 0
       then traceError "B1PrizePool: negative Direct-USDM quantity"
-      else if mod quantity 10000 /= 0
+      else if modulo quantity 10000 /= 0
         then traceError "B1PrizePool: non-representable Direct-USDM quantity"
-        else div quantity 10000
+        else divide quantity 10000
 
 {-# INLINABLE ownerCredentialInputsValue #-}
 ownerCredentialInputsValue :: PubKeyHash -> [TxInInfo] -> Value
