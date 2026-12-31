@@ -12,14 +12,12 @@ import qualified PlutusTx.Builtins as Builtins
 import qualified PlutusTx.Lift as Lift
 import PlutusCore.Version (plcVersion100)
 import PlutusTx.Test (EvalResult (..), evaluateCompiledCode)
-import PlutusLedgerApi.V1.Crypto (PubKeyHash (..))
+import PlutusTx.Prelude (BuiltinUnit, check)
 import PlutusLedgerApi.V1.Value
   ( Value
   , CurrencySymbol (..)
   , TokenName (..)
   , singleton
-  , adaSymbol
-  , adaToken
   )
 import PlutusLedgerApi.V2 (ScriptHash (..))
 
@@ -62,7 +60,7 @@ exactEevCheck
   -> Builtins.BuiltinByteString
   -> Value
   -> Integer
-  -> Builtins.BuiltinUnit
+  -> BuiltinUnit
 exactEevCheck policy name value expected =
   check (B1PrizePool.exactDirectUsdmEev policy name value == expected)
 
