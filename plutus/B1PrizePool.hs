@@ -10,6 +10,9 @@
 module B1PrizePool
   ( mkValidator
   , compiledValidatorFactory
+  , mkDirectUsdmV2Validator
+  , compiledDirectUsdmV2ValidatorFactory
+  , exactDirectUsdmEev
   ) where
 
 import PlutusLedgerApi.V2
@@ -21,7 +24,11 @@ import qualified EconomicKernel
 import qualified UniversalEconomicKernel
 import qualified UniversalEconomicState
 import qualified PlutusTx.AssocMap as AssocMap
-import B1LegacyAdapter ( legacyB1ToUniversalEconomicState )
+import qualified PlutusLedgerApi.V1.Value as LedgerValue
+import B1LegacyAdapter
+  ( legacyB1ToUniversalEconomicState
+  , directV2B1ToUniversalEconomicState
+  )
 import PreRichEconomicProfile ( preRichEconomicProfileV1 )
 import Types
   ( B1PrizePoolDatum (..)
@@ -29,6 +36,8 @@ import Types
   , PrizeDatum (..)
   , PrizeStatus (..)
   , BeaconStatus (..)
+  , isLegacyB1PrizePoolDatum
+  , isDirectUsdmV2Datum
   )
 
 import OracleTypes
@@ -65,7 +74,13 @@ effectivePool d =
 {-# INLINABLE worstCaseExposure #-}
 worstCaseExposure :: B1PrizePoolDatum -> Integer
 worstCaseExposure d =
-  UniversalEconomicState.uesWorstCaseExposure (legacyB1ToUniversalEconomicState preRichEconomicProfileV1 d)
+  case d of
+    B1PrizePoolDatum{} ->
+      UniversalEconomicState.uesWorstCaseExposure
+        (legacyB1ToUniversalEconomicState preRichEconomicProfileV1 d)
+    B1DirectUsdmV2Datum{} ->
+      UniversalEconomicState.uesWorstCaseExposure
+        (directV2B1ToUniversalEconomicState preRichEconomicProfileV1 d)
 
 -- | Deterministic worst-case solvency invariant.
 --
@@ -74,9 +89,15 @@ worstCaseExposure d =
 {-# INLINABLE solvencyInvariant #-}
 solvencyInvariant :: B1PrizePoolDatum -> Bool
 solvencyInvariant d =
-  UniversalEconomicKernel.solvencyInvariant
-    (ppTotalLiquidity d)
-    (legacyB1ToUniversalEconomicState preRichEconomicProfileV1 d)
+  case d of
+    B1PrizePoolDatum{} ->
+      UniversalEconomicKernel.solvencyInvariant
+        (ppTotalLiquidity d)
+        (legacyB1ToUniversalEconomicState preRichEconomicProfileV1 d)
+    B1DirectUsdmV2Datum{} ->
+      UniversalEconomicKernel.solvencyInvariant
+        (ppTotalLiquidity d)
+        (directV2B1ToUniversalEconomicState preRichEconomicProfileV1 d)
 
 {-# INLINABLE ownInputResolved #-}
 ownInputResolved :: ScriptContext -> TxOut
@@ -129,6 +150,89 @@ assetAmount value cs tn =
       case AssocMap.lookup tn tokens of
         Nothing -> 0
         Just amount -> amount
+
+-- | Exact Direct-USDM V2 conversion for the configured asset only.
+-- A non-negative quantity must be exactly representable in protocol sub-units.
+{-# INLINABLE exactDirectUsdmEev #-}
+exactDirectUsdmEev
+  :: BuiltinByteString
+  -> BuiltinByteString
+  -> Value
+  -> Integer
+exactDirectUsdmEev policyBytes nameBytes val =
+  let
+    quantity =
+      assetAmount
+        val
+        (CurrencySymbol policyBytes)
+        (TokenName nameBytes)
+  in
+    if quantity < 0
+      then traceError "B1PrizePool: negative Direct-USDM quantity"
+      else if mod quantity 10000 /= 0
+        then traceError "B1PrizePool: non-representable Direct-USDM quantity"
+        else div quantity 10000
+
+{-# INLINABLE ownerCredentialInputsValue #-}
+ownerCredentialInputsValue :: PubKeyHash -> [TxInInfo] -> Value
+ownerCredentialInputsValue _ [] = mempty
+ownerCredentialInputsValue owner (i:is) =
+  let
+    resolved = txInInfoResolved i
+    matches =
+      case addressCredential (txOutAddress resolved) of
+        PubKeyCredential pkh -> pkh == owner
+        _ -> False
+  in
+    if matches
+      then txOutValue resolved <> ownerCredentialInputsValue owner is
+      else ownerCredentialInputsValue owner is
+
+{-# INLINABLE exactEnterpriseOutputsValue #-}
+exactEnterpriseOutputsValue :: PubKeyHash -> [TxOut] -> Value
+exactEnterpriseOutputsValue _ [] = mempty
+exactEnterpriseOutputsValue owner (o:os) =
+  let
+    expected = Address (PubKeyCredential owner) Nothing
+  in
+    if txOutAddress o == expected
+      then txOutValue o <> exactEnterpriseOutputsValue owner os
+      else exactEnterpriseOutputsValue owner os
+
+{-# INLINABLE positiveValueDifference #-}
+positiveValueDifference :: Value -> Value -> Value
+positiveValueDifference outputValue inputValue =
+  go (LedgerValue.flattenValue outputValue)
+  where
+    go [] = mempty
+    go ((cs, tn, quantity):rest) =
+      let
+        netQuantity = quantity - assetAmount inputValue cs tn
+      in
+        if netQuantity > 0
+          then
+            LedgerValue.singleton cs tn netQuantity <> go rest
+          else
+            go rest
+
+{-# INLINABLE claimantNetSettlementValue #-}
+claimantNetSettlementValue :: TxInfo -> PubKeyHash -> Value
+claimantNetSettlementValue info owner =
+  positiveValueDifference
+    (exactEnterpriseOutputsValue owner (txInfoOutputs info))
+    (ownerCredentialInputsValue owner (txInfoInputs info))
+
+{-# INLINABLE protectedCapital #-}
+protectedCapital :: B1PrizePoolDatum -> Integer
+protectedCapital d =
+    ppPendingLiabilities d
+  + 500 * ppUnresolvedReserve d
+  + ppLockedJackpot d
+
+{-# INLINABLE poolProtectedCapitalDelta #-}
+poolProtectedCapitalDelta :: B1PrizePoolDatum -> B1PrizePoolDatum -> Integer
+poolProtectedCapitalDelta before after =
+  protectedCapital after - protectedCapital before
 
 -- | Protocol singleton token helpers.
 --
@@ -405,9 +509,10 @@ ticketOwnerPkh cs bs (i:is) =
 -- Oracle / payout helpers
 -- ============================================================
 
--- | Check if payout to a PubKeyHash has sufficient
---   USDM-denominated value.
---   Uses oracle-based valuation, not lovelace comparison.
+-- | Verify the claimant's net value received at the exact enterprise
+-- address. All inputs with the claimant's payment credential are debited,
+-- including inputs carrying another staking credential, so claimant-funded
+-- change cannot be counted as protocol settlement.
 {-# INLINABLE payoutPaidUsdm #-}
 payoutPaidUsdm
   :: TxInfo
@@ -415,62 +520,14 @@ payoutPaidUsdm
   -> PubKeyHash
   -> PubKeyHash
   -> Integer
-  -> [TxOut]
   -> Bool
-payoutPaidUsdm _ _ _ _ _ [] =
-  False
-
-payoutPaidUsdm
-  info
-  oracleState
-  oraclePublisher
-  pkh
-  requiredUsdm
-  (o:os) =
-  let
-    addr =
-      txOutAddress o
-
-    matches =
-      case addressCredential addr of
-        PubKeyCredential h ->
-          h == pkh
-
-        _ ->
-          False
-
-  in
-    if matches
-      then
-        let
-          outValue =
-            txOutValue o
-
-          usdmValue =
-            Economic.totalUsdmValue
-              info
-              oracleState
-              oraclePublisher
-              outValue
-
-        in
-          usdmValue == requiredUsdm
-            || payoutPaidUsdm
-                 info
-                 oracleState
-                 oraclePublisher
-                 pkh
-                 requiredUsdm
-                 os
-
-      else
-        payoutPaidUsdm
-          info
-          oracleState
-          oraclePublisher
-          pkh
-          requiredUsdm
-          os
+payoutPaidUsdm info oracleState oraclePublisher owner requiredUsdm =
+  Economic.totalUsdmValue
+    info
+    oracleState
+    oraclePublisher
+    (claimantNetSettlementValue info owner)
+    == requiredUsdm
 
 -- | Claim must end at or before expiry.
 {-# INLINABLE claimBeforeExpiry #-}
