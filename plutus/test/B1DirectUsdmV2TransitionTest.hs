@@ -21,6 +21,7 @@ import PlutusTx.Prelude
   , traceError
   )
 import PlutusTx.Test (EvalResult (..), evaluateCompiledCode)
+import PlutusLedgerApi.V2 (ScriptHash (..))
 import PlutusLedgerApi.V1.Value
   ( Value
   , CurrencySymbol (..)
@@ -41,9 +42,9 @@ rawBytes :: [Integer] -> Builtins.BuiltinByteString
 rawBytes bytes =
   Builtins.toBuiltin (BS.pack (map fromInteger bytes))
 
-dummyPrizeHash :: PlutusLedgerApi.V2.ScriptHash
+dummyPrizeHash :: ScriptHash
 dummyPrizeHash =
-  PlutusLedgerApi.V2.ScriptHash (rawBytes (replicate 28 7))
+  ScriptHash (rawBytes (replicate 28 7))
 
 approvedPolicy :: BuiltinByteString
 approvedPolicy =
