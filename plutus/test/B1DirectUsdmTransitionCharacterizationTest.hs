@@ -806,7 +806,7 @@ assertDirectClaimScenario
   -> Integer
   -> Integer
   -> (ScriptContext, ScriptContext)
-  -> IO ()
+  -> IO (Bool, Bool)
 assertDirectClaimScenario label expectedDirectDelta expectedMarginDelta contexts = do
   let
     claimedAmount = 50
@@ -964,12 +964,7 @@ assertDirectClaimScenario label expectedDirectDelta expectedMarginDelta contexts
   putStrLn
     (label ++ ": CEK outcomes — PrizeValidator="
       ++ show prizeAccepted ++ ", B1PrizePool=" ++ show poolAccepted)
-  assert
-    prizeAccepted
-    (label ++ ": compiled PrizeValidator accepts the shared TxInfo")
-  assert
-    poolAccepted
-    (label ++ ": compiled B1PrizePool accepts the shared TxInfo")
+  pure (prizeAccepted, poolAccepted)
 
 
 main :: IO ()
@@ -1045,17 +1040,36 @@ main = do
     oneSubunitErosiveClaimContexts =
       makeDirectClaimContexts 3_490_000 10_020_000 1_600_000
 
-  assertDirectClaimScenario
-    "Claim Direct erosive vector (delta margin -50)"
-    (-100) (-50) erosiveClaimContexts
+  erosiveClaimResults <-
+    assertDirectClaimScenario
+      "Claim Direct erosive vector (delta margin -50)"
+      (-100) (-50) erosiveClaimContexts
 
-  assertDirectClaimScenario
-    "Claim Direct exact boundary (delta margin 0)"
-    (-50) 0 exactBoundaryClaimContexts
+  exactBoundaryClaimResults <-
+    assertDirectClaimScenario
+      "Claim Direct exact boundary (delta margin 0)"
+      (-50) 0 exactBoundaryClaimContexts
 
-  assertDirectClaimScenario
-    "Claim Direct one-subunit breach (delta margin -1)"
-    (-51) (-1) oneSubunitErosiveClaimContexts
+  oneSubunitErosiveClaimResults <-
+    assertDirectClaimScenario
+      "Claim Direct one-subunit breach (delta margin -1)"
+      (-51) (-1) oneSubunitErosiveClaimContexts
+
+  assert
+    (all fst
+      [ erosiveClaimResults
+      , exactBoundaryClaimResults
+      , oneSubunitErosiveClaimResults
+      ])
+    "All three shared TxInfo cases are accepted by compiled PrizeValidator"
+
+  assert
+    (all snd
+      [ erosiveClaimResults
+      , exactBoundaryClaimResults
+      , oneSubunitErosiveClaimResults
+      ])
+    "All three shared TxInfo cases are accepted by compiled B1PrizePool"
 
   let
     (revealPrizeContext, revealPoolContext) = makeRevealDrainContexts
