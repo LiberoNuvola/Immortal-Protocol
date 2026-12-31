@@ -51,6 +51,9 @@ import Types
   , B1PrizePoolDatum (..)
   )
 
+import B1LegacyAdapter ( b1PoolProtectedCapital )
+import PreRichEconomicProfile ( preRichEconomicProfileV1 )
+
 import OracleTypes
   ( OracleStateId
   )
@@ -344,10 +347,8 @@ positiveValueDifference outputValue inputValue =
 
 {-# INLINABLE b1ProtectedCapital #-}
 b1ProtectedCapital :: B1PrizePoolDatum -> Integer
-b1ProtectedCapital d =
-    ppPendingLiabilities d
-  + 500 * ppUnresolvedReserve d
-  + ppLockedJackpot d
+b1ProtectedCapital =
+  b1PoolProtectedCapital preRichEconomicProfileV1
 
 {-# INLINABLE b1ProtectedCapitalDelta #-}
 b1ProtectedCapitalDelta :: B1PrizePoolDatum -> B1PrizePoolDatum -> Integer
