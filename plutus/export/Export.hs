@@ -128,7 +128,7 @@ main = do
 
   writeScriptJson
     (outputDir <> "/b1PrizePoolFactory.plutus.json")
-    "PreRich B1 PrizePool factory (apply PrizeValidator ScriptHash, Oracle State singleton identity, oracle publisher, pool singleton token off-chain)"
+    "PreRich B1 PrizePool factory (apply PrizeValidator ScriptHash, Oracle State singleton identity, oracle publisher, pool singleton token and tUSDM asset identities off-chain)"
     (compiledCborHex B1PrizePool.compiledValidatorFactory)
 
   putStrLn
