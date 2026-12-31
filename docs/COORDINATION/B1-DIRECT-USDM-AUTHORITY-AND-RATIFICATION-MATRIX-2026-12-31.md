@@ -1,12 +1,12 @@
 # B1 Direct-USDM — Authority and Ratification Matrix
 
 **Date:** 2026-12-31  
-**Status:** NON-NORMATIVE COORDINATION ANALYSIS — NO DECISION RATIFIED  
+**Status:** NON-NORMATIVE COORDINATION ANALYSIS — D7–D9 SEMANTIC DECISIONS RATIFIED; TECHNICAL ADOPTION OPEN  
 **Parent:** Issue #74  
 **Related:** PR #76; Issue #37; Issue #75  
 **Purpose:** identify the currently evidenced decision authority, classify D7–D9, and separate a specification decision from implementation, compatibility, conformance and canonical-adoption gates.
 
-This document does not amend the protocol, approve a V2 profile, choose a Claim recipient rule, authorize an implementation handoff, or authorize migration/deployment. It records the authority evidence and the minimum decisions still required.
+This document does not itself amend the protocol, select a technical serialization, certify conformance, authorize migration/deployment, or replace the project-owner record. The semantic decisions D7–D9 were subsequently ratified in [Issue #74 comment #8253426774](https://github.com/LiberoNuvola/Immortal-Protocol/issues/74#issuecomment-8253426774); this matrix records the authority routing and remaining implementation gates.
 
 ## 1. Authority finding
 
@@ -46,7 +46,7 @@ The project-owner authority statement above is currently evidenced in Notion. Th
 | **D8 — datum version and migration** | PRE-RICH datum semantics + Cardano Adapter ABI/factory/upgrade compatibility | Project owner may ratify the target datum meaning and migration invariants; technical encoding must be proposed by the implementation owner | Explicit version distinction between legacy Oracle-valued datum and new Direct-USDM datum; no silent reinterpretation; deterministic migration requirement | Issue #75 factory/hash topology; deterministic map μ; U1–U8 proof/conformance; atomic activation; no implementation or activation until all required evidence exists |
 | **D9 — Claim recipient domain and aggregation** | PRE-RICH Claim settlement policy + Cardano validator realization; not a universal IMMORTAL settlement rule | Project owner / current specification authority, within frozen-payout and value-preservation constraints | Exact beneficiary/address domain, aggregation rule, and treatment of claimant-funded change | Same predicate in PrizeValidator and B1; valid-context CEK tests; ledger/min-ADA validity; no change to payout amount or settlement-value obligation |
 
-No entry in this table is marked APPROVED. “Who may decide now” identifies the currently evidenced decision authority, not a claim that a decision has already been made.
+The table identifies decision authority and post-decision gates. The project-owner ratification is separately recorded in Issue #74 comment #8253426774; read the dated addendum at the end of this document for the superseding status.
 
 ## 3. D7 — conversion contract: precise conflict to resolve
 
@@ -110,17 +110,31 @@ The current code does not authorize choosing A or B by inference. A decision mus
 
 - **Already recorded:** Issue #37 authority comment [#6387213299](https://github.com/LiberoNuvola/Immortal-Protocol/issues/37#issuecomment-6387213299) accepts only the exact configured Cardano Preprod tUSDM identity for its narrow physical-accounting role. It expressly does not establish Mainnet identity, issuer redemption, market parity, or USD/USDM conversion.
 - **Already confirmed by Agent A:** the conditional QNE/R1 margin predicate `ΔEEV_Direct >= ΔProtectedCapital`; for Claim, `ΔEEV_Direct >= -Y` only when extinguishing liability Y is the sole ProtectedCapital change and every other protected component is invariant. This is not a blanket QNE claim and not a payout-medium rule.
-- **Not decided:** V1-to-V2 conversion supersession (D7), target datum version and migration semantics (D8), Claim recipient domain and aggregation/change handling (D9).
+- **Ratified at the semantic/profile level:** D7 exact/fail-closed V2 conversion superseding V1 FLOOR for the new B1 profile; D8 explicit legacy/V2 datum distinction plus rights-preserving atomic migration invariants; D9 exact enterprise recipient and complete-Value aggregation, with claimant-funded change excluded.
+- **Still open technically:** precise Haskell constructor/CBOR encoding, ABI and consumer porting; proof of claimant-funded input/change attribution (including inputs at alternate staking addresses); CEK/ledger/min-ADA conformance; Issue #75 identity reconciliation and U1–U8 migration proof.
 - **Separate adjacent item:** TicketIssued full Pool Value preservation remains outside the D7–D9 ratification scope and needs its own owner/issue routing. Do not add it silently to Issue #74.
 
 ## 7. Required next records and stop conditions
 
 Before any production implementation handoff:
 
-1. Record the project owner's explicit, scope-bounded decision for D7 and D9, and the target semantic requirements for D8. Do not treat this coordination matrix or a `vai` instruction as the decision itself.
+1. Preserve the owner decision in [Issue #74 comment #8253426774](https://github.com/LiberoNuvola/Immortal-Protocol/issues/74#issuecomment-8253426774) as the semantic authority record. Do not infer additional semantics beyond that comment.
 2. Publish the exact profile/schema versions and their effective/legacy interpretation.
-3. Obtain an implementation proposal with exact files, owner, branch, base SHA, exclusive path allowlist, tests, and stop conditions. Agent B's prior test-only window has ended; it does not authorize a new write.
+3. Use the separately recorded implementation handoff [Issue #74 comment #8253532626](https://github.com/LiberoNuvola/Immortal-Protocol/issues/74#issuecomment-8253532626) and its exact isolated branch/path allowlist. The prior test-only handoff remains ended and is not reused.
 4. Coordinate D8 with Issue #75 and demonstrate the applicable U1–U8 migration obligations before activation.
 5. Keep Issue #37's USD/USDM source, R1/Kc/Ω, deployment approval, first Issue admission and every existing Preprod gate independent and open until qualified.
 
 No validator, ABI, datum/redeemer, factory, workflow, deployment, wallet, transaction, shared branch or ledger state is changed or authorized by this document. PR #76 remains Draft and unmerged.
+
+
+## 8. Superseding project-owner ratification record — 2026-12-31
+
+The earlier sections above were drafted before the project-owner decision and are superseded wherever they say D7–D9 remain undecided. The authoritative, scope-bounded ratification is [Issue #74 comment #8253426774](https://github.com/LiberoNuvola/Immortal-Protocol/issues/74#issuecomment-8253426774).
+
+- **D7 — RATIFIED (semantics):** exact, fail-closed V2 conversion for the exact approved Preprod tUSDM unit; V2 supersedes V1 FLOOR for the new B1 Direct-USDM profile at an explicit version/effective boundary; legacy V1 meaning is preserved.
+- **D8 — RATIFIED (target semantics and migration invariants):** legacy Oracle-valued datum meaning is preserved; V2 must be explicitly distinguishable; any migration must be deterministic, verifiable, atomic and rights/obligation-preserving. The serialization/constructor ABI is not ratified, and migration activation is not approved.
+- **D9 — RATIFIED (recipient semantics):** exact enterprise address `Address (PubKeyCredential owner) Nothing`; aggregate complete Value at that exact address before valuation; other staking addresses with the same payment credential are excluded from the recipient output domain; no mandatory physical tUSDM settlement. The implementation must prevent claimant-funded change from being counted as payout.
+
+**Not thereby closed:** the technical algorithm for attributing claimant-funded value from inputs at alternate staking addresses, net-Value conversion/rounding, Plutus Data tag/encoding, all application/relayer consumers, CEK and ledger validity, min-ADA, factory/script-hash topology, Issue #75 deployment compatibility, U1–U8 migration proof, R1/Kc/Ω completeness, Issue #37 USD/USDM source qualification and first-Issue gates.
+
+The read-only [V2 Datum and Claim Technical Design Review](B1-DIRECT-USDM-V2-DATUM-AND-CLAIM-DESIGN-REVIEW-2026-12-31.md) records a concrete candidate and an explicit stop gate for the remaining D9 source-attribution issue. It is analysis, not a new normative decision. The bounded Agent B implementation handoff is separately recorded in [Issue #74 comment #8253532626](https://github.com/LiberoNuvola/Immortal-Protocol/issues/74#issuecomment-8253532626).
