@@ -176,11 +176,15 @@ exactDirectUsdmEev policyBytes nameBytes val =
         (CurrencySymbol policyBytes)
         (TokenName nameBytes)
   in
-    if quantity < 0
-      then traceError "B1PrizePool: negative Direct-USDM quantity"
-      else if modulo quantity 10000 /= 0
-        then traceError "B1PrizePool: non-representable Direct-USDM quantity"
-        else divide quantity 10000
+    if lengthOfByteString policyBytes /= 28
+      then traceError "B1PrizePool: Direct-USDM policy id must be 28 bytes"
+      else if lengthOfByteString nameBytes > 32
+        then traceError "B1PrizePool: Direct-USDM asset name exceeds 32 bytes"
+        else if quantity < 0
+          then traceError "B1PrizePool: negative Direct-USDM quantity"
+          else if modulo quantity 10000 /= 0
+            then traceError "B1PrizePool: non-representable Direct-USDM quantity"
+            else divide quantity 10000
 
 {-# INLINABLE ownerCredentialInputsValue #-}
 ownerCredentialInputsValue :: PubKeyHash -> [TxInInfo] -> Value
