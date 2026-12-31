@@ -46,17 +46,15 @@ dummyPrizeHash :: ScriptHash
 dummyPrizeHash =
   ScriptHash (rawBytes (replicate 28 7))
 
-approvedPolicy :: BuiltinByteString
-approvedPolicy =
-  rawBytes
-    [ 0xe6, 0x75, 0xb4, 0x6e, 0x4d, 0x22, 0x42, 0xc9
-    , 0x91, 0xa8, 0x93, 0x2a, 0x99, 0xdb, 0x30, 0x42
-    , 0xe4, 0x80, 0x15, 0xae, 0x14, 0xb4, 0xc4, 0xcc
-    , 0x6f, 0x3b, 0xf4, 0xc9
-    ]
+-- Synthetic 28-byte policy for conversion tests only. The Issue #37
+-- Preprod policy/full-unit string is malformed in the current authority record:
+-- the policy portion has 57 hex characters and cannot be a Cardano policy id.
+testOnlyPolicy :: BuiltinByteString
+testOnlyPolicy =
+  rawBytes (replicate 28 0x44)
 
-approvedName :: BuiltinByteString
-approvedName =
+testOnlyName :: BuiltinByteString
+testOnlyName =
   rawBytes [0x00, 0x14, 0xdf, 0x10, 0x74, 0x55, 0x53, 0x44, 0x4d]
 
 {-# INLINABLE exactEevCheck #-}
@@ -198,25 +196,29 @@ main = do
     "legacy and V2 encodings preserve the same represented protected-capital obligations"
 
   let
-    q0 = singleton (CurrencySymbol approvedPolicy) (TokenName approvedName) 0
-    q9999 = singleton (CurrencySymbol approvedPolicy) (TokenName approvedName) 9999
-    q10000 = singleton (CurrencySymbol approvedPolicy) (TokenName approvedName) 10000
-    q10001 = singleton (CurrencySymbol approvedPolicy) (TokenName approvedName) 10001
-    q20000 = singleton (CurrencySymbol approvedPolicy) (TokenName approvedName) 20000
-    wrongPolicy = rawBytes (replicate 28 0x44)
-    wrongAsset = singleton (CurrencySymbol wrongPolicy) (TokenName approvedName) 10000
+    q0 = singleton (CurrencySymbol testOnlyPolicy) (TokenName testOnlyName) 0
+    q9999 = singleton (CurrencySymbol testOnlyPolicy) (TokenName testOnlyName) 9999
+    q10000 = singleton (CurrencySymbol testOnlyPolicy) (TokenName testOnlyName) 10000
+    q10001 = singleton (CurrencySymbol testOnlyPolicy) (TokenName testOnlyName) 10001
+    q20000 = singleton (CurrencySymbol testOnlyPolicy) (TokenName testOnlyName) 20000
+    wrongPolicy = rawBytes (replicate 28 0x45)
+    wrongAsset = singleton (CurrencySymbol wrongPolicy) (TokenName testOnlyName) 10000
+    malformedPolicy = rawBytes (replicate 27 0x44)
+    malformedPolicyValue = singleton (CurrencySymbol testOnlyPolicy) (TokenName testOnlyName) 10000
 
-  assert (evalAccepts (applyExactEevCheck approvedPolicy approvedName q0 0))
-    "zero approved tUSDM atoms map exactly to zero sub-units"
-  assert (not (evalAccepts (applyExactEevCheck approvedPolicy approvedName q9999 0)))
+  assert (evalAccepts (applyExactEevCheck testOnlyPolicy testOnlyName q0 0))
+    zero test-asset atoms map exactly to zero sub-units
+  assert (not (evalAccepts (applyExactEevCheck testOnlyPolicy testOnlyName q9999 0)))
     "9,999 atomic units fail closed as non-representable"
-  assert (evalAccepts (applyExactEevCheck approvedPolicy approvedName q10000 1))
+  assert (evalAccepts (applyExactEevCheck testOnlyPolicy testOnlyName q10000 1))
     "10,000 atomic units map exactly to one sub-unit"
-  assert (not (evalAccepts (applyExactEevCheck approvedPolicy approvedName q10001 1)))
+  assert (not (evalAccepts (applyExactEevCheck testOnlyPolicy testOnlyName q10001 1)))
     "10,001 atomic units fail closed as non-representable"
-  assert (evalAccepts (applyExactEevCheck approvedPolicy approvedName q20000 2))
+  assert (evalAccepts (applyExactEevCheck testOnlyPolicy testOnlyName q20000 2))
     "20,000 atomic units map exactly to two sub-units"
-  assert (evalAccepts (applyExactEevCheck approvedPolicy approvedName wrongAsset 0))
-    "a ticker/name lookalike under another policy is not the approved tUSDM asset"
+  assert (evalAccepts (applyExactEevCheck testOnlyPolicy testOnlyName wrongAsset 0))
+    "a ticker/name lookalike under another policy is not the configured test asset"
+  assert (not (evalAccepts (applyExactEevCheck malformedPolicy testOnlyName malformedPolicyValue 1)))
+    "a malformed non-28-byte policy parameter fails closed"
 
   putStrLn "ALL B1 DIRECT-USDM V2 DATUM / CONVERSION TESTS PASSED"
