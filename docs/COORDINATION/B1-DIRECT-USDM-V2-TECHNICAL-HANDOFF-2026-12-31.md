@@ -211,3 +211,15 @@ The first Agent B delivery must contain:
 6. Explicit unresolved issues and a proposed next owner.
 
 This delivery ends the write window. Any migration implementation, factory synchronization, Agent A frontend loader changes, Yaci/local-ledger evidence or deployment work requires a separate follow-on handoff with its own exact SHA, path allowlist and stop conditions.
+
+
+## 9. Agent A read-only design review — consumer and D9 source-attribution gate
+
+The detailed read-only technical analysis is now recorded in [B1 Direct-USDM V2 Datum and Claim Technical Design Review](B1-DIRECT-USDM-V2-DATUM-AND-CLAIM-DESIGN-REVIEW-2026-12-31.md). It does not expand the Agent B path allowlist.
+
+Two additional findings are binding stop/coordination notes for this handoff:
+
+1. **D9 source attribution is not yet fully specified.** The owner has ratified the exact enterprise recipient and full-Value aggregation, and required that claimant-funded change not be misclassified as payout. Gross enterprise outputs, or subtracting only inputs already at the enterprise address, do not prove this when the claimant spends an input at a different staking address and routes its value to the enterprise address. Agent B may characterize candidate algorithms inside the existing Haskell allowlist, but must not mark D9 complete or silently impose a stricter wallet/transaction-shape rule. Return the smallest counterexample and stop for a scoped owner decision if claimant-funded source attribution cannot be proven without changing valid canonical Claim behavior.
+2. **Application/relayer consumers are confirmed but out of Agent B's allowlist.** At the base SHA, `src/gameFlow.ts` and `src/mint.ts` parse eight fields without preserving the datum constructor tag; their generic datum serializer emits constructor 0. `relayer/preprodIssueObservation.js` also assumes an eight-field legacy datum and accepts a caller-supplied Pool valuation. A future Agent A sequential task must update these exact readers/builders, plus `src/loadValidator.ts`, only after the final Plutus tag/ABI order is frozen. Agent B must not edit these paths under this handoff.
+
+The decision register and old drafts have been reconciled to the project-owner D7–D9 ratification [Issue #74 comment #8253426774](https://github.com/LiberoNuvola/Immortal-Protocol/issues/74#issuecomment-8253426774). This does not close R1/Kc/Ω, Issue #37, Issue #75, U1–U8, or migration/deployment gates.
