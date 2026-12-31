@@ -116,11 +116,11 @@ balancedClaimantChangeInfo =
           (CurrencySymbol settlementPolicy)
           (TokenName settlementName)
           50
-        <> singleton adaSymbol adaToken 5_000_000
+        <> singleton adaSymbol adaToken 7_500_000
 
     poolOutputValue =
       singleton (CurrencySymbol poolPolicy) (TokenName poolName) 1
-        <> singleton adaSymbol adaToken 7_500_000
+        <> singleton adaSymbol adaToken 5_000_000
 
     prizeValue =
       singleton adaSymbol adaToken 2_000_000
