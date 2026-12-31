@@ -286,6 +286,10 @@ export function buildB1PrizePool(
     B1_POOL_TOKEN_POLICY_ID,
   poolTokenNameHex: string =
     B1_POOL_TOKEN_NAME_HEX,
+  tusdmPolicyId: string =
+    TUSDM_POLICY_ID,
+  tusdmTokenNameHex: string =
+    TUSDM_TOKEN_NAME_HEX,
 ): Script {
   if (!oracleStatePolicyId || !oracleStateTokenNameHex) {
     throw new Error('Oracle State singleton token is not configured')
