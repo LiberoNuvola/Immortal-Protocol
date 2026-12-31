@@ -201,13 +201,15 @@ main = do
     q10000 = singleton (CurrencySymbol testOnlyPolicy) (TokenName testOnlyName) 10000
     q10001 = singleton (CurrencySymbol testOnlyPolicy) (TokenName testOnlyName) 10001
     q20000 = singleton (CurrencySymbol testOnlyPolicy) (TokenName testOnlyName) 20000
+    qLarge = singleton (CurrencySymbol testOnlyPolicy) (TokenName testOnlyName) 1_000_000_000
+    qNegative = singleton (CurrencySymbol testOnlyPolicy) (TokenName testOnlyName) (-10000)
     wrongPolicy = rawBytes (replicate 28 0x45)
     wrongAsset = singleton (CurrencySymbol wrongPolicy) (TokenName testOnlyName) 10000
     malformedPolicy = rawBytes (replicate 27 0x44)
     malformedPolicyValue = singleton (CurrencySymbol testOnlyPolicy) (TokenName testOnlyName) 10000
 
   assert (evalAccepts (applyExactEevCheck testOnlyPolicy testOnlyName q0 0))
-    zero test-asset atoms map exactly to zero sub-units
+    "zero test-asset atoms map exactly to zero sub-units"
   assert (not (evalAccepts (applyExactEevCheck testOnlyPolicy testOnlyName q9999 0)))
     "9,999 atomic units fail closed as non-representable"
   assert (evalAccepts (applyExactEevCheck testOnlyPolicy testOnlyName q10000 1))
@@ -216,6 +218,10 @@ main = do
     "10,001 atomic units fail closed as non-representable"
   assert (evalAccepts (applyExactEevCheck testOnlyPolicy testOnlyName q20000 2))
     "20,000 atomic units map exactly to two sub-units"
+  assert (evalAccepts (applyExactEevCheck testOnlyPolicy testOnlyName qLarge 100000))
+    "large exact atomic quantities remain exactly representable"
+  assert (not (evalAccepts (applyExactEevCheck testOnlyPolicy testOnlyName qNegative 0)))
+    "negative Direct-USDM quantities fail closed"
   assert (evalAccepts (applyExactEevCheck testOnlyPolicy testOnlyName wrongAsset 0))
     "a ticker/name lookalike under another policy is not the configured test asset"
   assert (not (evalAccepts (applyExactEevCheck malformedPolicy testOnlyName malformedPolicyValue 1)))
