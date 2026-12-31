@@ -11,7 +11,7 @@ import qualified PlutusTx
 import qualified PlutusTx.Builtins as Builtins
 import qualified PlutusTx.Lift as Lift
 import PlutusCore.Version (plcVersion100)
-import PlutusTx.Prelude (BuiltinUnit, check, unsafeFromBuiltinData)
+import PlutusTx.Prelude (BuiltinByteString, BuiltinUnit, check, unsafeFromBuiltinData)
 import PlutusTx.Test (EvalResult (..), evaluateCompiledCode)
 import PlutusLedgerApi.V1.Address (Address (..))
 import PlutusLedgerApi.V1.Credential
@@ -87,8 +87,9 @@ scriptOut value =
 -- 50 additional units. The protocol pays 50 to the exact enterprise address,
 -- while the owner's original 100 units return unchanged to the original
 -- staking address. Total Value is conserved: 150 settlement units in/out.
--- This is a valid source-attribution shape, but global owner-input netting
--- subtracts the owner's 100 from the 50-unit enterprise payout and returns 0.
+-- This is a Value-balanced source-attribution fragment, not a complete
+-- Cardano Claim validation fixture. Global owner-input netting subtracts
+-- the owner's 100 from the 50-unit enterprise payout and returns 0.
 balancedClaimantChangeInfo :: TxInfo
 balancedClaimantChangeInfo =
   let
@@ -231,11 +232,11 @@ main = do
   assert ownerChangePreserved
     "the claimant's 100-unit input is returned unchanged to its distinct staking address"
   assert (expectedPayout == 50)
-    "the protocol-funded settlement amount remains 50 units"
+    "the exact enterprise output contains 50 units, independent of claimant inputs"
 
   assert (evalAccepts (applyClaimantNetValueCheck 0))
     "candidate global-input netting computes zero enterprise net receipt"
   assert (not (evalAccepts (applyClaimantNetValueCheck 50)))
-    "candidate global-input netting rejects this otherwise balanced 50-unit canonical payout"
+    "candidate global-input netting has a false-negative risk for protocol-funded payout plus separately returned claimant change"
 
   putStrLn "D9 RESULT: GLOBAL OWNER-INPUT NETTING HAS A VALID-CONTEXT FALSE NEGATIVE"
