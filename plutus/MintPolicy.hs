@@ -35,6 +35,8 @@ import Types
   , BeaconTarget (..)
   , PrizeDatum (..)
   , PrizeStatus (..)
+  , isLegacyB1PrizePoolDatum
+  , isDirectUsdmV2Datum
   )
 
 import OracleTypes
@@ -502,6 +504,12 @@ findSinglePoolOutput sh info =
             Just _ ->
               Nothing
 
+{-# INLINABLE samePoolDatumVersion #-}
+samePoolDatumVersion :: B1PrizePoolDatum -> B1PrizePoolDatum -> Bool
+samePoolDatumVersion before after =
+  (isLegacyB1PrizePoolDatum before && isLegacyB1PrizePoolDatum after)
+    || (isDirectUsdmV2Datum before && isDirectUsdmV2Datum after)
+
 {-# INLINABLE atomicPoolReservationValid #-}
 atomicPoolReservationValid
   :: ScriptHash
@@ -520,6 +528,7 @@ atomicPoolReservationValid poolHash priceUsdm info =
 
         Just (after, afterValue) ->
              beforeValue == afterValue
+          && samePoolDatumVersion before after
           && ppTotalLiquidity after
                == ppTotalLiquidity before
           && ppPendingLiabilities after
