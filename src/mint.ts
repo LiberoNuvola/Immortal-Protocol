@@ -688,6 +688,13 @@ async function mintSerialNFTInternal(
     )
   }
 
+  if (
+    !/^[0-9a-fA-F]{56}$/.test(TUSDM_POLICY_ID) ||
+    !/^(?:[0-9a-fA-F]{2}){1,32}$/.test(TUSDM_TOKEN_NAME_HEX)
+  ) {
+    throw new Error('Configured tUSDM asset identity is missing or invalid')
+  }
+
   const priceUsdm =
     opts.priceUsdm ??
     DEFAULT_PRICE_USDM
@@ -1339,10 +1346,10 @@ async function mintSerialNFTInternal(
       prizeAmount,
 
       paymentPolicyHex:
-        '',
+        TUSDM_POLICY_ID.toLowerCase(),
 
       paymentNameHex:
-        '',
+        TUSDM_TOKEN_NAME_HEX.toLowerCase(),
 
       target,
 
