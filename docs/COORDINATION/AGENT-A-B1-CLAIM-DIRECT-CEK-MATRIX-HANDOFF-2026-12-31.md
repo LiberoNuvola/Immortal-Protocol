@@ -4,7 +4,7 @@
 **Repository:** `LiberoNuvola/Immortal-Protocol`  
 **Documentary baseline:** `work/immortal-green-closure` @ `fa6bc29a230cd84027c1163f75996adbb066f0eb`  
 **Classification:** coordination and test-only handoff; the R1/QNE margin criterion is confirmed by Agent A; no production implementation authority.  
-**Status:** Agent A has confirmed the R1/QNE margin criterion and issued a narrow test-only handoff to Agent B under Issue #74; no production implementation is authorized.
+**Status:** The first authorized Agent B test-only handoff has completed. Compiled CEK characterization now confirms that the current PrizeValidator and B1PrizePool both accept three Claim contexts, including two with negative Direct-margin delta. FundTreasury ADA/tUSDM substitution is also reproduced in a synthetic CEK context. These are E2 synthetic findings only; no production implementation is authorized.
 
 ## 1. Why this addendum exists
 
@@ -18,7 +18,7 @@ The three repository work items have separate scopes:
 | [Issue #74 — bind B1 FundTreasury EEV to approved physical Preprod tUSDM](https://github.com/LiberoNuvola/Immortal-Protocol/issues/74) | Direct-USDM source perimeter for `FundTreasury`, with a required Claim falsification test | **Parent work item for this Claim test handoff** |
 | [Issue #75 — reconcile stale B1 factory bundle](https://github.com/LiberoNuvola/Immortal-Protocol/issues/75) | Generated factory parity, parameterized script identities and historical deployment compatibility | Separate artifact/deployment work; do not mix into this test package |
 
-Issue #74 already requires a compiled CEK Claim counterexample in which a loss of qualified physical tUSDM is offset by an ADA-value increase while protected components remain unchanged. It explicitly classifies that counterexample as a required falsification test, **not yet a verified finding**. This addendum supplies a bounded test matrix and the source-derived arithmetic for that requirement.
+Issue #74 required a compiled CEK Claim counterexample in which a loss of the Pool's Direct asset is offset in Oracle-valued accounting while represented protected components remain unchanged. That test has now run on an isolated branch. The results are recorded in §2.5 and do not constitute asset-identity qualification or ledger-validity evidence.
 
 ## 2. Current evidence disposition
 
@@ -67,6 +67,36 @@ This is a candidate arithmetic boundary vector. It is **not yet a CEK result** a
 The companion `Claim_Direct_Margin_Model_2026-12-31.xlsx` explores a second, differently parameterized illustration: `Y=100`, Direct loss `T=150`, and `H_ADA=50` USDM sub-units per ADA. It balances the two assets with an 80-sub-unit tUSDM holder output, 0.4 ADA to the holder, a net 1 ADA Pool inflow and 1.4 ADA external source input. It leaves 70 tUSDM sub-units in a distinct “other output” and obtains `Δm_Direct=-50`.
 
 This model is an arithmetic construction, **not CEK/Preprod evidence**. The separate 70-sub-unit tUSDM output must map to an already authorized transaction purpose; balanced Value alone does not authorize an output. `H_ADA` is an analytic ADA Oracle-price parameter, not a live quote or protocol constant. It must not be confused with `H_in/H_out` below.
+
+### 2.5 Executed compiled CEK differential — exact tested head
+
+The authorized test-only branch completed its first evidence package:
+
+- Branch: `test/b1-claim-direct-cek-differential-20261231`.
+- Base: `fa6bc29a230cd84027c1163f75996adbb066f0eb`.
+- Tested HEAD: `520354c2b2d07707c34891197fb76e1c4c82793d` (five commits ahead, zero behind; the only changed path is `plutus/test/B1DirectUsdmTransitionCharacterizationTest.hs`).
+- Workflow: [Haskell Semantic Conformance #52892536107](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/52892536107), `workflow_dispatch`, **SUCCESS**; `haskell-conformance` job `163747779721`.
+- Command: `cabal test b1-direct-usdm-transition-characterization-tests --test-show-details=direct`.
+
+Both compiled validators accepted every shared-`TxInfo` Claim context:
+
+| Claim vector | Pool Direct EEV delta | Represented ProtectedCapital delta | Direct-margin delta | PrizeValidator | B1PrizePool |
+|---|---:|---:|---:|---|---|
+| Erosive | -100 | -50 | **-50** | ACCEPT | ACCEPT |
+| Exact boundary | -50 | -50 | 0 | ACCEPT | ACCEPT |
+| One sub-unit beyond | -51 | -50 | **-1** | ACCEPT | ACCEPT |
+
+In all three cases the Oracle-valued Pool EEV moves from 820 to 770, matching Claim amount 50. The test fixture holds the represented non-liability protected components unchanged and at zero (including unresolved reserve/worst-case exposure and locked Jackpot); the pending liability alone falls by 50. The recorded `ΔProtectedCapital=-50` therefore applies to this fixture, not to a general state with nonzero reserve or other H terms. The test reconciles ADA, native assets, ticket and Pool Value, includes a 200,000-lovelace fee, and has no mint.
+
+The test also confirms the source-derived output asymmetry for these contexts: the enterprise payout output is exactly 50, while a separate base/staking output shares the owner's payment credential and carries the remaining tUSDM. PrizeValidator's claimant aggregation is exact-enterprise-address scoped; B1's payout check searches individual outputs by payment credential. Both predicates nevertheless accept the constructed contexts. This is a confirmed compiled-code acceptance result, not merely a source-level hypothesis.
+
+**Critical asset-identity limitation:** the fixture's tUSDM-labelled asset is synthetic (`policy = 28 bytes of 0x0b`; asset name = ASCII `tUSDM`). It is **not** the Issue #37 approved Preprod unit (`e675b46e4d2242c991a8932a99db3044e80515ae14b4c4ccf6b3f4c90014df10745553444d`). The CEK result characterizes the current generic Oracle-valued basket logic; it does not prove behavior when the official Preprod asset identity is bound, and it does not test an asset-identity parameter because the current B1 ABI does not receive one.
+
+The same suite reproduced the FundTreasury counterexample in a synthetic context: tUSDM-labelled quantity `10,000,000 → 9,000,000` atomic units; ADA `1.6 → 2.7`; Oracle Pool EEV `1,000 → 1,010`; represented ProtectedCapital delta `0`; compiled B1 FundTreasury **ACCEPT**. Direct EEV falls by 100 while Oracle-valued liquidity rises by 10. This reproduces the accounting mismatch but carries the same synthetic-asset limitation.
+
+**Interpretation of PASS:** the characterization suite passes because it successfully records the current predicates' acceptance. It is not a security regression suite asserting that erosive Claims should pass; under the confirmed Agent A R1/QNE criterion, the erosive and one-sub-unit-breach rows are counterexamples to margin preservation, while the exact-boundary row is neutral. No validator fix was made.
+
+**Remaining evidence gaps:** no ledger minimum-ADA qualification, transaction-size/ledger validation, Yaci/local-ledger, Preprod or Mainnet execution; no proof of exploitability. The test does not exercise the official Issue #37 asset identity, nonrepresentable atomic-to-subunit conversion residues, arbitrary non-canonical quoted assets, or insufficient Direct-token cases. The test helper's integer conversion is not a validator-enforced fail-closed Direct profile. External H is not demonstrated by this B1 fixture. R1/Kc/Ω remain open.
 
 ## 3. Variables and R1/QNE margin criterion
 
@@ -210,19 +240,19 @@ Minimum differential cases:
 | Mix pair | Same `c` with ADA-only, mixed and tUSDM-heavy holder mixes; deduplicate coincident `k` values |
 | H boundary | Only at the profile/state layer that owns and actually binds `H_in/H_out`; not a B1-only claim without those state components |
 
-The CEK run must record exact source SHA, factory/compiler identity, parameters, fixture datum/redeemer/TxInfo identities, and the actual result for each validator separately. A CEK acceptance/rejection result is E2 synthetic compiled-code evidence only. It is not Yaci/local-ledger, Preprod or Mainnet proof.
+The completed CEK run records tested source SHA `520354c2b2d07707c34891197fb76e1c4c82793d`, isolated base `fa6bc29a230cd84027c1163f75996adbb066f0eb`, workflow/job identity, one shared synthetic `TxInfo`, and separate actual outcomes for PrizeValidator and B1PrizePool. This is E2 synthetic compiled-code evidence only. It is not Yaci/local-ledger, Preprod or Mainnet proof. See §2.5 for the exact results and limitations.
 
 ## 7. Routing, owners and stop conditions
 
 - **Economic/specification owner (Agent A):** has confirmed the R1/QNE criterion above. The existing tUSDM EEV identity/conversion is scoped to the approved Preprod profile; this decision does not approve any unqualified token, Oracle source, or exact settlement medium.
 - **On-chain owner (Agent B / assigned B1 owner):** Agent A has issued a test-only scoped handoff. Exact branch: `test/b1-claim-direct-cek-differential-20261231`, created from `fa6bc29a230cd84027c1163f75996adbb066f0eb`. Exclusive write allowlist: `plutus/test/B1DirectUsdmTransitionCharacterizationTest.hs`.
 - **Task window:** one isolated branch/work window, effective with the handoff recorded on 2026-12-31 and ending with the first evidence package or any scope-expansion request. Agent A has paused changes to the allowlisted test path for this window; shared `work/immortal-green-closure` remains single-writer and is not released.
-- **Objective:** add the minimum shared-`TxInfo` differential Claim fixture(s), preserving the existing margin-neutral positive control and recording PrizeValidator and B1 compiled outcomes separately. Start with an Oracle-flat / Direct-erosive candidate; then add the exact boundary and one-subunit violation only if they can use the same fully valid transaction shape.
+- **Completed objective:** the authorized first test window produced a shared-`TxInfo` differential with the existing margin-neutral control, an erosive vector, an exact boundary and a one-sub-unit breach. Both compiled predicates accepted all three new contexts. The evidence does not qualify ledger validity or the official Preprod asset identity; see §2.5. The test-only handoff window ended with this first evidence package.
 - **Candidate Pool arithmetic:** for an illustrative `Y=50` sub-unit vector, Pool tUSDM `4,000,000 → 3,000,000` atoms (Direct EEV `400 → 300`, delta `-100`), while Pool ADA `10,000,000 → 11,000,000` lovelace with a synthetic CEK fixture quote of `50` sub-units/ADA (not a live or newly qualified Oracle quote; Oracle contribution `420 → 470`). Oracle Pool EEV therefore moves `820 → 770`, matching `Y=50`, while ProtectedCapital falls by `50` if all other components are fixed. The resulting Direct margin delta is `-100 - (-50) = -50`. This is a target arithmetic vector, not yet a CEK-valid transaction.
 
 - **Candidate output routing to test (source-based hypothesis):** the current `PrizeValidator.rawClaimantValue` builds the exact enterprise address `Address (PubKeyCredential owner) Nothing` and aggregates only outputs at that address. B1 `payoutPaidUsdm`, by contrast, matches any output whose payment credential is the owner and accepts when an individual matching output has exactly the required value. First test whether the same owner's ordinary base/staking change output can carry the remaining 500,000 tUSDM atoms without being counted in the Prize enterprise-address aggregate, while the enterprise payout output remains exactly 50 sub-units. This avoids inventing a third-party recipient, but remains a source-based hypothesis until both compiled validators are evaluated on the same balanced `TxInfo`.
 - **Illustrative per-asset balance for that hypothesis:** Pool input `4,000,000` tUSDM + `10,000,000` lovelace; Pool output `3,000,000` tUSDM + `11,000,000` lovelace. The owner spends two UTxOs with the same payment credential: the Ticket-bearing input contains `2,800,000` lovelace, and a second owner input contains `1,600,000` lovelace. The owner enterprise output contains the Ticket NFT, `500,000` tUSDM and `1,600,000` lovelace; the same owner's base/staking change output contains `500,000` tUSDM and `1,600,000` lovelace. The Prize continuation remains unchanged at `5,000,000` lovelace. A `200,000` lovelace fee balances ADA: inputs `19,400,000`; outputs `19,200,000` plus fee `200,000`. tUSDM balances: `4,000,000` in = `3,000,000 + 500,000 + 500,000` out. The enterprise output's synthetic EEV is exactly `Y=50` (1.6 ADA floor contributes zero, 500,000 tUSDM at quote 100 contributes 50); the base/change output has the same payment credential with a staking credential. The source path suggests Prize ignores the latter while B1's per-output search can see it. This is a fixture blueprint only: verify the exact stake-address constructor, min-ADA sufficiency under the relevant protocol parameters, and all datum/Oracle/signature predicates. If any of these are not satisfied, stop and report rather than weakening them.
-- **Acceptance evidence:** exact source SHA, unchanged factory/compiler inputs, parameters, one shared balanced `TxInfo`, all per-asset conservation, Prize Value preservation, Pool singleton continuity, Oracle identity/publisher/quote/time checks, ticket identity and owner signature, and separate actual CEK results for PrizeValidator and B1. Test only; no production predicate change.
+- **Acceptance evidence obtained:** tested SHA and run/job identity are recorded in §2.5; the fixture records a shared balanced synthetic `TxInfo`, per-asset balance, Pool/Prize continuity, and separate CEK outcomes. This does not supply ledger min-ADA, Yaci or official-asset-identity proof. No production predicate change.
 - **Stop condition:** if the surplus tUSDM leaving the Pool cannot be assigned to an existing authorized purpose/change output without inventing a recipient, if ledger-minimum/output validity cannot be represented, or if any unrelated predicate requires an ABI/economic/production change, stop and report the blocker instead of weakening the fixture or adding an arbitrary output.
 
 ## 8. Non-interference
@@ -235,8 +265,7 @@ No action is authorized or claimed on:
 - Issue #75 generated factory mirrors, script identities or deployment topology;
 - `work/immortal-green-closure` or `main` (no shared-branch write is released);
 - any file outside the single test-file allowlist in §7;
-- GitHub Actions/CI execution;
-- wallet, signing, transaction submission, deployment, reference scripts or ledger state.
+- production workflow, deployment, wallet, signing, transaction submission, reference scripts or ledger state. (The one Haskell Semantic Conformance workflow execution described in §2.5 was performed by Agent B as part of the authorized test-only handoff; no CI or workflow edits were made.)
 
 The current working PR #73 remains Draft and separate. Issue #74 remains the parent for the Claim/FundTreasury Direct-USDM work. This document is an addendum to the active coordination index and a scoped test-only handoff. It does not approve a validator change, new predicate, exact settlement policy, ABI change, deployment, or ledger action.
 
@@ -260,4 +289,4 @@ Repository references pinned to the documentary baseline:
 
 ---
 
-**Disposition:** the R1/QNE transition criterion is confirmed as `ΔEEV_Direct >= ΔProtectedCapital`; for a liability-only Claim it reduces to `ΔEEV_Direct >= -Y`. The Claim margin-breach hypothesis remains unverified until Agent B executes a fully valid shared-`TxInfo` compiled CEK differential case on the isolated branch and records results for both validators. R1/Kc/Ω and deployment certification remain OPEN.
+**Disposition:** the R1/QNE transition criterion remains `ΔEEV_Direct >= ΔProtectedCapital`; for a liability-only Claim it reduces to `ΔEEV_Direct >= -Y`. The first isolated compiled CEK run confirms that current PrizeValidator and B1PrizePool accept both an erosive (`Δmargin=-50`) and a one-sub-unit-breach (`Δmargin=-1`) Claim context, as well as the exact (`Δmargin=0`) boundary. FundTreasury also accepts the synthetic ADA/tUSDM substitution context while Direct EEV falls. These are confirmed E2 synthetic acceptance findings, not ledger-validity or official-asset-identity proof. No implementation authority is created by this evidence. R1/Kc/Ω, Direct-profile/ABI implementation, asset-identity binding, conversion-boundary tests, ledger qualification and deployment certification remain OPEN.
