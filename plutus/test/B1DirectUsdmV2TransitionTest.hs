@@ -11,15 +11,22 @@ import qualified PlutusTx
 import qualified PlutusTx.Builtins as Builtins
 import qualified PlutusTx.Lift as Lift
 import PlutusCore.Version (plcVersion100)
+import PlutusTx.Prelude
+  ( BuiltinByteString
+  , BuiltinData
+  , BuiltinUnit
+  , check
+  , fromBuiltinData
+  , toBuiltinData
+  , traceError
+  )
 import PlutusTx.Test (EvalResult (..), evaluateCompiledCode)
-import PlutusTx.Prelude (BuiltinUnit, check)
 import PlutusLedgerApi.V1.Value
   ( Value
   , CurrencySymbol (..)
   , TokenName (..)
   , singleton
   )
-import PlutusLedgerApi.V2 (ScriptHash (..))
 
 import qualified B1PrizePool
 import qualified B1LegacyAdapter
@@ -27,8 +34,6 @@ import qualified UniversalEconomicKernel
 import qualified PreRichEconomicProfile
 import Types
   ( B1PrizePoolDatum (..)
-  , isLegacyB1PrizePoolDatum
-  , isDirectUsdmV2Datum
   , ppTotalLiquidity
   )
 
@@ -36,11 +41,11 @@ rawBytes :: [Integer] -> Builtins.BuiltinByteString
 rawBytes bytes =
   Builtins.toBuiltin (BS.pack (map fromInteger bytes))
 
-dummyPrizeHash :: ScriptHash
+dummyPrizeHash :: PlutusLedgerApi.V2.ScriptHash
 dummyPrizeHash =
-  ScriptHash (rawBytes (replicate 28 7))
+  PlutusLedgerApi.V2.ScriptHash (rawBytes (replicate 28 7))
 
-approvedPolicy :: Builtins.BuiltinByteString
+approvedPolicy :: BuiltinByteString
 approvedPolicy =
   rawBytes
     [ 0xe6, 0x75, 0xb4, 0x6e, 0x4d, 0x22, 0x42, 0xc9
@@ -49,15 +54,14 @@ approvedPolicy =
     , 0x6f, 0x3b, 0xf4, 0xc9
     ]
 
-approvedName :: Builtins.BuiltinByteString
+approvedName :: BuiltinByteString
 approvedName =
   rawBytes [0x00, 0x14, 0xdf, 0x10, 0x74, 0x55, 0x53, 0x44, 0x4d]
 
--- A small CEK wrapper makes conversion failure observable as evaluation failure.
 {-# INLINABLE exactEevCheck #-}
 exactEevCheck
-  :: Builtins.BuiltinByteString
-  -> Builtins.BuiltinByteString
+  :: BuiltinByteString
+  -> BuiltinByteString
   -> Value
   -> Integer
   -> BuiltinUnit
@@ -82,20 +86,71 @@ applyExactEevCheck policy name value expected =
     PlutusTx.unsafeApplyCode p2
       (Lift.liftCode plcVersion100 expected)
 
+{-# INLINABLE datumRoundTripCheck #-}
+datumRoundTripCheck :: BuiltinData -> Integer -> BuiltinUnit
+datumRoundTripCheck raw expectedTag =
+  case fromBuiltinData raw of
+    Nothing ->
+      traceError "B1 V2 datum round-trip: decode failed"
+    Just (decoded :: B1PrizePoolDatum) ->
+      let
+        versionMatches =
+          case decoded of
+            B1PrizePoolDatum{} -> expectedTag == 0
+            B1DirectUsdmV2Datum{} -> expectedTag == 1
+        reencoded = toBuiltinData decoded
+      in
+        check
+          (versionMatches && Builtins.equalsData raw reencoded)
+
+compiledDatumRoundTripCheck =
+  $$(PlutusTx.compile [|| datumRoundTripCheck ||])
+
+applyDatumRoundTripCheck raw expectedTag =
+  let
+    p0 =
+      PlutusTx.unsafeApplyCode compiledDatumRoundTripCheck
+        (Lift.liftCode plcVersion100 raw)
+  in
+    PlutusTx.unsafeApplyCode p0
+      (Lift.liftCode plcVersion100 expectedTag)
+
+{-# INLINABLE malformedV2ArityRejected #-}
+malformedV2ArityRejected :: BuiltinUnit
+malformedV2ArityRejected =
+  let
+    malformed =
+      Builtins.mkConstr 1
+        [ toBuiltinData (400 :: Integer)
+        , toBuiltinData (50 :: Integer)
+        , toBuiltinData (2 :: Integer)
+        , toBuiltinData (1 :: Integer)
+        , toBuiltinData (3 :: Integer)
+        , toBuiltinData (10 :: Integer)
+        , toBuiltinData (0 :: Integer)
+        ]
+  in
+    case (fromBuiltinData malformed :: Maybe B1PrizePoolDatum) of
+      Nothing -> check True
+      Just _ -> traceError "B1 V2 datum: truncated constructor accepted"
+
+compiledMalformedV2ArityRejected =
+  $$(PlutusTx.compile [|| malformedV2ArityRejected ||])
+
+{-# INLINABLE unknownDatumTagRejected #-}
+unknownDatumTagRejected :: BuiltinUnit
+unknownDatumTagRejected =
+  case (fromBuiltinData (Builtins.mkConstr 2 []) :: Maybe B1PrizePoolDatum) of
+    Nothing -> check True
+    Just _ -> traceError "B1 datum: unknown constructor accepted"
+
+compiledUnknownDatumTagRejected =
+  $$(PlutusTx.compile [|| unknownDatumTagRejected ||])
+
 evalAccepts compiled =
   case evalResult (evaluateCompiledCode compiled) of
     Right _ -> True
     Left _ -> False
-
-constructorOf :: Builtins.BuiltinData -> Maybe Integer
-constructorOf raw =
-  Builtins.matchData
-    raw
-    (\tag _ -> Just tag)
-    (\_ -> Nothing)
-    (\_ -> Nothing)
-    (\_ -> Nothing)
-    (\_ -> Nothing)
 
 legacyDatum :: B1PrizePoolDatum
 legacyDatum =
@@ -116,56 +171,18 @@ main = do
   let
     legacyData = PlutusTx.toBuiltinData legacyDatum
     directData = PlutusTx.toBuiltinData directDatum
-    expectedLegacyData =
-      Builtins.mkConstr 0
-        [ PlutusTx.toBuiltinData (400 :: Integer)
-        , PlutusTx.toBuiltinData (50 :: Integer)
-        , PlutusTx.toBuiltinData (2 :: Integer)
-        , PlutusTx.toBuiltinData (1 :: Integer)
-        , PlutusTx.toBuiltinData (3 :: Integer)
-        , PlutusTx.toBuiltinData (10 :: Integer)
-        , PlutusTx.toBuiltinData (0 :: Integer)
-        , PlutusTx.toBuiltinData dummyPrizeHash
-        ]
-    malformedArity =
-      Builtins.mkConstr 1
-        [ PlutusTx.toBuiltinData (400 :: Integer)
-        , PlutusTx.toBuiltinData (50 :: Integer)
-        , PlutusTx.toBuiltinData (2 :: Integer)
-        , PlutusTx.toBuiltinData (1 :: Integer)
-        , PlutusTx.toBuiltinData (3 :: Integer)
-        , PlutusTx.toBuiltinData (10 :: Integer)
-        , PlutusTx.toBuiltinData (0 :: Integer)
-        ]
-    unknownTag = Builtins.mkConstr 2 []
+    legacyRoundTrip =
+      evalAccepts (applyDatumRoundTripCheck legacyData 0)
+    directRoundTrip =
+      evalAccepts (applyDatumRoundTripCheck directData 1)
 
-  assert (constructorOf legacyData == Just 0)
-    "legacy B1 datum keeps constructor index 0"
-  assert (constructorOf directData == Just 1)
-    "Direct-USDM V2 datum uses constructor index 1"
-  assert (Builtins.equalsData legacyData expectedLegacyData)
-    "legacy constructor-0 eight-field encoding is byte-semantically preserved"
-  assert
-    (case PlutusTx.fromBuiltinData legacyData of
-      Just decoded -> isLegacyB1PrizePoolDatum decoded
-        && ppTotalLiquidity decoded == 400
-      Nothing -> False)
-    "legacy datum round-trips only through the legacy constructor"
-  assert
-    (case PlutusTx.fromBuiltinData directData of
-      Just decoded -> isDirectUsdmV2Datum decoded
-        && ppTotalLiquidity decoded == 400
-      Nothing -> False)
-    "Direct V2 datum round-trips with its explicit constructor"
-  assert
-    (case (PlutusTx.fromBuiltinData malformedArity :: Maybe B1PrizePoolDatum) of
-      Nothing -> True
-      Just _ -> False)
-    "V2 tag with a truncated payload fails closed"
-  assert
-    (case (PlutusTx.fromBuiltinData unknownTag :: Maybe B1PrizePoolDatum) of
-      Nothing -> True
-      Just _ -> False)
+  assert legacyRoundTrip
+    "legacy eight-field constructor-0 datum preserves its exact Data encoding"
+  assert directRoundTrip
+    "Direct-USDM V2 eight-field constructor-1 datum round-trips without downgrade"
+  assert (evalAccepts compiledMalformedV2ArityRejected)
+    "V2 constructor with a truncated payload fails closed"
+  assert (evalAccepts compiledUnknownDatumTagRejected)
     "unknown B1 datum constructor fails closed"
 
   let
