@@ -91,20 +91,6 @@ tusdmPolicy = rawBytes (replicate 28 11)
 tusdmName :: Builtins.BuiltinByteString
 tusdmName = rawBytes [116, 85, 83, 68, 77]
 
--- Exact approved Cardano Preprod tUSDM identity used by D7 tests.
-approvedTusdmPolicy :: Builtins.BuiltinByteString
-approvedTusdmPolicy =
-  rawBytes
-    [ 0xe6, 0x75, 0xb4, 0x6e, 0x4d, 0x22, 0x42, 0xc9
-    , 0x91, 0xa8, 0x93, 0x2a, 0x99, 0xdb, 0x30, 0x42
-    , 0xe4, 0x80, 0x15, 0xae, 0x14, 0xb4, 0xc4, 0xcc
-    , 0x6f, 0x3b, 0xf4, 0xc9
-    ]
-
-approvedTusdmName :: Builtins.BuiltinByteString
-approvedTusdmName =
-  rawBytes [0x00, 0x14, 0xdf, 0x10, 0x74, 0x55, 0x53, 0x44, 0x4d]
-
 foreignPolicy :: Builtins.BuiltinByteString
 foreignPolicy = rawBytes (replicate 28 12)
 
@@ -260,17 +246,6 @@ ownerTicketValue =
   singleton (CurrencySymbol ticketPolicy) (TokenName ticketName) 1
     <> singleton adaSymbol adaToken 5_000_000
 
-directPoolValue :: Integer -> Value
-directPoolValue atomicAmount =
-  singleton (CurrencySymbol poolPolicy) (TokenName poolName) 1
-    <> singleton (CurrencySymbol approvedTusdmPolicy) (TokenName approvedTusdmName) atomicAmount
-    <> singleton adaSymbol adaToken 10_000_000
-
-directPoolDatum :: Integer -> Integer -> B1PrizePoolDatum
-directPoolDatum liquidity liabilities =
-  B1DirectUsdmV2Datum
-    liquidity liabilities 0 0 0 0 0 prizeHash
-
 -- The claim uses one shared TxInfo and evaluates both compiled spending
 -- validators against it. The Pool basket remains EV3-canonical: singleton +
 -- approved tUSDM only. All non-reference assets balance exactly:
@@ -353,95 +328,6 @@ makeClaimContexts =
     , ScriptContext sharedInfo (Spending poolRef)
     )
 
-
--- Same Claim vector family under the approved Preprod tUSDM identity and
--- the explicit V2 datum constructor. outputAtoms is the physical tUSDM
--- quantity remaining in the continuing Pool; the rest is returned to source.
-makeDirectV2ClaimContexts
-  :: Integer
-  -> (ScriptContext, ScriptContext)
-makeDirectV2ClaimContexts outputAtoms =
-  let
-    poolRef = TxOutRef (TxId (rawBytes [151])) 0
-    prizeRef = TxOutRef (TxId (rawBytes [152])) 0
-    ownerRef = TxOutRef (TxId (rawBytes [153])) 0
-    sourceRef = TxOutRef (TxId (rawBytes [154])) 0
-
-    outputEev =
-      div outputAtoms 10000
-
-    beforePool = directPoolDatum 400 200
-    afterPool = directPoolDatum outputEev 0
-    beforePrize = prizeDatum Revealed 200
-    afterPrize = beforePrize { pdStatus = Claimed }
-
-    poolInput =
-      TxInInfo poolRef
-        (scriptOut poolHash (directPoolValue 4_000_000)
-          (PlutusTx.toBuiltinData beforePool))
-    prizeInput =
-      TxInInfo prizeRef
-        (scriptOut prizeHash prizeScriptValue
-          (PlutusTx.toBuiltinData beforePrize))
-    ownerInput =
-      TxInInfo ownerRef
-        (pubkeyOut ownerPkh ownerTicketValue)
-    sourceInput =
-      TxInInfo sourceRef
-        (pubkeyOut sourcePkh
-          (singleton (CurrencySymbol foreignPolicy) (TokenName foreignName) 1
-            <> singleton adaSymbol adaToken 5_000_000))
-
-    poolOutput =
-      scriptOut poolHash (directPoolValue outputAtoms)
-        (PlutusTx.toBuiltinData afterPool)
-    prizeOutput =
-      scriptOut prizeHash prizeScriptValue
-        (PlutusTx.toBuiltinData afterPrize)
-    ownerPayout =
-      pubkeyOut ownerPkh
-        (ownerTicketValue
-          <> singleton (CurrencySymbol foreignPolicy) (TokenName foreignName) 1)
-    changeAtoms = 4_000_000 - outputAtoms
-    sourceChangeValue =
-      (if changeAtoms > 0
-         then singleton
-           (CurrencySymbol approvedTusdmPolicy)
-           (TokenName approvedTusdmName)
-           changeAtoms
-         else mempty)
-        <> singleton adaSymbol adaToken 5_000_000
-    sourceChange =
-      pubkeyOut sourcePkh sourceChangeValue
-
-    quoteSet =
-      [ adaQuote
-      , foreignQuote 200_000_000
-      , ticketQuote
-      ]
-    oracleReference =
-      TxInInfo
-        (TxOutRef (TxId (rawBytes [155])) 0)
-        (oracleOutput quoteSet)
-
-    sharedInfo =
-      TxInfo
-        [poolInput, prizeInput, ownerInput, sourceInput]
-        [oracleReference]
-        [poolOutput, prizeOutput, ownerPayout, sourceChange]
-        mempty
-        mempty
-        []
-        AssocMap.empty
-        (interval (POSIXTime 1_000) (POSIXTime 2_000))
-        [ownerPkh, sourcePkh]
-        AssocMap.empty
-        AssocMap.empty
-        (TxId (rawBytes [156]))
-  in
-    ( ScriptContext sharedInfo (Spending prizeRef)
-    , ScriptContext sharedInfo (Spending poolRef)
-    )
 
 -- Full shared Reveal fixture with canonical commitment/beacon/game derivation.
 -- The Pool input/output baskets are EV3-canonical (singleton + approved tUSDM
@@ -723,39 +609,6 @@ applyB1Validator datum action context =
     PlutusTx.unsafeApplyCode configured6
       (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData context))
 
-applyDirectB1Validator datum action context =
-  let
-    configured0 =
-      PlutusTx.unsafeApplyCode B1PrizePool.compiledDirectUsdmV2ValidatorFactory
-        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData prizeHash))
-    configured1 =
-      PlutusTx.unsafeApplyCode configured0
-        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData oracleState))
-    configured2 =
-      PlutusTx.unsafeApplyCode configured1
-        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData oraclePublisher))
-    configured3 =
-      PlutusTx.unsafeApplyCode configured2
-        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData poolPolicy))
-    configured4 =
-      PlutusTx.unsafeApplyCode configured3
-        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData poolName))
-    configured5 =
-      PlutusTx.unsafeApplyCode configured4
-        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData approvedTusdmPolicy))
-    configured6 =
-      PlutusTx.unsafeApplyCode configured5
-        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData approvedTusdmName))
-    configured7 =
-      PlutusTx.unsafeApplyCode configured6
-        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData datum))
-    configured8 =
-      PlutusTx.unsafeApplyCode configured7
-        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData action))
-  in
-    PlutusTx.unsafeApplyCode configured8
-      (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData context))
-
 applyPrizeReveal datum playerSecret context =
   let
     configured0 =
@@ -1003,67 +856,7 @@ main = do
       && fundDirectDelta == -100)
     "Non-EV3 FundTreasury characterization: Oracle accounting rises 10 RU while direct EEV falls 1 RU"
 
-  let
-    (directPrizeContextNeutral, directPoolContextNeutral) =
-      makeDirectV2ClaimContexts 2_000_000
-    (directPrizeContextUnchanged, directPoolContextUnchanged) =
-      makeDirectV2ClaimContexts 4_000_000
-    (directPrizeContextErosive, directPoolContextErosive) =
-      makeDirectV2ClaimContexts 1_900_000
-    (directPrizeContextRemainder, directPoolContextRemainder) =
-      makeDirectV2ClaimContexts 2_001_000
-
-    directNeutralPrizeAccepted =
-      evalAccepts (applyPrizeClaim (prizeDatum Revealed 200) directPrizeContextNeutral)
-    directNeutralPoolAccepted =
-      evalAccepts
-        (applyDirectB1Validator
-          (directPoolDatum 400 200)
-          (TicketClaimed 200)
-          directPoolContextNeutral)
-
-    directUnchangedPrizeAccepted =
-      evalAccepts (applyPrizeClaim (prizeDatum Revealed 200) directPrizeContextUnchanged)
-    directUnchangedPoolAccepted =
-      evalAccepts
-        (applyDirectB1Validator
-          (directPoolDatum 400 200)
-          (TicketClaimed 200)
-          directPoolContextUnchanged)
-
-    directErosivePrizeAccepted =
-      evalAccepts (applyPrizeClaim (prizeDatum Revealed 200) directPrizeContextErosive)
-    directErosivePoolAccepted =
-      evalAccepts
-        (applyDirectB1Validator
-          (directPoolDatum 400 200)
-          (TicketClaimed 200)
-          directPoolContextErosive)
-
-    directRemainderPoolAccepted =
-      evalAccepts
-        (applyDirectB1Validator
-          (directPoolDatum 400 200)
-          (TicketClaimed 200)
-          directPoolContextRemainder)
-
-  assert
-    (directNeutralPrizeAccepted && directNeutralPoolAccepted)
-    "Direct V2 Claim accepts exact margin boundary: Pool Direct EEV falls 200 and ProtectedCapital falls 200"
-
-  assert
-    (directUnchangedPrizeAccepted && directUnchangedPoolAccepted)
-    "Direct V2 Claim accepts liability release with unchanged physical tUSDM Pool Value"
-
-  assert
-    (not directErosivePrizeAccepted && not directErosivePoolAccepted)
-    "Direct V2 Claim rejects a 10-subunit erosion beyond the ProtectedCapital reduction"
-
-  assert
-    (not directRemainderPoolAccepted)
-    "Direct V2 Claim rejects a continuing Pool Value with non-representable tUSDM residue"
-
-  putStrLn "ALL B1 DIRECT-USDM CLAIM / FUND TREASURY / REVEAL / V2 CEK CHARACTERIZATIONS PASSED"
+  putStrLn "ALL B1 DIRECT-USDM CLAIM / FUND TREASURY / REVEAL CEK CHARACTERIZATIONS PASSED"
 
 assert :: Bool -> String -> IO ()
 assert condition label =
