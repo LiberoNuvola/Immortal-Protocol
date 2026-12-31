@@ -21,6 +21,8 @@ import { buildScriptsFromLucid } from './loadValidator'
 import {
   B1_PRIZE_POOL_REFERENCE_ADDRESS,
   ORACLE_PUBLISHER_PKH,
+  TUSDM_POLICY_ID,
+  TUSDM_TOKEN_NAME_HEX,
   PRIZE_VALIDATOR_REFERENCE_ADDRESS,
 } from './config'
 
@@ -996,12 +998,31 @@ export async function claimPrize(opts: {
       })()
     : validateSettlementValue(opts.settlementValue)
 
+  if (
+    !/^[0-9a-fA-F]{56}$/.test(TUSDM_POLICY_ID) ||
+    !/^(?:[0-9a-fA-F]{2}){1,32}$/.test(TUSDM_TOKEN_NAME_HEX)
+  ) {
+    throw new Error('Configured tUSDM asset identity is missing or invalid')
+  }
+
+  const tusdmUnit =
+    TUSDM_POLICY_ID.toLowerCase() + TUSDM_TOKEN_NAME_HEX.toLowerCase()
+  const expectedTusdmAtoms =
+    BigInt(prizeAmount) * 10_000n
+  if (
+    Object.keys(settlementValue).length !== 1 ||
+    settlementValue[tusdmUnit] !== expectedTusdmAtoms
+  ) {
+    throw new Error(
+      'Direct-USDM Claim requires exactly pdPrizeAmount × 10,000 atoms of configured tUSDM; no alternative settlement asset or extra payout asset is allowed',
+    )
+  }
+
   const buyer = await lucid.wallet.address()
 
-  // PrizeValidator constructs claimantAddr as an enterprise address from the
-  // ticket owner's payment credential (no staking credential). Send settlement
-  // there so its exact-USDM check observes the payout. Return the ticket NFT to
-  // the original wallet address separately, preserving the owner's full address.
+  // PrizeValidator constructs the claimant enterprise address from the ticket
+  // owner's payment credential. Send the exact configured tUSDM payout there;
+  // return the ticket NFT to the original wallet address separately.
   const buyerPaymentCredential = lucid.utils.paymentCredentialOf(buyer)
   if (!buyerPaymentCredential || buyerPaymentCredential.type !== 'Key') {
     throw new Error('Claim requires a wallet address with a payment key credential')
