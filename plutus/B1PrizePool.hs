@@ -30,6 +30,7 @@ import B1LegacyAdapter
   ( legacyB1ToUniversalEconomicState
   , directV2B1ToUniversalEconomicState
   , b1PoolProtectedCapital
+  , b1DirectClaimMarginValid
   )
 import PreRichEconomicProfile ( preRichEconomicProfileV1 )
 import Types
@@ -1100,7 +1101,7 @@ mkValidatorCore
                                LegacyOracleProfile ->
                                  poolInputEev - poolOutputEev == claimedAmount
                                DirectUsdmV2Profile _ _ ->
-                                 poolEevDelta >= protectedDelta
+                                 b1DirectClaimMarginValid poolEevDelta protectedDelta
 
                          in
                            traceIfFalse
