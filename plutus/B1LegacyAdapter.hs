@@ -10,6 +10,7 @@ module B1LegacyAdapter
   , legacyB1ToAggregateV3View
   , legacyB1ToUniversalEconomicState
   , directV2B1ToUniversalEconomicState
+  , b1PoolProtectedCapital
   , v3ToLegacyB1
   , legacyAggregateMatchesV3
   , legacyProjectionIsLossless
@@ -25,6 +26,7 @@ import EconomicStateV3
 import UniversalEconomicState
 import EconomicProfile (EconomicProfile, epMaxNormalPayoutMultiplier)
 import qualified EconomicKernel
+import qualified UniversalEconomicKernel
 import PreRichEconomicProfile (preRichEconomicProfileV1)
 
 data LegacyProjectionError
@@ -136,6 +138,19 @@ directV2B1ToUniversalEconomicState profile d =
     else
       traceError "B1LegacyAdapter: legacy datum passed to Direct V2 projection"
 
+-- | One protected-capital projection for both versioned B1 encodings.
+-- V1 and V2 carry the same represented obligations; only EEV changes meaning.
+{-# INLINABLE b1PoolProtectedCapital #-}
+b1PoolProtectedCapital :: EconomicProfile -> B1PrizePoolDatum -> Integer
+b1PoolProtectedCapital profile d =
+  case d of
+    B1PrizePoolDatum{} ->
+      UniversalEconomicKernel.protectedCapital
+        (legacyB1ToUniversalEconomicState profile d)
+    B1DirectUsdmV2Datum{} ->
+      UniversalEconomicKernel.protectedCapital
+        (directV2B1ToUniversalEconomicState profile d)
+
 {-# INLINABLE hasClassComposition #-}
 hasClassComposition :: [TicketClassState] -> Bool
 hasClassComposition [] = False
@@ -173,7 +188,8 @@ v3ToLegacyB1 totalLiquidity prizeHash s
 {-# INLINABLE legacyAggregateMatchesV3 #-}
 legacyAggregateMatchesV3 :: B1PrizePoolDatum -> V3EconomicState -> Bool
 legacyAggregateMatchesV3 d s =
-     ppPendingLiabilities d == v3CrystallizedLiabilities s
+     isLegacyB1PrizePoolDatum d
+  && ppPendingLiabilities d == v3CrystallizedLiabilities s
   && ppUnresolvedReserve d == v3UnresolvedReserve s
   && ppUnresolvedTicketCount d == v3UnresolvedTicketCount s
   && ppLockedJackpot d == jsLockedAmount (v3Jackpot s)
