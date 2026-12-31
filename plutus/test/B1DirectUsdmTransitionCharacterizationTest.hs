@@ -148,8 +148,8 @@ prizeDatum status payout =
     , pdGameVersion = rawBytes [1]
     , pdTicketNonce = 7
     , pdPrizeAmount = payout
-    , pdPaymentPolicy = rawBytes [22]
-    , pdPaymentName = rawBytes [23]
+    , pdPaymentPolicy = tusdmPolicy
+    , pdPaymentName = tusdmName
     , pdStatus = status
     , pdResult = rawBytes [24]
     , pdPrizeTier = 1
@@ -693,12 +693,18 @@ applyB1Validator datum action context =
         (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData poolName))
     configured5 =
       PlutusTx.unsafeApplyCode configured4
-        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData datum))
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData tusdmPolicy))
     configured6 =
       PlutusTx.unsafeApplyCode configured5
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData tusdmName))
+    configured7 =
+      PlutusTx.unsafeApplyCode configured6
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData datum))
+    configured8 =
+      PlutusTx.unsafeApplyCode configured7
         (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData action))
   in
-    PlutusTx.unsafeApplyCode configured6
+    PlutusTx.unsafeApplyCode configured8
       (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData context))
 
 applyPrizeReveal datum playerSecret context =
@@ -805,8 +811,8 @@ main = do
       evalAccepts (applyB1Validator poolInputDatum (TicketClaimed claimedAmount) poolContext)
 
   assert
-    (claimPrizeAccepted && claimPoolAccepted)
-    ("Both compiled PrizeValidator and B1 predicates accept the balanced synthetic Claim; prizeAccepted="
+    (not claimPrizeAccepted && not claimPoolAccepted)
+    ("Both compiled validators reject a legacy non-tUSDM settlement under the direct-USDM Claim rule; prizeAccepted="
       ++ show claimPrizeAccepted ++ ", poolAccepted=" ++ show claimPoolAccepted)
 
   assert
@@ -822,6 +828,33 @@ main = do
       && ownerPhysicalTusdmPaid == 0
       && ownerOracleEquivalentPayout == claimedAmount)
     "Claim settlement-medium characterization: direct EEV and ProtectedCapital both fall by 200 subunits; owner receives no tUSDM and an Oracle-equivalent foreign payout"
+
+  let
+    (validPrizeContext, validPoolContext) =
+      makeDirectTusdmClaimContexts 100 2 False
+    validInfo = scriptContextTxInfo validPrizeContext
+    validPrizeAccepted =
+      evalAccepts
+        (applyPrizeClaim (prizeDatum Revealed 2) validPrizeContext)
+    validPoolAccepted =
+      evalAccepts
+        (applyB1Validator (poolDatum 100 2) (TicketClaimed 2) validPoolContext)
+    validTotalInputValue =
+      foldr ((<>) . txOutValue . txInInfoResolved) mempty
+        (txInfoInputs validInfo)
+    validTotalOutputValue =
+      foldr ((<>) . txOutValue) mempty (txInfoOutputs validInfo)
+
+  assert
+    (validPrizeAccepted && validPoolAccepted)
+    ("Valid direct-tUSDM Claim accepted by both compiled validators; prizeAccepted="
+      ++ show validPrizeAccepted ++ ", poolAccepted=" ++ show validPoolAccepted)
+
+  assert
+    (1_000_000 - 980_000
+       == 2 * Economic.directTusdmAtomsPerUsdmSubunit
+      && validTotalInputValue == validTotalOutputValue)
+    "Valid direct-tUSDM Claim pays exactly 2 sub-units from the unique Pool input; the complete TxInfo balances"
 
   let
     (r1PrizeContext, r1PoolContext) =
@@ -854,8 +887,8 @@ main = do
       foldr ((<>) . txOutValue) mempty (txInfoOutputs r1Info)
 
   assert
-    (r1PrizeAccepted && r1PoolAccepted)
-    ("R1 quote=50 CEK result: PrizeValidator and B1 accept direct-tUSDM Claim; prizeAccepted="
+    (not r1PrizeAccepted && not r1PoolAccepted)
+    ("R1 quote=50 CEK result: both validators reject a direct-unit mismatch; prizeAccepted="
       ++ show r1PrizeAccepted ++ ", poolAccepted=" ++ show r1PoolAccepted)
 
   assert
@@ -921,8 +954,8 @@ main = do
       foldr ((<>) . txOutValue) mempty (txInfoOutputs d9Info)
 
   assert
-    (d9PrizeAccepted && d9PoolAccepted)
-    ("D9 external-input CEK result: both compiled validators accept the balanced ambiguous Claim; prizeAccepted="
+    (not d9PrizeAccepted && not d9PoolAccepted)
+    ("D9 external-input CEK result: both validators reject the ambiguous input provenance; prizeAccepted="
       ++ show d9PrizeAccepted ++ ", poolAccepted=" ++ show d9PoolAccepted)
 
   assert
