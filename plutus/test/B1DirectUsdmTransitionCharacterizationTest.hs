@@ -850,8 +850,22 @@ assertDirectClaimScenario label expectedDirectDelta expectedMarginDelta contexts
     directDelta =
       directUsdmSubunits poolOutputTusdm
         - directUsdmSubunits poolInputTusdm
+    beforePoolDatum =
+      poolDatum 820 50
+    afterPoolDatum =
+      poolDatum 770 0
+    poolProtectedCapital d =
+      ppPendingLiabilities d
+        + ppUnresolvedReserve d
+        + ppLockedJackpot d
     protectedDelta =
-      negate claimedAmount
+      poolProtectedCapital afterPoolDatum
+        - poolProtectedCapital beforePoolDatum
+    otherProtectedComponentsUnchanged =
+      ppUnresolvedReserve beforePoolDatum == ppUnresolvedReserve afterPoolDatum
+        && ppLockedJackpot beforePoolDatum == ppLockedJackpot afterPoolDatum
+        && ppUnresolvedTicketCount beforePoolDatum
+             == ppUnresolvedTicketCount afterPoolDatum
     directMarginDelta =
       directDelta - protectedDelta
     oracleMarginDelta =
@@ -909,7 +923,7 @@ assertDirectClaimScenario label expectedDirectDelta expectedMarginDelta contexts
         (applyPrizeClaim (prizeDatum Revealed claimedAmount) prizeContext)
     poolAccepted =
       evalAccepts
-        (applyB1Validator (poolDatum 820 50)
+        (applyB1Validator beforePoolDatum
           (TicketClaimed claimedAmount) poolContext)
 
   assert
@@ -924,6 +938,7 @@ assertDirectClaimScenario label expectedDirectDelta expectedMarginDelta contexts
     (label ++ ": measured physical Direct EEV delta")
   assert
     (protectedDelta == -50
+      && otherProtectedComponentsUnchanged
       && oracleMarginDelta == 0
       && directMarginDelta == expectedMarginDelta)
     (label ++ ": measured Oracle-neutral and Direct-margin differential")
