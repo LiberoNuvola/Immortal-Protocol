@@ -13,6 +13,7 @@ module B1PrizePool
   , mkDirectUsdmV2Validator
   , compiledDirectUsdmV2ValidatorFactory
   , exactDirectUsdmEev
+  , claimantNetSettlementValue
   ) where
 
 import PlutusLedgerApi.V2
