@@ -98,7 +98,7 @@ PC_pre  = 200+H_in
 PC_post = 200-c+H_out
 ```
 
-The proposed Direct profile property is:
+The R1/QNE transition margin-preservation criterion is:
 
 ```text
 ΔEEV_Direct >= ΔProtectedCapital
