@@ -1,18 +1,14 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 
-import { Constr } from 'lucid-cardano'
+import { Constr, applyParamsToScript } from 'lucid-cardano'
 import {
   mintingPolicyToId,
   validatorToAddress,
   validatorToScriptHash,
 } from '@lucid-evolution/lucid'
 
-import {
-  applyScriptParams,
-  toLucidScript,
-} from '../../Adapter/CARDANO/serialization/ScriptSerialization.ts'
-import { prizeTableToData } from '../../src/loadValidator.ts'
+import { defaultPrizeTable } from '../../src/gameRules.ts'
 
 const OUTPUT_DIR = 'audit/yaci-evidence'
 const HISTORICAL = `${OUTPUT_DIR}/historical-preprod/preprod-b1-script-provenance.json`
@@ -48,8 +44,18 @@ function readEnvelope(path, label) {
 function scriptFromFactory(envelope, params) {
   return {
     type: 'PlutusV2',
-    script: applyScriptParams(envelope.cborHex, params),
+    script: applyParamsToScript(envelope.cborHex, params),
   }
+}
+
+function prizeTableToData() {
+  return new Constr(0, [
+    BigInt(defaultPrizeTable.tier1),
+    BigInt(defaultPrizeTable.tier2),
+    BigInt(defaultPrizeTable.tier3),
+    BigInt(defaultPrizeTable.tier4),
+    BigInt(defaultPrizeTable.tier5),
+  ])
 }
 
 async function deriveTopology(directory, label, params) {
@@ -63,9 +69,9 @@ async function deriveTopology(directory, label, params) {
     readEnvelope(`${root}/mintPolicyFactory.plutus.json`, `${label} MintPolicy factory`),
   ])
 
-  const treasury = toLucidScript(treasuryEnv.envelope)
-  const counter = toLucidScript(counterEnv.envelope)
-  const registry = toLucidScript(registryEnv.envelope)
+  const treasury = { type: 'PlutusV2', script: treasuryEnv.envelope.cborHex }
+  const counter = { type: 'PlutusV2', script: counterEnv.envelope.cborHex }
+  const registry = { type: 'PlutusV2', script: registryEnv.envelope.cborHex }
   const treasuryHash = validatorToScriptHash(treasury)
   const counterHash = validatorToScriptHash(counter)
   const registryHash = validatorToScriptHash(registry)
