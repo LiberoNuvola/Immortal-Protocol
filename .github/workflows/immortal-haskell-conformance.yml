@@ -16,6 +16,7 @@ on:
   pull_request:
     branches:
       - b1-hardening
+      - work/immortal-green-closure
     paths:
       - "plutus/**"
       - "IMMORTAL/**"
@@ -27,11 +28,28 @@ on:
 
 jobs:
   haskell-conformance:
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 75
+    env:
+      SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - name: Checkout exact head
         uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_COMMIT }}
+          persist-credentials: false
+
+      - name: Verify exact source checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$SOURCE_COMMIT"
+          echo "source_commit=$SOURCE_COMMIT"
+          echo "workflow_event_sha=$GITHUB_SHA"
+          echo "source_tree=$(git rev-parse HEAD^{tree})"
 
       - name: Setup Haskell
         uses: haskell-actions/setup@v2

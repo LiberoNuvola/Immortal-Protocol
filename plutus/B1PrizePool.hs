@@ -792,6 +792,10 @@ mkValidator
         TicketRevealed priceUsdm ->
 
              traceIfFalse
+               "B1PrizePool: physical pool value changed during reveal"
+               (txOutValue (ownInputResolved ctx) == ownOutputValue ctx)
+
+          && traceIfFalse
                "B1PrizePool: count must be positive"
                (ppUnresolvedTicketCount datum > 0)
 

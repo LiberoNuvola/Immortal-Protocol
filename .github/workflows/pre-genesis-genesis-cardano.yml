@@ -10,8 +10,31 @@ on:
       - "PRE-RICH/onchain/PreRichGenesisAdmission.hs"
       - "plutus/Types.hs"
       - "plutus/Economic.hs"
-      - "plutus/OracleTypes.hs"
+      - "Adapter/CARDANO/observation/OracleTypes.hs"
+      - "plutus/Beacon.hs"
       - "plutus/B1PrizePool.hs"
+      - "plutus/PrizeValidator.hs"
+      - "plutus/MintPolicy.hs"
+      - "plutus/CounterValidator.hs"
+      - "plutus/BeaconRegistry.hs"
+      - "plutus/Treasury.hs"
+      - "plutus/GameRules.hs"
+      - "src/loadValidator.ts"
+      - "src/gameRules.ts"
+      - "Adapter/CARDANO/serialization/ScriptSerialization.ts"
+      - "audit/cardano-integration/preprod-b1-generated-factory-candidate.mjs"
+      - "src/plutusScripts/treasury.plutus.json"
+      - "src/plutusScripts/counterValidator.plutus.json"
+      - "src/plutusScripts/beaconRegistry.plutus.json"
+      - "src/plutusScripts/prizeValidatorFactory.plutus.json"
+      - "src/plutusScripts/b1PrizePoolFactory.plutus.json"
+      - "src/plutusScripts/mintPolicyFactory.plutus.json"
+      - "plutus/out/treasury.plutus.json"
+      - "plutus/out/counterValidator.plutus.json"
+      - "plutus/out/beaconRegistry.plutus.json"
+      - "plutus/out/prizeValidatorFactory.plutus.json"
+      - "plutus/out/b1PrizePoolFactory.plutus.json"
+      - "plutus/out/mintPolicyFactory.plutus.json"
       - "plutus/B1LegacyAdapter.hs"
       - "PRE-RICH/onchain/PreRichEconomicProfile.hs"
       - "plutus/pre-rich-plutus.cabal"
@@ -35,8 +58,31 @@ on:
       - "PRE-RICH/onchain/PreRichGenesisAdmission.hs"
       - "plutus/Types.hs"
       - "plutus/Economic.hs"
-      - "plutus/OracleTypes.hs"
+      - "Adapter/CARDANO/observation/OracleTypes.hs"
+      - "plutus/Beacon.hs"
       - "plutus/B1PrizePool.hs"
+      - "plutus/PrizeValidator.hs"
+      - "plutus/MintPolicy.hs"
+      - "plutus/CounterValidator.hs"
+      - "plutus/BeaconRegistry.hs"
+      - "plutus/Treasury.hs"
+      - "plutus/GameRules.hs"
+      - "src/loadValidator.ts"
+      - "src/gameRules.ts"
+      - "Adapter/CARDANO/serialization/ScriptSerialization.ts"
+      - "audit/cardano-integration/preprod-b1-generated-factory-candidate.mjs"
+      - "src/plutusScripts/treasury.plutus.json"
+      - "src/plutusScripts/counterValidator.plutus.json"
+      - "src/plutusScripts/beaconRegistry.plutus.json"
+      - "src/plutusScripts/prizeValidatorFactory.plutus.json"
+      - "src/plutusScripts/b1PrizePoolFactory.plutus.json"
+      - "src/plutusScripts/mintPolicyFactory.plutus.json"
+      - "plutus/out/treasury.plutus.json"
+      - "plutus/out/counterValidator.plutus.json"
+      - "plutus/out/beaconRegistry.plutus.json"
+      - "plutus/out/prizeValidatorFactory.plutus.json"
+      - "plutus/out/b1PrizePoolFactory.plutus.json"
+      - "plutus/out/mintPolicyFactory.plutus.json"
       - "plutus/B1LegacyAdapter.hs"
       - "PRE-RICH/onchain/PreRichEconomicProfile.hs"
       - "PRE-RICH/src/GenesisTreasuryAdmission.ts"
@@ -52,10 +98,29 @@ on:
 
 jobs:
   genesis-ledger-conformance:
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout exact head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_COMMIT }}
+          persist-credentials: false
+
+      - name: Verify exact source checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$SOURCE_COMMIT"
+          echo "source_commit=$SOURCE_COMMIT"
+          echo "workflow_event_sha=$GITHUB_SHA"
+          echo "source_tree=$(git rev-parse HEAD^{tree})"
 
       - uses: actions/setup-node@v4
         with:
@@ -114,9 +179,179 @@ jobs:
         run: |
           mkdir -p audit/yaci-evidence
           {
-            echo "artifact_commit=$GITHUB_SHA"
+            echo "artifact_commit=$SOURCE_COMMIT"
+            echo "workflow_event_sha=$GITHUB_SHA"
+            echo "source_tree=$(git rev-parse HEAD^{tree})"
             sha256sum plutus/out/genesisRegimeCarrier.plutus.json plutus/out/genesisCarrierMintPolicy.plutus.json
           } | tee audit/yaci-evidence/genesis-artifact-hashes.txt
+      - name: Download historical read-only Preprod B1 provenance
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: immortal-preprod-b1-script-provenance
+          path: audit/yaci-evidence/historical-preprod
+          repository: LiberoNuvola/Immortal-Protocol
+          run-id: 51889465544
+          github-token: ${{ github.token }}
+
+      - name: Compare fresh generated topology with historical Preprod identities (read-only)
+        continue-on-error: true
+        run: node --import=tsx/esm audit/cardano-integration/preprod-b1-generated-factory-candidate.mjs
+
+
+      - name: Record and validate B1 validator factory bundle
+        run: |
+          set -euo pipefail
+          mkdir -p audit/yaci-evidence
+          node --input-type=module <<'NODE'
+          import { createHash } from "node:crypto";
+          import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+          import { execFileSync } from "node:child_process";
+
+          const factories = [
+            { name: "treasury", generated: "plutus/out/treasury.plutus.json", mirror: "src/plutusScripts/treasury.plutus.json" },
+            { name: "counterValidator", generated: "plutus/out/counterValidator.plutus.json", mirror: "src/plutusScripts/counterValidator.plutus.json" },
+            { name: "beaconRegistry", generated: "plutus/out/beaconRegistry.plutus.json", mirror: "src/plutusScripts/beaconRegistry.plutus.json" },
+            { name: "prizeValidatorFactory", generated: "plutus/out/prizeValidatorFactory.plutus.json", mirror: "src/plutusScripts/prizeValidatorFactory.plutus.json" },
+            { name: "b1PrizePoolFactory", generated: "plutus/out/b1PrizePoolFactory.plutus.json", mirror: "src/plutusScripts/b1PrizePoolFactory.plutus.json" },
+            { name: "mintPolicyFactory", generated: "plutus/out/mintPolicyFactory.plutus.json", mirror: "src/plutusScripts/mintPolicyFactory.plutus.json" },
+          ];
+
+          const sha256 = value => createHash("sha256").update(value).digest("hex");
+          const cleanError = error =>
+            String(error).replaceAll(String.fromCharCode(10), " ").replaceAll(String.fromCharCode(13), " ").slice(0, 500);
+          const sourceTree = execFileSync("git", ["rev-parse", "HEAD^{tree}"], { encoding: "utf8" }).trim();
+          const report = [
+            `source_commit=${process.env.SOURCE_COMMIT}`,
+            `workflow_event_sha=${process.env.GITHUB_SHA}`,
+            `source_tree=${sourceTree}`,
+          ];
+          const errors = [];
+          const mismatches = [];
+          const entries = [];
+
+          function validateScriptEnvelope(raw, label) {
+            const envelope = JSON.parse(raw.toString("utf8"));
+            if (envelope.type !== "PlutusScriptV2") {
+              throw new Error(`${label}: unexpected script type ${envelope.type}`);
+            }
+            if (typeof envelope.cborHex !== "string" ||
+                !/^(?:[0-9a-f]{2})+$/i.test(envelope.cborHex)) {
+              throw new Error(`${label}: missing or malformed cborHex`);
+            }
+            const script = Buffer.from(envelope.cborHex, "hex");
+            if (script.length === 0) throw new Error(`${label}: empty script`);
+            return script;
+          }
+
+          for (const factory of factories) {
+            const entry = { name: factory.name };
+            let generatedRaw = null;
+            let mirrorRaw = null;
+
+            // Preserve all available bytes before any parse or validation can throw.
+            try {
+              generatedRaw = readFileSync(factory.generated);
+              copyFileSync(factory.generated, `audit/yaci-evidence/${factory.name}.generated.plutus.json`);
+              entry.generatedAvailable = true;
+              entry.generatedJsonBytes = generatedRaw.length;
+              entry.generatedJsonSha256 = sha256(generatedRaw);
+            } catch (error) {
+              entry.generatedAvailable = false;
+              entry.generatedReadError = cleanError(error);
+              errors.push(`${factory.name}.generated read: ${entry.generatedReadError}`);
+            }
+
+            try {
+              mirrorRaw = readFileSync(factory.mirror);
+              copyFileSync(factory.mirror, `audit/yaci-evidence/${factory.name}.frontend-mirror.plutus.json`);
+              entry.frontendMirrorAvailable = true;
+              entry.frontendJsonBytes = mirrorRaw.length;
+              entry.frontendJsonSha256 = sha256(mirrorRaw);
+            } catch (error) {
+              entry.frontendMirrorAvailable = false;
+              entry.frontendReadError = cleanError(error);
+              errors.push(`${factory.name}.frontend read: ${entry.frontendReadError}`);
+            }
+
+            if (generatedRaw) {
+              try {
+                const script = validateScriptEnvelope(generatedRaw, `${factory.name} generated`);
+                entry.generatedValid = true;
+                entry.generatedScriptBytes = script.length;
+                entry.generatedScriptSha256 = sha256(script);
+              } catch (error) {
+                entry.generatedValid = false;
+                entry.generatedValidationError = cleanError(error);
+                errors.push(`${factory.name}.generated validation: ${entry.generatedValidationError}`);
+              }
+            } else {
+              entry.generatedValid = false;
+            }
+
+            if (mirrorRaw) {
+              try {
+                const script = validateScriptEnvelope(mirrorRaw, `${factory.name} frontend mirror`);
+                entry.frontendMirrorValid = true;
+                entry.frontendScriptBytes = script.length;
+                entry.frontendScriptSha256 = sha256(script);
+              } catch (error) {
+                entry.frontendMirrorValid = false;
+                entry.frontendValidationError = cleanError(error);
+                errors.push(`${factory.name}.frontend validation: ${entry.frontendValidationError}`);
+              }
+            } else {
+              entry.frontendMirrorValid = false;
+            }
+
+            entry.byteForByteParity = Boolean(generatedRaw && mirrorRaw && generatedRaw.equals(mirrorRaw));
+            if (!entry.byteForByteParity) mismatches.push(factory.name);
+            report.push(
+              `${factory.name}.generated_available=${entry.generatedAvailable}`,
+              `${factory.name}.generated_valid=${entry.generatedValid}`,
+              `${factory.name}.frontend_mirror_available=${entry.frontendMirrorAvailable}`,
+              `${factory.name}.frontend_mirror_valid=${entry.frontendMirrorValid}`,
+              `${factory.name}.byte_for_byte_parity=${entry.byteForByteParity}`,
+              `${factory.name}.generated_json_bytes=${entry.generatedJsonBytes ?? "unavailable"}`,
+              `${factory.name}.generated_script_bytes=${entry.generatedScriptBytes ?? "unavailable"}`,
+              `${factory.name}.generated_json_sha256=${entry.generatedJsonSha256 ?? "unavailable"}`,
+              `${factory.name}.generated_script_sha256=${entry.generatedScriptSha256 ?? "unavailable"}`,
+              `${factory.name}.frontend_json_bytes=${entry.frontendJsonBytes ?? "unavailable"}`,
+              `${factory.name}.frontend_script_bytes=${entry.frontendScriptBytes ?? "unavailable"}`,
+              `${factory.name}.frontend_json_sha256=${entry.frontendJsonSha256 ?? "unavailable"}`,
+              `${factory.name}.frontend_script_sha256=${entry.frontendScriptSha256 ?? "unavailable"}`,
+            );
+            entries.push(entry);
+          }
+
+          report.push(`validation_errors=${errors.length}`, `parity_mismatches=${mismatches.length}`);
+          const text = report.join(String.fromCharCode(10)) + String.fromCharCode(10);
+          const manifest = {
+            sourceCommit: process.env.SOURCE_COMMIT,
+            workflowEventSha: process.env.GITHUB_SHA,
+            sourceTree,
+            entries,
+            errors,
+            mismatches,
+          };
+
+          // The manifest and all readable raw files are retained before a non-zero exit.
+          writeFileSync("audit/yaci-evidence/b1-factory-bundle-provenance.txt", text);
+          writeFileSync(
+            "audit/yaci-evidence/b1-factory-bundle-provenance.json",
+            JSON.stringify(manifest, null, 2) + String.fromCharCode(10),
+          );
+          process.stdout.write(text);
+
+          if (errors.length > 0 || mismatches.length > 0) {
+            console.error(
+              `::error title=B1 validator factory bundle drift::validationErrors=${errors.length}; parityMismatches=${mismatches.join(", ") || "none"}. Available raw files and provenance have been retained in the evidence artifact.`,
+            );
+            process.exitCode = 1;
+          } else {
+            console.log("PASS: all six B1 topology script artifacts match their frontend mirrors byte-for-byte");
+          }
+          NODE
 
       - name: Install pinned Yaci DevKit
         run: npm install -g @bloxbean/yaci-devkit@0.12.0-beta5
