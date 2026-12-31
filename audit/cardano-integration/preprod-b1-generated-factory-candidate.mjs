@@ -48,24 +48,34 @@ function scriptFromFactory(envelope, params) {
 }
 
 async function prizeTableToData() {
-  // Read only the canonical default PrizeTable declaration. Importing
-  // gameRules.ts here would also load its extensionless './beacon' import,
-  // which is not resolved by this standalone ESM diagnostic runner.
+  // Read the canonical default PrizeTable declaration without importing
+  // gameRules.ts and its extensionless './beacon' dependency.
   const source = await readFile('src/gameRules.ts', 'utf8')
-  const declaration = source.match(
-    /export const defaultPrizeTable:\\s*PrizeTable\\s*=\\s*\\{([\\s\\S]*?)\\n\\}/,
-  )
-  if (!declaration) throw new Error('Could not locate canonical defaultPrizeTable in src/gameRules.ts')
+  const marker = 'export const defaultPrizeTable: PrizeTable = {'
+  const start = source.indexOf(marker)
+  if (start < 0) throw new Error('Could not locate canonical defaultPrizeTable in src/gameRules.ts')
+  const openBrace = source.indexOf('{', start)
+  const closeBrace = source.indexOf('}', openBrace + 1)
+  if (openBrace < 0 || closeBrace < 0) throw new Error('Malformed defaultPrizeTable declaration')
 
   const values = new Map()
-  for (const line of declaration[1].split(/\\r?\\n/)) {
+  const entries = source.slice(openBrace + 1, closeBrace).split(String.fromCharCode(10))
+  for (const line of entries) {
     const trimmed = line.trim()
     if (!trimmed) continue
-    const match = trimmed.match(/^tier([1-5])\\s*:\\s*(\\d+)\\s*,?$/)
-    if (!match) throw new Error(`Unsupported defaultPrizeTable entry: ${trimmed}`)
-    const tier = Number(match[1])
+    const colon = trimmed.indexOf(':')
+    if (colon < 0) throw new Error(`Malformed defaultPrizeTable entry: ${trimmed}`)
+    const key = trimmed.slice(0, colon).trim()
+    const tier = key.startsWith('tier') ? Number(key.slice(4)) : Number.NaN
+    const rawValue = trimmed.slice(colon + 1).trim()
+    const numericValue = rawValue.endsWith(',') ? rawValue.slice(0, -1).trim() : rawValue
+    const decimalOnly = numericValue.length > 0 &&
+      Array.from(numericValue).every(character => character >= '0' && character <= '9')
+    if (![1, 2, 3, 4, 5].includes(tier) || !decimalOnly) {
+      throw new Error(`Unsupported defaultPrizeTable entry: ${trimmed}`)
+    }
     if (values.has(tier)) throw new Error(`Duplicate defaultPrizeTable tier ${tier}`)
-    values.set(tier, BigInt(match[2]))
+    values.set(tier, BigInt(numericValue))
   }
 
   if (values.size !== 5 || [1, 2, 3, 4, 5].some(tier => !values.has(tier))) {
