@@ -956,10 +956,15 @@ assertDirectClaimScenario label expectedDirectDelta expectedMarginDelta contexts
       && not (null ownerBaseStakeOutputs)
       && ownerStakeOutputsMeetProjectFloor)
     (label ++ ": outputs meet repository ADA floor only (not ledger min-ADA qualification)")
-  assert
-    (prizeAccepted && poolAccepted)
-    (label ++ ": compiled CEK results; PrizeValidator="
+  putStrLn
+    (label ++ ": CEK outcomes — PrizeValidator="
       ++ show prizeAccepted ++ ", B1PrizePool=" ++ show poolAccepted)
+  assert
+    prizeAccepted
+    (label ++ ": compiled PrizeValidator accepts the shared TxInfo")
+  assert
+    poolAccepted
+    (label ++ ": compiled B1PrizePool accepts the shared TxInfo")
 
 
 main :: IO ()
