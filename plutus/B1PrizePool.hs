@@ -637,9 +637,10 @@ ticketMinted
 -- Validator
 -- ============================================================
 
-{-# INLINABLE mkValidator #-}
-mkValidator
-  :: ScriptHash
+{-# INLINABLE mkValidatorCore #-}
+mkValidatorCore
+  :: Maybe (BuiltinByteString, BuiltinByteString)
+  -> ScriptHash
   -> BuiltinData
   -> PubKeyHash
   -> BuiltinByteString
@@ -648,7 +649,8 @@ mkValidator
   -> B1PrizePoolAction
   -> ScriptContext
   -> Bool
-mkValidator
+mkValidatorCore
+  directAsset
   prizeHash
   oracleStateData
   oraclePublisher
@@ -664,10 +666,37 @@ mkValidator
     nextDatum =
       findSingleContinuingDatum ctx
 
+    datumProfileAndPhysicalBinding =
+      case (directAsset, nextDatum) of
+        (Nothing, Just n) ->
+             isLegacyB1PrizePoolDatum datum
+          && isLegacyB1PrizePoolDatum n
+
+        (Just (directPolicy, directName), Just n) ->
+             isDirectUsdmV2Datum datum
+          && isDirectUsdmV2Datum n
+          && exactDirectUsdmEev
+               directPolicy
+               directName
+               (txOutValue (ownInputResolved ctx))
+               == ppTotalLiquidity datum
+          && exactDirectUsdmEev
+               directPolicy
+               directName
+               (ownOutputValue ctx)
+               == ppTotalLiquidity n
+
+        (_, Nothing) ->
+          False
+
   in
     traceIfFalse
       "B1PrizePool: solvency violated (pre)"
       (solvencyInvariant datum)
+
+      && traceIfFalse
+           "B1PrizePool: datum profile / physical EEV mismatch"
+           datumProfileAndPhysicalBinding
 
       && traceIfFalse
            "B1PrizePool: singleton token invalid"
@@ -695,13 +724,17 @@ mkValidator
               ownOutputValue ctx
 
             recalcLiq =
-              recomputedLiquidity
-                info
-                oracleState
-                oraclePublisher
-                poolPolicy
-                poolName
-                ownOutVal
+              case directAsset of
+                Nothing ->
+                  recomputedLiquidity
+                    info
+                    oracleState
+                    oraclePublisher
+                    poolPolicy
+                    poolName
+                    ownOutVal
+                Just (directPolicy, directName) ->
+                  exactDirectUsdmEev directPolicy directName ownOutVal
 
           in
                traceIfFalse
@@ -1004,29 +1037,54 @@ mkValidator
                                    oraclePublisher
                                    pkh
                                    (pdPrizeAmount pd)
-                                   (txInfoOutputs info)
 
                                Nothing ->
                                  False
 
-                           poolInputUsdm =
-                             Economic.poolUsdmValue
-                               info
-                               oracleState
-                               oraclePublisher
-                               poolPolicy
-                               poolName
-                               (txOutValue
-                                 (ownInputResolved ctx))
+                           poolInputEev =
+                             case directAsset of
+                               Nothing ->
+                                 Economic.poolUsdmValue
+                                   info
+                                   oracleState
+                                   oraclePublisher
+                                   poolPolicy
+                                   poolName
+                                   (txOutValue (ownInputResolved ctx))
+                               Just (directPolicy, directName) ->
+                                 exactDirectUsdmEev
+                                   directPolicy
+                                   directName
+                                   (txOutValue (ownInputResolved ctx))
 
-                           poolOutputUsdm =
-                             Economic.poolUsdmValue
-                               info
-                               oracleState
-                               oraclePublisher
-                               poolPolicy
-                               poolName
-                               (ownOutputValue ctx)
+                           poolOutputEev =
+                             case directAsset of
+                               Nothing ->
+                                 Economic.poolUsdmValue
+                                   info
+                                   oracleState
+                                   oraclePublisher
+                                   poolPolicy
+                                   poolName
+                                   (ownOutputValue ctx)
+                               Just (directPolicy, directName) ->
+                                 exactDirectUsdmEev
+                                   directPolicy
+                                   directName
+                                   (ownOutputValue ctx)
+
+                           poolEevDelta =
+                             poolOutputEev - poolInputEev
+
+                           protectedDelta =
+                             poolProtectedCapitalDelta datum n
+
+                           claimPoolDeltaValid =
+                             case directAsset of
+                               Nothing ->
+                                 poolInputEev - poolOutputEev == claimedAmount
+                               Just _ ->
+                                 poolEevDelta >= protectedDelta
 
                          in
                            traceIfFalse
@@ -1059,8 +1117,8 @@ mkValidator
                                 payoutPaid
 
                            && traceIfFalse
-                                "B1PrizePool: physical pool value delta mismatch"
-                                (poolInputUsdm - poolOutputUsdm == claimedAmount)
+                                "B1PrizePool: Direct EEV / ProtectedCapital margin violated"
+                                claimPoolDeltaValid
 
                            && ppUnresolvedReserve n
                                 == ppUnresolvedReserve datum
@@ -1080,8 +1138,12 @@ mkValidator
                            && ppPrizeHash n
                                 == ppPrizeHash datum
 
-                           && ppTotalLiquidity n
-                                == ppTotalLiquidity datum - claimedAmount
+                           && (case directAsset of
+                                 Nothing ->
+                                   ppTotalLiquidity n
+                                     == ppTotalLiquidity datum - claimedAmount
+                                 Just _ ->
+                                   True)
 
                            && ppPendingLiabilities n
                                  == ppPendingLiabilities datum
@@ -1186,6 +1248,55 @@ mkValidator
                        && ppPendingLiabilities n >= 0
                        && solvencyInvariant n
 
+{-# INLINABLE mkValidator #-}
+mkValidator
+  :: ScriptHash
+  -> BuiltinData
+  -> PubKeyHash
+  -> BuiltinByteString
+  -> BuiltinByteString
+  -> B1PrizePoolDatum
+  -> B1PrizePoolAction
+  -> ScriptContext
+  -> Bool
+mkValidator =
+  mkValidatorCore Nothing
+
+{-# INLINABLE mkDirectUsdmV2Validator #-}
+mkDirectUsdmV2Validator
+  :: ScriptHash
+  -> BuiltinData
+  -> PubKeyHash
+  -> BuiltinByteString
+  -> BuiltinByteString
+  -> BuiltinByteString
+  -> BuiltinByteString
+  -> B1PrizePoolDatum
+  -> B1PrizePoolAction
+  -> ScriptContext
+  -> Bool
+mkDirectUsdmV2Validator
+  prizeHash
+  oracleState
+  oraclePublisher
+  poolPolicy
+  poolName
+  directPolicy
+  directName
+  datum
+  action
+  ctx =
+  mkValidatorCore
+    (Just (directPolicy, directName))
+    prizeHash
+    oracleState
+    oraclePublisher
+    poolPolicy
+    poolName
+    datum
+    action
+    ctx
+
 -- ============================================================
 -- Untyped wrapper / compilation
 -- ============================================================
@@ -1235,4 +1346,58 @@ compiledValidatorFactory
          -> BuiltinUnit
        )
 compiledValidatorFactory =
-  $$(compile [|| wrap ||])
+  $(compile [|| wrap ||])
+
+{-# INLINABLE wrapDirectUsdmV2 #-}
+wrapDirectUsdmV2
+  :: BuiltinData
+  -> BuiltinData
+  -> BuiltinData
+  -> BuiltinData
+  -> BuiltinData
+  -> BuiltinData
+  -> BuiltinData
+  -> BuiltinData
+  -> BuiltinData
+  -> BuiltinData
+  -> BuiltinUnit
+wrapDirectUsdmV2
+  prizeHash
+  oracleState
+  oraclePublisher
+  poolPolicy
+  poolName
+  directPolicy
+  directName
+  d
+  r
+  ctx =
+  check
+    (mkDirectUsdmV2Validator
+      (unsafeFromBuiltinData prizeHash)
+      oracleState
+      (unsafeFromBuiltinData oraclePublisher)
+      (unsafeFromBuiltinData poolPolicy)
+      (unsafeFromBuiltinData poolName)
+      (unsafeFromBuiltinData directPolicy)
+      (unsafeFromBuiltinData directName)
+      (unsafeFromBuiltinData d)
+      (unsafeFromBuiltinData r)
+      (unsafeFromBuiltinData ctx))
+
+compiledDirectUsdmV2ValidatorFactory
+  :: CompiledCode
+       ( BuiltinData
+         -> BuiltinData
+         -> BuiltinData
+         -> BuiltinData
+         -> BuiltinData
+         -> BuiltinData
+         -> BuiltinData
+         -> BuiltinData
+         -> BuiltinData
+         -> BuiltinData
+         -> BuiltinUnit
+       )
+compiledDirectUsdmV2ValidatorFactory =
+  $(compile [|| wrapDirectUsdmV2 ||])
