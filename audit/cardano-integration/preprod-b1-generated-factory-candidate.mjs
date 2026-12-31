@@ -8,7 +8,6 @@ import {
   validatorToScriptHash,
 } from '@lucid-evolution/lucid'
 
-import { defaultPrizeTable } from '../../src/gameRules.ts'
 
 const OUTPUT_DIR = 'audit/yaci-evidence'
 const HISTORICAL = `${OUTPUT_DIR}/historical-preprod/preprod-b1-script-provenance.json`
@@ -48,14 +47,31 @@ function scriptFromFactory(envelope, params) {
   }
 }
 
-function prizeTableToData() {
-  return new Constr(0, [
-    BigInt(defaultPrizeTable.tier1),
-    BigInt(defaultPrizeTable.tier2),
-    BigInt(defaultPrizeTable.tier3),
-    BigInt(defaultPrizeTable.tier4),
-    BigInt(defaultPrizeTable.tier5),
-  ])
+async function prizeTableToData() {
+  // Read only the canonical default PrizeTable declaration. Importing
+  // gameRules.ts here would also load its extensionless './beacon' import,
+  // which is not resolved by this standalone ESM diagnostic runner.
+  const source = await readFile('src/gameRules.ts', 'utf8')
+  const declaration = source.match(
+    /export const defaultPrizeTable:\\s*PrizeTable\\s*=\\s*\\{([\\s\\S]*?)\\n\\}/,
+  )
+  if (!declaration) throw new Error('Could not locate canonical defaultPrizeTable in src/gameRules.ts')
+
+  const values = new Map()
+  for (const line of declaration[1].split(/\\r?\\n/)) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    const match = trimmed.match(/^tier([1-5])\\s*:\\s*(\\d+)\\s*,?$/)
+    if (!match) throw new Error(`Unsupported defaultPrizeTable entry: ${trimmed}`)
+    const tier = Number(match[1])
+    if (values.has(tier)) throw new Error(`Duplicate defaultPrizeTable tier ${tier}`)
+    values.set(tier, BigInt(match[2]))
+  }
+
+  if (values.size !== 5 || [1, 2, 3, 4, 5].some(tier => !values.has(tier))) {
+    throw new Error('Canonical defaultPrizeTable must define exactly tiers 1 through 5')
+  }
+  return new Constr(0, [1, 2, 3, 4, 5].map(tier => values.get(tier)))
 }
 
 async function deriveTopology(directory, label, params) {
