@@ -1,7 +1,7 @@
 # B1 Direct-USDM V2 — Datum and Claim Technical Design Review
 
 **Date:** 2026-12-31  
-**Status:** Agent A read-only technical design / implementation guidance; non-normative until the open D9 source-attribution point is ratified.  
+**Status:** Agent A read-only technical design / implementation guidance; D7–D9 semantics ratified, technical details non-normative, claimant-input source attribution unresolved.  
 **Source baseline:** `fa6bc29a230cd84027c1163f75996adbb066f0eb` (the isolated Agent B implementation branch and shared work branch were verified identical to this SHA before the handoff).  
 **Owner decisions:** [Issue #74 ratification comment #8253426774](https://github.com/LiberoNuvola/Immortal-Protocol/issues/74#issuecomment-8253426774).  
 **Implementation handoff:** [Issue #74 Agent A → Agent B comment #8253532626](https://github.com/LiberoNuvola/Immortal-Protocol/issues/74#issuecomment-8253532626).  
