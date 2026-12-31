@@ -33,7 +33,8 @@ import PlutusLedgerApi.V1.Value
   )
 import PlutusLedgerApi.V2 (ScriptHash (..))
 import PlutusLedgerApi.V2.Contexts (TxInInfo (..), TxInfo (..))
-import PlutusLedgerApi.V2.Tx (Datum (..), OutputDatum (..), TxOut (..))
+import PlutusLedgerApi.V1.Scripts (Datum (..))
+import PlutusLedgerApi.V2.Tx (OutputDatum (..), TxOut (..))
 import qualified PlutusTx.AssocMap as AssocMap
 
 import qualified B1PrizePool
@@ -97,9 +98,9 @@ scriptOut hash value =
 -- A synthetic TxInfo slice with full Value conservation. The claimant spends
 -- 100 units from an address with a staking credential, while the Pool supplies
 -- 50 units to the exact enterprise recipient. The claimant's 100 units are
--- returned unchanged to the same staking address. Pool/Prize continuations
--- and their ADA compartments are included. This demonstrates a false-negative
--- in the candidate global-input netting rule, not ledger/min-ADA qualification.
+-- returned unchanged to the same staking address. Pool/Prize address outputs
+-- and ADA compartments are represented for value balancing; datum payloads
+-- are placeholders, so this is not a full script-valid or min-ADA fixture.
 balancedClaimantChangeInfo :: TxInfo
 balancedClaimantChangeInfo =
   let
