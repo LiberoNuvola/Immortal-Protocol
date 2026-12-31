@@ -4,7 +4,7 @@
 **Repository:** `LiberoNuvola/Immortal-Protocol`  
 **Documentary baseline:** `work/immortal-green-closure` @ `fa6bc29a230cd84027c1163f75996adbb066f0eb`  
 **Classification:** coordination and test-design addendum; non-normative; read-only evidence handoff.  
-**Status:** proposed test-only work package under Issue #74; not yet accepted as a Plutus implementation handoff.
+**Status:** Agent A has confirmed the R1/QNE margin criterion and issued a narrow test-only handoff to Agent B under Issue #74; no production implementation is authorized.
 
 ## 1. Why this addendum exists
 
@@ -105,7 +105,7 @@ The proposed Direct profile property is:
 equivalently Δm_Direct >= 0
 ```
 
-This is the mathematical non-erosion condition to be confirmed by the specification/economic owner before it is treated as a normative acceptance rule. The CEK test must first report the actual compiled behavior; it must not assume in advance that the current B1 predicate accepts or rejects an adversarial vector.
+**Agent A economic-owner disposition:** the condition `ΔEEV_Direct >= ΔProtectedCapital` is the necessary transition condition for a state change to qualify as a QNE / R1 margin-preserving candidate, because `b_D = EEV_Direct - ProtectedCapital` and `Δb_D >= 0` is algebraically equivalent. For a `TicketClaimed(Y)` transition where the only ProtectedCapital change is extinguishing that liability and all other protected components remain unchanged, `ΔProtectedCapital = -Y`, hence the Claim-specific QNE condition is `ΔEEV_Direct >= -Y`. If any other protected component changes, use the complete measured `ΔProtectedCapital`, not `-Y` alone.\n\nThis decision does **not** classify every Claim transaction as a QNE witness, does not require the Pool's physical tUSDM decrease to equal `Y`, and does not create an exact-asset settlement rule. It only defines the margin-preservation criterion when a Claim is relied upon as a QNE/R1-preserving transition. R1/Kc/Ω as a whole remains open. The CEK test must first report the actual compiled behavior; it must not assume in advance that the current B1 predicate accepts or rejects an adversarial vector.
 
 Do not collapse different boundaries:
 
@@ -227,17 +227,17 @@ No changes are authorized to production Plutus validators, ABI/datums/redeemers,
 
 ## 8. Non-interference
 
-This is a documentation/test-design artifact only.
+This is a documentation and test-only coordination artifact. The only approved on-chain-side write is the existing CEK test file on the isolated Agent B branch named in §7.
 
 No action is authorized or claimed on:
 - production Haskell/Plutus source or compiled validator artifacts;
 - PR #73 Reveal guard or its branch;
 - Issue #75 generated factory mirrors, script identities or deployment topology;
-- `work/immortal-green-closure` or `main`;
+- `work/immortal-green-closure` or `main` (no shared-branch write is released);\n- any file outside the single test-file allowlist in §7;
 - GitHub Actions/CI execution;
 - wallet, signing, transaction submission, deployment, reference scripts or ledger state.
 
-The current working PR #73 remains Draft and separate. Issue #74 remains the parent for the Claim/FundTreasury Direct-USDM work. This document is an addendum to the active coordination index, not a technical port, validator approval, normative economic decision, or Plutus write handoff.
+The current working PR #73 remains Draft and separate. Issue #74 remains the parent for the Claim/FundTreasury Direct-USDM work. This document is an addendum to the active coordination index and a scoped test-only handoff. It does not approve a validator change, new predicate, exact settlement policy, ABI change, deployment, or ledger action.
 
 ## 9. Inputs and references
 
@@ -259,4 +259,4 @@ Repository references pinned to the documentary baseline:
 
 ---
 
-**Disposition:** integrate as the Claim test-design package under Issue #74. The Claim margin-breach hypothesis remains unverified until a fully valid shared-TxInfo compiled CEK differential case is executed on an exact recorded SHA and its results are reviewed. R1/Kc/Ω and deployment certification remain OPEN.
+**Disposition:** the R1/QNE transition criterion is confirmed as `ΔEEV_Direct >= ΔProtectedCapital`; for a liability-only Claim it reduces to `ΔEEV_Direct >= -Y`. The Claim margin-breach hypothesis remains unverified until Agent B executes a fully valid shared-`TxInfo` compiled CEK differential case on the isolated branch and records results for both validators. R1/Kc/Ω and deployment certification remain OPEN.
