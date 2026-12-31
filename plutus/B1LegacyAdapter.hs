@@ -9,6 +9,7 @@ module B1LegacyAdapter
   , legacyB1ToV3
   , legacyB1ToAggregateV3View
   , legacyB1ToUniversalEconomicState
+  , directV2B1ToUniversalEconomicState
   , v3ToLegacyB1
   , legacyAggregateMatchesV3
   , legacyProjectionIsLossless
@@ -19,7 +20,7 @@ import PlutusLedgerApi.V2
 import PlutusTx
 import PlutusTx.Prelude
 
-import Types (B1PrizePoolDatum (..))
+import Types (B1PrizePoolDatum (..), isLegacyB1PrizePoolDatum, isDirectUsdmV2Datum)
 import EconomicStateV3
 import UniversalEconomicState
 import EconomicProfile (EconomicProfile, epMaxNormalPayoutMultiplier)
@@ -38,6 +39,8 @@ data LegacyProjectionError
   | V3ContainsUnsupportedProtectedCapital
   | V3ContainsUnsupportedClassComposition
   | V3ContainsUnsupportedJackpotState
+  | DirectDatumNotLegacy
+  | LegacyDatumNotDirectV2
   deriving ()
 
 PlutusTx.unstableMakeIsData ''LegacyProjectionError
@@ -45,6 +48,7 @@ PlutusTx.unstableMakeIsData ''LegacyProjectionError
 {-# INLINABLE legacyB1ToV3 #-}
 legacyB1ToV3 :: B1PrizePoolDatum -> Either LegacyProjectionError V3EconomicState
 legacyB1ToV3 d
+  | not (isLegacyB1PrizePoolDatum d) = Left DirectDatumNotLegacy
   | ppUnresolvedTicketCount d /= 0 = Left LegacyHasUnresolvedTickets
   | ppUnresolvedReserve d /= 0 = Left LegacyAggregateMismatch
   | ppLockedJackpot d /= 0 = Left LegacyMissingJackpotLifecycle
@@ -59,7 +63,8 @@ legacyB1ToV3 d
 {-# INLINABLE legacyB1ToAggregateV3View #-}
 legacyB1ToAggregateV3View :: B1PrizePoolDatum -> V3EconomicState
 legacyB1ToAggregateV3View d =
-  V3EconomicState
+  if isLegacyB1PrizePoolDatum d
+    then V3EconomicState
     (ppPendingLiabilities d)
     (ppUnresolvedReserve d)
     (ppUnresolvedTicketCount d)
@@ -78,6 +83,7 @@ legacyB1ToAggregateV3View d =
          then JackpotLocked
          else JackpotInactive)
       0)
+    else traceError "B1LegacyAdapter: Direct V2 datum is not a legacy V3 view"
 
 
 -- | Direct legacy B1 -> application-neutral universal economic state.
@@ -90,15 +96,43 @@ legacyB1ToAggregateV3View d =
 {-# INLINABLE legacyB1ToUniversalEconomicState #-}
 legacyB1ToUniversalEconomicState :: EconomicProfile -> B1PrizePoolDatum -> UniversalEconomicState
 legacyB1ToUniversalEconomicState profile d =
-  UniversalEconomicState
-    (ppPendingLiabilities d)
-    (ppUnresolvedReserve d)
-    (ppUnresolvedTicketCount d)
-    (epMaxNormalPayoutMultiplier profile * ppUnresolvedReserve d)
-    0
-    0
-    0
-    (ppLockedJackpot d)
+  if isLegacyB1PrizePoolDatum d
+    then
+      UniversalEconomicState
+        (ppPendingLiabilities d)
+        (ppUnresolvedReserve d)
+        (ppUnresolvedTicketCount d)
+        (epMaxNormalPayoutMultiplier profile * ppUnresolvedReserve d)
+        0
+        0
+        0
+        (ppLockedJackpot d)
+    else
+      traceError "B1LegacyAdapter: Direct V2 datum passed to legacy projection"
+
+-- | Direct-USDM V2 projection. The aggregate protected-capital fields are
+-- identical to the legacy projection; only the EEV interpretation changes
+-- at the validator boundary (ppTotalLiquidity is bound to exact physical
+-- Preprod tUSDM before the universal kernel consumes it).
+{-# INLINABLE directV2B1ToUniversalEconomicState #-}
+directV2B1ToUniversalEconomicState
+  :: EconomicProfile
+  -> B1PrizePoolDatum
+  -> UniversalEconomicState
+directV2B1ToUniversalEconomicState profile d =
+  if isDirectUsdmV2Datum d
+    then
+      UniversalEconomicState
+        (ppPendingLiabilities d)
+        (ppUnresolvedReserve d)
+        (ppUnresolvedTicketCount d)
+        (epMaxNormalPayoutMultiplier profile * ppUnresolvedReserve d)
+        0
+        0
+        0
+        (ppLockedJackpot d)
+    else
+      traceError "B1LegacyAdapter: legacy datum passed to Direct V2 projection"
 
 {-# INLINABLE hasClassComposition #-}
 hasClassComposition :: [TicketClassState] -> Bool
