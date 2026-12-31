@@ -329,6 +329,98 @@ makeClaimContexts =
     )
 
 
+-- Two direct-tUSDM Claim vectors. The prize payout is physically delivered
+-- as 20,000 tUSDM atoms. The Pool basket is singleton + approved tUSDM + ADA.
+-- externalSource=True adds an independent 20,000-tUSDM input and returns the
+-- same amount to that source, exposing fungible-asset provenance ambiguity.
+makeDirectTusdmClaimContexts
+  :: Integer
+  -> Integer
+  -> Bool
+  -> (ScriptContext, ScriptContext)
+makeDirectTusdmClaimContexts quotePrice claimedAmount externalSource =
+  let
+    poolRef = TxOutRef (TxId (rawBytes [141])) 0
+    prizeRef = TxOutRef (TxId (rawBytes [142])) 0
+    ownerRef = TxOutRef (TxId (rawBytes [143])) 0
+    sourceRef = TxOutRef (TxId (rawBytes [144])) 0
+
+    beforePool = poolDatum quotePrice claimedAmount
+    afterPool = poolDatum (quotePrice - claimedAmount) 0
+    beforePrize = prizeDatum Revealed claimedAmount
+    afterPrize = beforePrize { pdStatus = Claimed }
+
+    poolInput =
+      TxInInfo poolRef
+        (scriptOut poolHash (poolValue 1_000_000 0)
+          (PlutusTx.toBuiltinData beforePool))
+    prizeInput =
+      TxInInfo prizeRef
+        (scriptOut prizeHash prizeScriptValue
+          (PlutusTx.toBuiltinData beforePrize))
+    ownerInput =
+      TxInInfo ownerRef
+        (pubkeyOut ownerPkh ownerTicketValue)
+    sourceInput =
+      TxInInfo sourceRef
+        (pubkeyOut sourcePkh
+          (singleton (CurrencySymbol tusdmPolicy) (TokenName tusdmName) 20_000
+            <> singleton adaSymbol adaToken 5_000_000))
+
+    poolOutput =
+      scriptOut poolHash (poolValue 980_000 0)
+        (PlutusTx.toBuiltinData afterPool)
+    prizeOutput =
+      scriptOut prizeHash prizeScriptValue
+        (PlutusTx.toBuiltinData afterPrize)
+    ownerPayout =
+      pubkeyOut ownerPkh
+        (ownerTicketValue
+          <> singleton (CurrencySymbol tusdmPolicy) (TokenName tusdmName) 20_000)
+    sourceChange =
+      pubkeyOut sourcePkh
+        (singleton (CurrencySymbol tusdmPolicy) (TokenName tusdmName) 20_000
+          <> singleton adaSymbol adaToken 5_000_000)
+
+    quoteSet =
+      [ adaQuote
+      , tusdmQuote quotePrice
+      , ticketQuote
+      ]
+    oracleReference =
+      TxInInfo
+        (TxOutRef (TxId (rawBytes [145])) 0)
+        (oracleOutput quoteSet)
+
+    inputs =
+      [poolInput, prizeInput, ownerInput]
+        ++ if externalSource then [sourceInput] else []
+    outputs =
+      [poolOutput, prizeOutput, ownerPayout]
+        ++ if externalSource then [sourceChange] else []
+    signatories =
+      if externalSource then [ownerPkh, sourcePkh] else [ownerPkh]
+
+    sharedInfo =
+      TxInfo
+        inputs
+        [oracleReference]
+        outputs
+        mempty
+        mempty
+        []
+        AssocMap.empty
+        (interval (POSIXTime 1_000) (POSIXTime 2_000))
+        signatories
+        AssocMap.empty
+        AssocMap.empty
+        (TxId (rawBytes [146]))
+  in
+    ( ScriptContext sharedInfo (Spending prizeRef)
+    , ScriptContext sharedInfo (Spending poolRef)
+    )
+
+
 -- Full shared Reveal fixture with canonical commitment/beacon/game derivation.
 -- The Pool input/output baskets are EV3-canonical (singleton + approved tUSDM
 -- + ADA) and the whole TxInfo balances exactly. Both compiled validators are
@@ -730,6 +822,116 @@ main = do
       && ownerPhysicalTusdmPaid == 0
       && ownerOracleEquivalentPayout == claimedAmount)
     "Claim settlement-medium characterization: direct EEV and ProtectedCapital both fall by 200 subunits; owner receives no tUSDM and an Oracle-equivalent foreign payout"
+
+  let
+    (r1PrizeContext, r1PoolContext) =
+      makeDirectTusdmClaimContexts 50 1 False
+    r1Info = scriptContextTxInfo r1PrizeContext
+    r1PrizeAccepted =
+      evalAccepts
+        (applyPrizeClaim (prizeDatum Revealed 1) r1PrizeContext)
+    r1PoolAccepted =
+      evalAccepts
+        (applyB1Validator (poolDatum 50 1) (TicketClaimed 1) r1PoolContext)
+    r1PoolInputOracleValue =
+      Economic.poolUsdmValue r1Info oracleState oraclePublisher
+        poolPolicy poolName (poolValue 1_000_000 0)
+    r1PoolOutputOracleValue =
+      Economic.poolUsdmValue r1Info oracleState oraclePublisher
+        poolPolicy poolName (poolValue 980_000 0)
+    r1OwnerValue =
+      ownerTicketValue
+        <> singleton (CurrencySymbol tusdmPolicy) (TokenName tusdmName) 20_000
+    r1OwnerOraclePayout =
+      Economic.totalUsdmValue r1Info oracleState oraclePublisher r1OwnerValue
+    r1DirectDelta =
+      directUsdmSubunits 980_000 - directUsdmSubunits 1_000_000
+    r1ProtectedDelta = negate 1
+    r1TotalInputValue =
+      foldr ((<>) . txOutValue . txInInfoResolved) mempty
+        (txInfoInputs r1Info)
+    r1TotalOutputValue =
+      foldr ((<>) . txOutValue) mempty (txInfoOutputs r1Info)
+
+  assert
+    (r1PrizeAccepted && r1PoolAccepted)
+    ("R1 quote=50 CEK result: PrizeValidator and B1 accept direct-tUSDM Claim; prizeAccepted="
+      ++ show r1PrizeAccepted ++ ", poolAccepted=" ++ show r1PoolAccepted)
+
+  assert
+    (r1PoolInputOracleValue == 50
+      && r1PoolOutputOracleValue == 49
+      && r1OwnerOraclePayout == 1
+      && r1DirectDelta == -2
+      && r1ProtectedDelta == -1
+      && r1DirectDelta < r1ProtectedDelta
+      && r1TotalInputValue == r1TotalOutputValue)
+    "R1 quote=50 vector: Pool Oracle 50→49 and payout 1, while direct EEV falls 2 against ProtectedCapital falling 1; whole TxInfo balances"
+
+  let
+    (d9PrizeContext, d9PoolContext) =
+      makeDirectTusdmClaimContexts 100 2 True
+    d9Info = scriptContextTxInfo d9PrizeContext
+    d9PrizeAccepted =
+      evalAccepts
+        (applyPrizeClaim (prizeDatum Revealed 2) d9PrizeContext)
+    d9PoolAccepted =
+      evalAccepts
+        (applyB1Validator (poolDatum 100 2) (TicketClaimed 2) d9PoolContext)
+    d9PoolInputOracleValue =
+      Economic.poolUsdmValue d9Info oracleState oraclePublisher
+        poolPolicy poolName (poolValue 1_000_000 0)
+    d9PoolOutputOracleValue =
+      Economic.poolUsdmValue d9Info oracleState oraclePublisher
+        poolPolicy poolName (poolValue 980_000 0)
+    d9OwnerOraclePayout =
+      Economic.totalUsdmValue d9Info oracleState oraclePublisher
+        (ownerTicketValue
+          <> singleton (CurrencySymbol tusdmPolicy) (TokenName tusdmName) 20_000)
+    d9SourceInputs =
+      filter
+        ((== Address (PubKeyCredential sourcePkh) Nothing)
+          . txOutAddress . txInInfoResolved)
+        (txInfoInputs d9Info)
+    d9SourceOutputs =
+      filter
+        ((== Address (PubKeyCredential sourcePkh) Nothing) . txOutAddress)
+        (txInfoOutputs d9Info)
+    d9SourceInputTusdm =
+      foldr
+        ((+) . valueOf . txOutValue . txInInfoResolved <*> const (CurrencySymbol tusdmPolicy) <*> const (TokenName tusdmName))
+        0
+        d9SourceInputs
+    d9SourceChangeTusdm =
+      foldr
+        ((+) . (\o -> valueOf (txOutValue o)
+          (CurrencySymbol tusdmPolicy) (TokenName tusdmName)))
+        0
+        d9SourceOutputs
+    d9DirectDelta =
+      directUsdmSubunits 980_000 - directUsdmSubunits 1_000_000
+    d9ProtectedDelta = negate 2
+    d9TotalInputValue =
+      foldr ((<>) . txOutValue . txInInfoResolved) mempty
+        (txInfoInputs d9Info)
+    d9TotalOutputValue =
+      foldr ((<>) . txOutValue) mempty (txInfoOutputs d9Info)
+
+  assert
+    (d9PrizeAccepted && d9PoolAccepted)
+    ("D9 external-input CEK result: both compiled validators accept the balanced ambiguous Claim; prizeAccepted="
+      ++ show d9PrizeAccepted ++ ", poolAccepted=" ++ show d9PoolAccepted)
+
+  assert
+    (d9PoolInputOracleValue == 100
+      && d9PoolOutputOracleValue == 98
+      && d9OwnerOraclePayout == 2
+      && d9SourceInputTusdm == 20_000
+      && d9SourceChangeTusdm == 20_000
+      && d9DirectDelta == -2
+      && d9ProtectedDelta == -2
+      && d9TotalInputValue == d9TotalOutputValue)
+    "D9 ambiguity vector: external input contributes 20,000 tUSDM and source receives 20,000 back; claimant also receives 20,000, while fungible Value totals balance"
 
   let
     (revealPrizeContext, revealPoolContext) = makeRevealDrainContexts
