@@ -22,6 +22,8 @@
  *   -> PubKeyHash oraclePublisher
  *   -> pool token policy
  *   -> pool token name
+ *   -> configured tUSDM policy
+ *   -> configured tUSDM token name
  *
  * Treasury:
  *   script senza parametri
@@ -62,6 +64,8 @@ import { defaultPrizeTable, type PrizeTable } from './gameRules'
 import {
   B1_POOL_TOKEN_POLICY_ID,
   B1_POOL_TOKEN_NAME_HEX,
+  TUSDM_POLICY_ID,
+  TUSDM_TOKEN_NAME_HEX,
   ORACLE_STATE_POLICY_ID,
   ORACLE_STATE_TOKEN_NAME_HEX,
 } from './config'
@@ -260,7 +264,7 @@ export function buildPrizeValidator(
 // ============================================================
 
 /**
- * Applica i 5 parametri alla B1PrizePool factory.
+ * Applica i 7 parametri alla B1PrizePool factory.
  *
  * Ordine:
  *
@@ -270,6 +274,8 @@ export function buildPrizeValidator(
  *   4. oraclePublisher
  *   5. poolTokenPolicyId
  *   6. poolTokenNameHex
+ *   7. tusdmPolicyId
+ *   8. tusdmTokenNameHex
  */
 export function buildB1PrizePool(
   prizeScriptHashHex: string,
@@ -291,6 +297,13 @@ export function buildB1PrizePool(
     )
   }
 
+  if (
+    !/^[0-9a-fA-F]{56}$/.test(tusdmPolicyId) ||
+    !/^(?:[0-9a-fA-F]{2}){1,32}$/.test(tusdmTokenNameHex)
+  ) {
+    throw new Error('Configured tUSDM asset identity is missing or invalid')
+  }
+
   const applied =
     applyScriptParams(
       b1PrizePoolFactoryEnv.cborHex,
@@ -300,6 +313,8 @@ export function buildB1PrizePool(
         oraclePublisherPkhHex,
         poolTokenPolicyId,
         poolTokenNameHex,
+        tusdmPolicyId,
+        tusdmTokenNameHex,
       ],
     )
 
@@ -324,7 +339,7 @@ export function buildB1PrizePool(
  *   2. BeaconRegistryValidator
  *   3. PrizeValidator(registryHash, PrizeTable, oraclePublisher)
  *   4. hash PrizeValidator
- *   5. B1PrizePool(prizeHash, oraclePublisher, pool token)
+ *   5. B1PrizePool(prizeHash, oraclePublisher, pool token, tUSDM asset)
  *   6. hash B1PrizePool
  *   7. hash Treasury
  *   8. MintPolicy(
@@ -359,6 +374,10 @@ export function buildScriptsFromLucid(
     B1_POOL_TOKEN_POLICY_ID,
   poolTokenNameHex: string =
     B1_POOL_TOKEN_NAME_HEX,
+  tusdmPolicyId: string =
+    TUSDM_POLICY_ID,
+  tusdmTokenNameHex: string =
+    TUSDM_TOKEN_NAME_HEX,
 ) {
   // ----------------------------------------------------------
   // 1. Static validators
@@ -409,6 +428,8 @@ export function buildScriptsFromLucid(
       oracleStateTokenNameHex,
       poolTokenPolicyId,
       poolTokenNameHex,
+      tusdmPolicyId,
+      tusdmTokenNameHex,
     )
 
   const b1PrizePoolHash =
