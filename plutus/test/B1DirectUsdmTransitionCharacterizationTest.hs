@@ -854,6 +854,9 @@ assertDirectClaimScenario label expectedDirectDelta expectedMarginDelta contexts
       poolDatum 820 50
     afterPoolDatum =
       poolDatum 770 0
+    -- This CEK fixture binds the protected components carried by B1's datum.
+    -- It does not stand in for any external H carrier: a broader profile claim
+    -- requires every such component to be separately represented and zero.
     poolProtectedCapital d =
       ppPendingLiabilities d
         + ppUnresolvedReserve d
@@ -862,10 +865,12 @@ assertDirectClaimScenario label expectedDirectDelta expectedMarginDelta contexts
       poolProtectedCapital afterPoolDatum
         - poolProtectedCapital beforePoolDatum
     otherProtectedComponentsUnchanged =
-      ppUnresolvedReserve beforePoolDatum == ppUnresolvedReserve afterPoolDatum
-        && ppLockedJackpot beforePoolDatum == ppLockedJackpot afterPoolDatum
-        && ppUnresolvedTicketCount beforePoolDatum
-             == ppUnresolvedTicketCount afterPoolDatum
+      ppUnresolvedReserve beforePoolDatum == 0
+        && ppUnresolvedReserve afterPoolDatum == 0
+        && ppLockedJackpot beforePoolDatum == 0
+        && ppLockedJackpot afterPoolDatum == 0
+        && ppUnresolvedTicketCount beforePoolDatum == 0
+        && ppUnresolvedTicketCount afterPoolDatum == 0
     directMarginDelta =
       directDelta - protectedDelta
     oracleMarginDelta =
