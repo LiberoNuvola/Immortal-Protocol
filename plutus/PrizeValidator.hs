@@ -51,7 +51,7 @@ import Types
   , B1PrizePoolDatum (..)
   )
 
-import B1LegacyAdapter ( b1PoolProtectedCapital )
+import B1LegacyAdapter ( b1PoolProtectedCapital, b1DirectClaimMarginValid )
 import PreRichEconomicProfile ( preRichEconomicProfileV1 )
 
 import OracleTypes
@@ -965,8 +965,9 @@ validateClaim oracleState oraclePublisher datum rawCtx ctx =
                     B1DirectUsdmV2Datum{} ->
                       case poolOut of
                         B1DirectUsdmV2Datum{} ->
-                             ppTotalLiquidity poolOut - ppTotalLiquidity poolIn
-                               >= b1ProtectedCapitalDelta poolIn poolOut
+                             b1DirectClaimMarginValid
+                              (ppTotalLiquidity poolOut - ppTotalLiquidity poolIn)
+                              (b1ProtectedCapitalDelta poolIn poolOut)
                         _ -> False)
             && traceIfFalse "18"
                  (ppPendingLiabilities poolOut
