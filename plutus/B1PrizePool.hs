@@ -1070,8 +1070,8 @@ mkValidatorCore
                                    (txOutValue (ownInputResolved ctx))
 
                            poolOutputEev =
-                             case directAsset of
-                               Nothing ->
+                             case accountingProfile of
+                               LegacyOracleProfile ->
                                  Economic.poolUsdmValue
                                    info
                                    oracleState
@@ -1079,7 +1079,7 @@ mkValidatorCore
                                    poolPolicy
                                    poolName
                                    (ownOutputValue ctx)
-                               Just (directPolicy, directName) ->
+                               DirectUsdmV2Profile directPolicy directName ->
                                  exactDirectUsdmEev
                                    directPolicy
                                    directName
@@ -1092,10 +1092,10 @@ mkValidatorCore
                              poolProtectedCapitalDelta datum n
 
                            claimPoolDeltaValid =
-                             case directAsset of
-                               Nothing ->
+                             case accountingProfile of
+                               LegacyOracleProfile ->
                                  poolInputEev - poolOutputEev == claimedAmount
-                               Just _ ->
+                               DirectUsdmV2Profile _ _ ->
                                  poolEevDelta >= protectedDelta
 
                          in
