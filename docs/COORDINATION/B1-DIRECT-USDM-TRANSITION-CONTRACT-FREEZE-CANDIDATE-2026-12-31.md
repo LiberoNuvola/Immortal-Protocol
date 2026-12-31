@@ -5,7 +5,7 @@
 **Implementation baseline reviewed:** work/immortal-green-closure @ fa6bc29a230cd84027c1163f75996adbb066f0eb  
 **Reveal candidate reviewed:** PR #73 head a0da59d92d624357c544521e733ff12c826f24d4  
 **Claim/FundTreasury CEK test head:** 520354c2b2d07707c34891197fb76e1c4c82793d  
-**Status:** **DRAFT — FREEZE CANDIDATE; RATIFICATION REQUIRED**  
+**Status:** **DRAFT — FREEZE CANDIDATE; D7–D9 SEMANTICS RATIFIED; TECHNICAL ADOPTION OPEN**  
 **Classification:** application-profile transition contract proposal; not a universal IMMORTAL norm, not an R1/Kc/Ω certificate, and not implementation or deployment authority.
 
 ---
@@ -41,6 +41,7 @@ No production validator, ABI, datum, redeemer, factory, workflow, deployment, wa
 ### 2.1 Decisions already recorded
 
 1. **Exact asset eligibility — accepted for Cardano Preprod only.** Specification authority decision in [Issue #37 comment #6387213299](https://github.com/LiberoNuvola/Immortal-Protocol/issues/37#issuecomment-6387213299):
+2. **D7–D9 semantic decisions — ratified within the PRE-RICH/Cardano scope.** Project-owner ratification in [Issue #74 comment #8253426774](https://github.com/LiberoNuvola/Immortal-Protocol/issues/74#issuecomment-8253426774): D7 exact/fail-closed Direct-USDM V2 superseding V1 FLOOR for the new profile; D8 explicit legacy/V2 distinction and rights-preserving migration invariants; D9 exact enterprise recipient and complete-Value aggregation with claimant-funded change excluded. This does not approve a specific constructor, ABI, netting algorithm, deployment or migration activation.
    - Network: Cardano Preprod.
    - Policy ID: e675b46e4d2242c991a8932a99db3044e80515ae14b4c4ccf6b3f4c9.
    - Asset name hex: 0014df10745553444d.
@@ -353,7 +354,7 @@ Issue #75 owns generated-factory parity, hash derivation and deployment-topology
 | D12 | Full R1/Kc/Ω and deployment-bound ProtectedCapital completeness | **OPEN; not closed by this contract or CEK evidence** |
 | D13 | External USD/USDM source, freshness and settlement Oracle qualification | **OPEN in Issue #37** |
 
-No implementation may proceed by treating D7–D13 as implicitly ratified.
+D7–D9 are ratified only within the scope and wording of Issue #74 comment #8253426774. Their technical encoding, source-attribution proof, consumer coverage, conformance and migration gates remain open. D10–D13 are not ratified by that comment and must not be inferred as approved.
 
 ---
 
@@ -361,8 +362,8 @@ No implementation may proceed by treating D7–D13 as implicitly ratified.
 
 Stop before implementation or deployment if any of the following remains unresolved:
 
-- no explicit authority decision on whether strict exact conversion supersedes the old V1 floor semantics;
-- no explicit V2 datum representation and deterministic migration path;
+- the V2 profile/effective boundary and exact asset parameter ABI have not yet been encoded and verified against every consumer;
+- the explicit legacy/V2 datum representation has not yet been implemented and the deterministic rights-preserving migration map has not passed U1–U8;
 - PrizeValidator and B1 disagree on the claimant output aggregation domain;
 - complete represented ProtectedCapital cannot be computed from the state the validator actually consumes;
 - unrepresented external H is silently assumed to be zero;
@@ -403,4 +404,12 @@ Stop before implementation or deployment if any of the following remains unresol
 
 ---
 
-**Disposition:** Freeze the exact approved Preprod asset identity, Direct-only valuation perimeter, and Agent A's conditional R1/QNE Claim inequality as the established contract inputs. Do not freeze the strict conversion version, datum encoding, claimant address domain, or migration design as normative until their owners ratify them. The next admissible implementation handoff must be based on this ratified decision set, a full B1 action matrix, and a coordinated Issue #75 migration plan.
+**Disposition:** D1–D9 semantic inputs are now ratified only as recorded in Issue #74 comment #8253426774: exact Preprod tUSDM identity/perimeter, strict Direct-USDM V2 conversion, explicit legacy/V2 datum semantics and rights-preserving migration invariants, canonical enterprise Claim recipient and full-Value aggregation, and the conditional R1/QNE margin criterion without mandatory physical tUSDM settlement. The candidate remains non-normative as a technical freeze: constructor/CBOR encoding, B1 factory parameter order, claimant-funded source attribution, net settlement valuation/rounding, full consumer porting, CEK/ledger conformance and Issue #75/U1–U8 migration remain open. See the [V2 Datum and Claim Technical Design Review](B1-DIRECT-USDM-V2-DATUM-AND-CLAIM-DESIGN-REVIEW-2026-12-31.md) and the bounded [Agent B handoff](B1-DIRECT-USDM-V2-TECHNICAL-HANDOFF-2026-12-31.md). No implementation, mirror synchronization or migration activation is authorized beyond the exact scoped Haskell handoff.
+
+## 13. Post-ratification clarification — 2026-12-31
+
+The original draft sections and decision register were written before the project-owner ratification. Where they say D7 or D9 is awaiting owner ratification, that status is superseded by [Issue #74 comment #8253426774](https://github.com/LiberoNuvola/Immortal-Protocol/issues/74#issuecomment-8253426774). D8's semantic target is ratified; its specific serialization and migration implementation remain open.
+
+The remaining substantive D9 issue is not the recipient address: that is fixed to the exact enterprise address. It is the source-attribution rule needed to prove that claimant-provided inputs/change cannot become part of the gross enterprise output aggregate. In particular, the current source does not yet define how claimant-owned inputs from a different staking address are excluded from the payout calculation. See the [V2 Datum and Claim Technical Design Review](B1-DIRECT-USDM-V2-DATUM-AND-CLAIM-DESIGN-REVIEW-2026-12-31.md). Do not claim D9 implementation complete from gross output aggregation alone.
+
+Issue #75's latest offline topology result is recorded in [comment #8253533371](https://github.com/LiberoNuvola/Immortal-Protocol/issues/75#issuecomment-8253533371): parameterized historical identities change and migration review is mandatory. The archived snapshot is historical, not a current UTxO observation. U1–U8 remain required before any migration activation.
