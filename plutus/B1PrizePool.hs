@@ -46,6 +46,13 @@ import OracleTypes
   ( OracleStateId
   )
 
+-- Internal mode selected by the compiled validator wrapper. The direct asset
+-- identity is fixed in the script parameters; it is never supplied by a
+-- transaction redeemer.
+data PoolAccountingProfile
+  = LegacyOracleProfile
+  | DirectUsdmV2Profile BuiltinByteString BuiltinByteString
+
 -- ============================================================
 -- Helpers
 -- ============================================================
@@ -639,7 +646,7 @@ ticketMinted
 
 {-# INLINABLE mkValidatorCore #-}
 mkValidatorCore
-  :: Maybe (BuiltinByteString, BuiltinByteString)
+  :: PoolAccountingProfile
   -> ScriptHash
   -> BuiltinData
   -> PubKeyHash
@@ -650,7 +657,7 @@ mkValidatorCore
   -> ScriptContext
   -> Bool
 mkValidatorCore
-  directAsset
+  accountingProfile
   prizeHash
   oracleStateData
   oraclePublisher
@@ -667,27 +674,32 @@ mkValidatorCore
       findSingleContinuingDatum ctx
 
     datumProfileAndPhysicalBinding =
-      case (directAsset, nextDatum) of
-        (Nothing, Just n) ->
-             isLegacyB1PrizePoolDatum datum
-          && isLegacyB1PrizePoolDatum n
+      case accountingProfile of
+        LegacyOracleProfile ->
+          case nextDatum of
+            Just n ->
+                 isLegacyB1PrizePoolDatum datum
+              && isLegacyB1PrizePoolDatum n
+            Nothing ->
+              False
 
-        (Just (directPolicy, directName), Just n) ->
-             isDirectUsdmV2Datum datum
-          && isDirectUsdmV2Datum n
-          && exactDirectUsdmEev
-               directPolicy
-               directName
-               (txOutValue (ownInputResolved ctx))
-               == ppTotalLiquidity datum
-          && exactDirectUsdmEev
-               directPolicy
-               directName
-               (ownOutputValue ctx)
-               == ppTotalLiquidity n
-
-        (_, Nothing) ->
-          False
+        DirectUsdmV2Profile directPolicy directName ->
+          case nextDatum of
+            Just n ->
+                 isDirectUsdmV2Datum datum
+              && isDirectUsdmV2Datum n
+              && exactDirectUsdmEev
+                   directPolicy
+                   directName
+                   (txOutValue (ownInputResolved ctx))
+                   == ppTotalLiquidity datum
+              && exactDirectUsdmEev
+                   directPolicy
+                   directName
+                   (ownOutputValue ctx)
+                   == ppTotalLiquidity n
+            Nothing ->
+              False
 
   in
     traceIfFalse
@@ -724,8 +736,8 @@ mkValidatorCore
               ownOutputValue ctx
 
             recalcLiq =
-              case directAsset of
-                Nothing ->
+              case accountingProfile of
+                LegacyOracleProfile ->
                   recomputedLiquidity
                     info
                     oracleState
@@ -733,7 +745,7 @@ mkValidatorCore
                     poolPolicy
                     poolName
                     ownOutVal
-                Just (directPolicy, directName) ->
+                DirectUsdmV2Profile directPolicy directName ->
                   exactDirectUsdmEev directPolicy directName ownOutVal
 
           in
@@ -1042,8 +1054,8 @@ mkValidatorCore
                                  False
 
                            poolInputEev =
-                             case directAsset of
-                               Nothing ->
+                             case accountingProfile of
+                               LegacyOracleProfile ->
                                  Economic.poolUsdmValue
                                    info
                                    oracleState
@@ -1051,7 +1063,7 @@ mkValidatorCore
                                    poolPolicy
                                    poolName
                                    (txOutValue (ownInputResolved ctx))
-                               Just (directPolicy, directName) ->
+                               DirectUsdmV2Profile directPolicy directName ->
                                  exactDirectUsdmEev
                                    directPolicy
                                    directName
@@ -1138,11 +1150,11 @@ mkValidatorCore
                            && ppPrizeHash n
                                 == ppPrizeHash datum
 
-                           && (case directAsset of
-                                 Nothing ->
+                           && (case accountingProfile of
+                                 LegacyOracleProfile ->
                                    ppTotalLiquidity n
                                      == ppTotalLiquidity datum - claimedAmount
-                                 Just _ ->
+                                 DirectUsdmV2Profile _ _ ->
                                    True)
 
                            && ppPendingLiabilities n
@@ -1260,7 +1272,7 @@ mkValidator
   -> ScriptContext
   -> Bool
 mkValidator =
-  mkValidatorCore Nothing
+  mkValidatorCore LegacyOracleProfile
 
 {-# INLINABLE mkDirectUsdmV2Validator #-}
 mkDirectUsdmV2Validator
@@ -1287,7 +1299,7 @@ mkDirectUsdmV2Validator
   action
   ctx =
   mkValidatorCore
-    (Just (directPolicy, directName))
+    (DirectUsdmV2Profile directPolicy directName)
     prizeHash
     oracleState
     oraclePublisher
