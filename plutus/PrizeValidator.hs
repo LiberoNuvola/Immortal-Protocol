@@ -955,14 +955,19 @@ validateClaim oracleState oraclePublisher datum rawCtx ctx =
             && traceIfFalse "16"
                  (ppPrizeHash poolIn == ownPrizeHash)
             && traceIfFalse "51"
-                 (case (poolIn, poolOut) of
-                    (B1PrizePoolDatum{}, B1PrizePoolDatum{}) ->
-                      ppTotalLiquidity poolOut
-                        == ppTotalLiquidity poolIn - payout
-                    (B1DirectUsdmV2Datum{}, B1DirectUsdmV2Datum{}) ->
-                         ppTotalLiquidity poolOut - ppTotalLiquidity poolIn
-                           >= b1ProtectedCapitalDelta poolIn poolOut
-                    _ -> False)
+                 (case poolIn of
+                    B1PrizePoolDatum{} ->
+                      case poolOut of
+                        B1PrizePoolDatum{} ->
+                          ppTotalLiquidity poolOut
+                            == ppTotalLiquidity poolIn - payout
+                        _ -> False
+                    B1DirectUsdmV2Datum{} ->
+                      case poolOut of
+                        B1DirectUsdmV2Datum{} ->
+                             ppTotalLiquidity poolOut - ppTotalLiquidity poolIn
+                               >= b1ProtectedCapitalDelta poolIn poolOut
+                        _ -> False)
             && traceIfFalse "18"
                  (ppPendingLiabilities poolOut
                     == ppPendingLiabilities poolIn - payout)
