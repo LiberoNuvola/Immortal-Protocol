@@ -3,6 +3,7 @@
 **Updated:** 2026-12-31  
 **Current operating baseline:** [Repo-wide Coordination Baseline 2026-12-24](docs/COORDINATION/REPO-WIDE-COORDINATION-BASELINE-2026-12-24.md).  
 **Active B1 task addendum (2026-12-31):** [B1 Claim Direct-USDM CEK matrix handoff](docs/COORDINATION/AGENT-A-B1-CLAIM-DIRECT-CEK-MATRIX-HANDOFF-2026-12-31.md). This supplements the active baseline for the Claim test-design scope under Issue #74; it does not amend protocol semantics or authorize a Plutus write.  
+**B1 Direct-USDM contract candidate (2026-12-31):** [B1 Direct-USDM Transition Contract — Freeze Candidate v0.1](docs/COORDINATION/B1-DIRECT-USDM-TRANSITION-CONTRACT-FREEZE-CANDIDATE-2026-12-31.md). This is a draft application-profile contract with explicit ratification items; it is not normative and does not authorize implementation, migration or deployment.  
 **File-level transfer register:** [IMMORTAL Porting Matrix 2026-12-24](docs/COORDINATION/IMMORTAL-PORTING-MATRIX-2026-12-24.md).  
 **Historical baseline:** [Repo-wide Coordination Baseline 2026-11-06](docs/COORDINATION/REPO-WIDE-COORDINATION-BASELINE-2026-11-06.md).  
 **Historical checkpoint:** [Repository-Wide Branch & Evidence Checkpoint](docs/COORDINATION/REPO-WIDE-BRANCH-CHECKPOINT-2026-10-21.md).
