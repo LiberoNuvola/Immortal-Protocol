@@ -3,7 +3,7 @@
 **Date:** 2026-12-31  
 **Repository:** `LiberoNuvola/Immortal-Protocol`  
 **Documentary baseline:** `work/immortal-green-closure` @ `fa6bc29a230cd84027c1163f75996adbb066f0eb`  
-**Classification:** coordination and test-design addendum; non-normative; read-only evidence handoff.  
+**Classification:** coordination and test-only handoff; the R1/QNE margin criterion is confirmed by Agent A; no production implementation authority.  
 **Status:** Agent A has confirmed the R1/QNE margin criterion and issued a narrow test-only handoff to Agent B under Issue #74; no production implementation is authorized.
 
 ## 1. Why this addendum exists
@@ -68,7 +68,7 @@ The companion `Claim_Direct_Margin_Model_2026-12-31.xlsx` explores a second, dif
 
 This model is an arithmetic construction, **not CEK/Preprod evidence**. The separate 70-sub-unit tUSDM output must map to an already authorized transaction purpose; balanced Value alone does not authorize an output. `H_ADA` is an analytic ADA Oracle-price parameter, not a live quote or protocol constant. It must not be confused with `H_in/H_out` below.
 
-## 3. Variables and normative condition to confirm
+## 3. Variables and R1/QNE margin criterion
 
 For the supplied differential family:
 
@@ -212,18 +212,13 @@ The CEK run must record exact source SHA, factory/compiler identity, parameters,
 
 ## 7. Routing, owners and stop conditions
 
-- **Economic/specification owner (Agent A):** confirm the intended meaning and normative authority of Direct non-erosion `ΔEEV_Direct >= ΔProtectedCapital`; confirm which protected components are fixed/represented; review settlement semantics and any “other output” purpose.
-- **On-chain owner (Agent B / assigned B1 owner):** accept or reject this test-only handoff, select the exact existing test slot, build the shared CEK fixtures and record compiled behavior. This document does not itself assign a Plutus write window.
-- **Coordination:** keep the shared branch single-writer. Any Plutus source/test write requires the explicit scoped Agent A/coordination handoff defined by `AGENTS.md`, with exact start SHA, allowed paths, time/window, acceptance gates and confirmation that A paused those paths.
-
-Stop and return for specification decision if:
-- the Direct inequality is not confirmed as normative for Claim;
-- an adversarial vector requires an output purpose not already authorized;
-- the CEK context cannot satisfy all unrelated identity/Oracle/owner/time/value predicates;
-- the `H_in/H_out` state carrier is absent or ambiguous;
-- the only route to a test is a production ABI, economic, GOV, V3, Reveal or deployment change.
-
-No changes are authorized to production Plutus validators, ABI/datums/redeemers, V3, GOV-14/GOV-18, the 500× bound, ProtectedCapital formula, payout ladder, Oracle source authority, or deployment configuration by this handoff.
+- **Economic/specification owner (Agent A):** has confirmed the R1/QNE criterion above. The existing tUSDM EEV identity/conversion is scoped to the approved Preprod profile; this decision does not approve any unqualified token, Oracle source, or exact settlement medium.
+- **On-chain owner (Agent B / assigned B1 owner):** Agent A has issued a test-only scoped handoff. Exact branch: `test/b1-claim-direct-cek-differential-20261231`, created from `fa6bc29a230cd84027c1163f75996adbb066f0eb`. Exclusive write allowlist: `plutus/test/B1DirectUsdmTransitionCharacterizationTest.hs`.
+- **Task window:** one isolated branch/work window, effective with the handoff recorded on 2026-12-31 and ending with the first evidence package or any scope-expansion request. Agent A has paused changes to the allowlisted test path for this window; shared `work/immortal-green-closure` remains single-writer and is not released.
+- **Objective:** add the minimum shared-`TxInfo` differential Claim fixture(s), preserving the existing margin-neutral positive control and recording PrizeValidator and B1 compiled outcomes separately. Start with an Oracle-flat / Direct-erosive candidate; then add the exact boundary and one-subunit violation only if they can use the same fully valid transaction shape.
+- **Candidate Pool arithmetic:** for an illustrative `Y=50` sub-unit vector, Pool tUSDM `4,000,000 → 3,000,000` atoms (Direct EEV `400 → 300`, delta `-100`), while Pool ADA `1,600,000 → 2,600,000` lovelace with an authenticated analytic fixture quote of `50` sub-units/ADA (Oracle contribution `0 → 50`). Oracle Pool EEV therefore moves `400 → 350`, matching `Y=50`, while ProtectedCapital falls by `50` if all other components are fixed. The resulting Direct margin delta is `-100 - (-50) = -50`. This is a target arithmetic vector, not yet a CEK-valid transaction.
+- **Acceptance evidence:** exact source SHA, unchanged factory/compiler inputs, parameters, one shared balanced `TxInfo`, all per-asset conservation, Prize Value preservation, Pool singleton continuity, Oracle identity/publisher/quote/time checks, ticket identity and owner signature, and separate actual CEK results for PrizeValidator and B1. Test only; no production predicate change.
+- **Stop condition:** if the surplus tUSDM leaving the Pool cannot be assigned to an existing authorized purpose/change output without inventing a recipient, if ledger-minimum/output validity cannot be represented, or if any unrelated predicate requires an ABI/economic/production change, stop and report the blocker instead of weakening the fixture or adding an arbitrary output.
 
 ## 8. Non-interference
 
