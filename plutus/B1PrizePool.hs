@@ -28,6 +28,7 @@ import qualified PlutusLedgerApi.V1.Value as LedgerValue
 import B1LegacyAdapter
   ( legacyB1ToUniversalEconomicState
   , directV2B1ToUniversalEconomicState
+  , b1PoolProtectedCapital
   )
 import PreRichEconomicProfile ( preRichEconomicProfileV1 )
 import Types
@@ -224,10 +225,8 @@ claimantNetSettlementValue info owner =
 
 {-# INLINABLE protectedCapital #-}
 protectedCapital :: B1PrizePoolDatum -> Integer
-protectedCapital d =
-    ppPendingLiabilities d
-  + 500 * ppUnresolvedReserve d
-  + ppLockedJackpot d
+protectedCapital =
+  b1PoolProtectedCapital preRichEconomicProfileV1
 
 {-# INLINABLE poolProtectedCapitalDelta #-}
 poolProtectedCapitalDelta :: B1PrizePoolDatum -> B1PrizePoolDatum -> Integer
