@@ -16,7 +16,10 @@ import qualified PlutusTx.Lift as Lift
 import PlutusCore.Version (plcVersion100)
 import PlutusTx.Test (EvalResult (..), evaluateCompiledCode)
 import PlutusLedgerApi.V1.Address (Address (..))
-import PlutusLedgerApi.V1.Credential (Credential (..))
+import PlutusLedgerApi.V1.Credential
+  ( Credential (..)
+  , StakingCredential (..)
+  )
 import PlutusLedgerApi.V1.Crypto (PubKeyHash (..))
 import PlutusLedgerApi.V1.Interval (interval)
 import PlutusLedgerApi.V1.Scripts (Datum (..))
@@ -181,6 +184,17 @@ pubkeyOut pkh value =
     NoOutputDatum
     Nothing
 
+
+pubkeyStakeOut :: PubKeyHash -> Value -> TxOut
+pubkeyStakeOut pkh value =
+  TxOut
+    (Address
+      (PubKeyCredential pkh)
+      (Just (StakingHash (PubKeyCredential pkh))))
+    value
+    NoOutputDatum
+    Nothing
+
 oracleOutput :: [OracleQuote] -> TxOut
 oracleOutput quotes =
   TxOut
@@ -323,6 +337,126 @@ makeClaimContexts =
         AssocMap.empty
         AssocMap.empty
         (TxId (rawBytes [106]))
+  in
+    ( ScriptContext sharedInfo (Spending prizeRef)
+    , ScriptContext sharedInfo (Spending poolRef)
+    )
+
+
+
+-- Direct-USDM Claim differential fixture. The three parameterized variants
+-- share one TxInfo between the compiled Prize and B1 validators:
+--   erosive:      Pool 4,000,000 -> 3,000,000 tUSDM; ADA 10.0 -> 11.0 ADA
+--   exact edge:   Pool 4,000,000 -> 3,500,000 tUSDM; ADA unchanged
+--   one-unit gap: Pool 4,000,000 -> 3,490,000 tUSDM; ADA 10.0 -> 10.02 ADA
+--
+-- The ticket owner's second input contributes 500,000 tUSDM. The enterprise
+-- output contains exactly the 50-subunit Claim. A distinct base/staking output
+-- returns that input plus the Pool's residual tUSDM decrease. B1's helper
+-- examines matching outputs individually; Prize aggregates only the exact
+-- enterprise address. Every fixture remains synthetic TxInfo: the 1.6 ADA
+-- floor below is the repository's economic floor, not a ledger min-ADA proof.
+makeDirectClaimContexts
+  :: Integer
+  -> Integer
+  -> Integer
+  -> (ScriptContext, ScriptContext)
+makeDirectClaimContexts poolAfterTusdm poolAfterAda ownerExtraChangeAda =
+  let
+    poolRef = TxOutRef (TxId (rawBytes [141])) 0
+    prizeRef = TxOutRef (TxId (rawBytes [142])) 0
+    ownerTicketRef = TxOutRef (TxId (rawBytes [143])) 0
+    ownerTusdmRef = TxOutRef (TxId (rawBytes [144])) 0
+
+    beforePool = poolDatum 820 50
+    afterPool = poolDatum 770 0
+    beforePrize = prizeDatum Revealed 50
+    afterPrize = beforePrize { pdStatus = Claimed }
+
+    ownerOtherInputAda =
+      poolAfterAda + ownerExtraChangeAda - 9_400_000
+
+    poolInputValue =
+      poolValue 4_000_000 0
+    poolOutputValue =
+      poolValue poolAfterTusdm 0
+        <> singleton adaSymbol adaToken (poolAfterAda - 10_000_000)
+
+    ownerTicketInputValue =
+      singleton (CurrencySymbol ticketPolicy) (TokenName ticketName) 1
+        <> singleton adaSymbol adaToken 2_800_000
+    ownerTusdmInputValue =
+      singleton (CurrencySymbol tusdmPolicy) (TokenName tusdmName) 500_000
+        <> singleton adaSymbol adaToken ownerOtherInputAda
+
+    ownerChangeTusdm =
+      4_000_000 - poolAfterTusdm
+    ownerBaseChangeValue =
+      singleton (CurrencySymbol tusdmPolicy) (TokenName tusdmName) ownerChangeTusdm
+        <> singleton adaSymbol adaToken 1_600_000
+    ownerExtraChange =
+      if ownerExtraChangeAda > 0
+        then
+          [ pubkeyStakeOut ownerPkh
+              (singleton adaSymbol adaToken ownerExtraChangeAda)
+          ]
+        else
+          []
+
+    poolInput =
+      TxInInfo poolRef
+        (scriptOut poolHash poolInputValue
+          (PlutusTx.toBuiltinData beforePool))
+    prizeInput =
+      TxInInfo prizeRef
+        (scriptOut prizeHash prizeScriptValue
+          (PlutusTx.toBuiltinData beforePrize))
+    ownerTicketInput =
+      TxInInfo ownerTicketRef
+        (pubkeyOut ownerPkh ownerTicketInputValue)
+    ownerTusdmInput =
+      TxInInfo ownerTusdmRef
+        (pubkeyOut ownerPkh ownerTusdmInputValue)
+
+    poolOutput =
+      scriptOut poolHash poolOutputValue
+        (PlutusTx.toBuiltinData afterPool)
+    prizeOutput =
+      scriptOut prizeHash prizeScriptValue
+        (PlutusTx.toBuiltinData afterPrize)
+    ownerBaseChange =
+      pubkeyStakeOut ownerPkh ownerBaseChangeValue
+    ownerEnterprisePayout =
+      pubkeyOut ownerPkh
+        ( singleton (CurrencySymbol ticketPolicy) (TokenName ticketName) 1
+            <> singleton (CurrencySymbol tusdmPolicy) (TokenName tusdmName) 500_000
+            <> singleton adaSymbol adaToken 1_600_000
+        )
+
+    oracleReference =
+      TxInInfo
+        (TxOutRef (TxId (rawBytes [145])) 0)
+        (oracleOutput
+          [ adaQuoteAt 50
+          , tusdmQuote 100
+          , ticketQuote
+          ])
+
+    sharedInfo =
+      TxInfo
+        [poolInput, prizeInput, ownerTicketInput, ownerTusdmInput]
+        [oracleReference]
+        ([poolOutput, prizeOutput, ownerBaseChange] ++ ownerExtraChange
+          ++ [ownerEnterprisePayout])
+        (singleton adaSymbol adaToken 200_000)
+        mempty
+        []
+        AssocMap.empty
+        (interval (POSIXTime 1_000) (POSIXTime 2_000))
+        [ownerPkh]
+        AssocMap.empty
+        AssocMap.empty
+        (TxId (rawBytes [146]))
   in
     ( ScriptContext sharedInfo (Spending prizeRef)
     , ScriptContext sharedInfo (Spending poolRef)
@@ -666,6 +800,153 @@ directUsdmSubunits :: Integer -> Integer
 directUsdmSubunits atomicAmount =
   div (atomicAmount * 100) 1_000_000
 
+
+assertDirectClaimScenario
+  :: String
+  -> Integer
+  -> Integer
+  -> (ScriptContext, ScriptContext)
+  -> IO ()
+assertDirectClaimScenario label expectedDirectDelta expectedMarginDelta contexts = do
+  let
+    claimedAmount = 50
+    (prizeContext, poolContext) = contexts
+    info = scriptContextTxInfo prizeContext
+
+    poolAddress = Address (ScriptCredential poolHash) Nothing
+    prizeAddress = Address (ScriptCredential prizeHash) Nothing
+    ownerEnterpriseAddress = Address (PubKeyCredential ownerPkh) Nothing
+    ownerBaseStakeAddress =
+      Address
+        (PubKeyCredential ownerPkh)
+        (Just (StakingHash (PubKeyCredential ownerPkh)))
+
+    poolInputs =
+      filter ((== poolAddress) . txOutAddress . txInInfoResolved)
+        (txInfoInputs info)
+    poolOutputs =
+      filter ((== poolAddress) . txOutAddress) (txInfoOutputs info)
+    prizeInputs =
+      filter ((== prizeAddress) . txOutAddress . txInInfoResolved)
+        (txInfoInputs info)
+    prizeOutputs =
+      filter ((== prizeAddress) . txOutAddress) (txInfoOutputs info)
+
+    poolInputValue =
+      foldr ((<>) . txOutValue . txInInfoResolved) mempty poolInputs
+    poolOutputValue =
+      foldr ((<>) . txOutValue) mempty poolOutputs
+    poolInputTusdm =
+      valueOf poolInputValue (CurrencySymbol tusdmPolicy) (TokenName tusdmName)
+    poolOutputTusdm =
+      valueOf poolOutputValue (CurrencySymbol tusdmPolicy) (TokenName tusdmName)
+
+    poolInputOracle =
+      Economic.poolUsdmValue info oracleState oraclePublisher
+        poolPolicy poolName poolInputValue
+    poolOutputOracle =
+      Economic.poolUsdmValue info oracleState oraclePublisher
+        poolPolicy poolName poolOutputValue
+    directDelta =
+      directUsdmSubunits poolOutputTusdm
+        - directUsdmSubunits poolInputTusdm
+    protectedDelta =
+      negate claimedAmount
+    directMarginDelta =
+      directDelta - protectedDelta
+    oracleMarginDelta =
+      (poolOutputOracle - poolInputOracle) - protectedDelta
+
+    ownerEnterpriseOutputs =
+      filter ((== ownerEnterpriseAddress) . txOutAddress) (txInfoOutputs info)
+    ownerBaseStakeOutputs =
+      filter ((== ownerBaseStakeAddress) . txOutAddress) (txInfoOutputs info)
+    ownerEnterpriseValues =
+      map txOutValue ownerEnterpriseOutputs
+    ownerEnterpriseQuote =
+      sum
+        (map
+          (Economic.totalUsdmValue info oracleState oraclePublisher)
+          ownerEnterpriseValues)
+    ownerBaseStakeQuote =
+      sum
+        (map
+          (\out ->
+            Economic.totalUsdmValue info oracleState oraclePublisher
+              (txOutValue out))
+          ownerBaseStakeOutputs)
+    ownerBaseStakeTusdm =
+      sum
+        (map
+          (\out ->
+            valueOf (txOutValue out)
+              (CurrencySymbol tusdmPolicy) (TokenName tusdmName))
+          ownerBaseStakeOutputs)
+    expectedOwnerBaseStakeQuote =
+      directUsdmSubunits (poolInputTusdm - poolOutputTusdm)
+
+    totalInputValue =
+      foldr ((<>) . txOutValue . txInInfoResolved) mempty
+        (txInfoInputs info)
+    totalOutputValue =
+      foldr ((<>) . txOutValue) mempty (txInfoOutputs info)
+    transactionBalanced =
+      totalInputValue == totalOutputValue <> txInfoFee info
+        && txInfoMint info == mempty
+
+    ownerEnterpriseAda =
+      case ownerEnterpriseValues of
+        [v] -> valueOf v adaSymbol adaToken
+        _ -> 0
+    ownerStakeOutputsMeetProjectFloor =
+      all
+        (\out ->
+          valueOf (txOutValue out) adaSymbol adaToken >= Economic.adaMinUtxo)
+        ownerBaseStakeOutputs
+
+    prizeAccepted =
+      evalAccepts
+        (applyPrizeClaim (prizeDatum Revealed claimedAmount) prizeContext)
+    poolAccepted =
+      evalAccepts
+        (applyB1Validator (poolDatum 820 50)
+          (TicketClaimed claimedAmount) poolContext)
+
+  assert
+    (length poolInputs == 1 && length poolOutputs == 1
+      && length prizeInputs == 1 && length prizeOutputs == 1)
+    (label ++ ": exact Pool/Prize singleton inputs and continuations")
+  assert
+    (poolInputOracle == 820 && poolOutputOracle == 770)
+    (label ++ ": Oracle Pool EEV 820 -> 770; Claim delta exactly 50")
+  assert
+    (directDelta == expectedDirectDelta)
+    (label ++ ": measured physical Direct EEV delta")
+  assert
+    (protectedDelta == -50
+      && oracleMarginDelta == 0
+      && directMarginDelta == expectedMarginDelta)
+    (label ++ ": measured Oracle-neutral and Direct-margin differential")
+  assert
+    (length ownerEnterpriseOutputs == 1
+      && ownerEnterpriseQuote == claimedAmount
+      && ownerBaseStakeQuote == expectedOwnerBaseStakeQuote
+      && ownerBaseStakeTusdm == 4_000_000 - poolOutputTusdm)
+    (label ++ ": enterprise payout is exactly 50; same-owner staking change is separately valued")
+  assert
+    (transactionBalanced)
+    (label ++ ": ADA/tUSDM/ticket/Pool Value conservation including 200,000-lovelace fee and no mint")
+  assert
+    (ownerEnterpriseAda >= Economic.adaMinUtxo
+      && not (null ownerBaseStakeOutputs)
+      && ownerStakeOutputsMeetProjectFloor)
+    (label ++ ": outputs meet repository ADA floor only (not ledger min-ADA qualification)")
+  assert
+    (prizeAccepted && poolAccepted)
+    (label ++ ": compiled CEK results; PrizeValidator="
+      ++ show prizeAccepted ++ ", B1PrizePool=" ++ show poolAccepted)
+
+
 main :: IO ()
 main = do
   let
@@ -730,6 +1011,26 @@ main = do
       && ownerPhysicalTusdmPaid == 0
       && ownerOracleEquivalentPayout == claimedAmount)
     "Claim settlement-medium characterization: direct EEV and ProtectedCapital both fall by 200 subunits; owner receives no tUSDM and an Oracle-equivalent foreign payout"
+
+  let
+    erosiveClaimContexts =
+      makeDirectClaimContexts 3_000_000 11_000_000 0
+    exactBoundaryClaimContexts =
+      makeDirectClaimContexts 3_500_000 10_000_000 1_600_000
+    oneSubunitErosiveClaimContexts =
+      makeDirectClaimContexts 3_490_000 10_020_000 1_600_000
+
+  assertDirectClaimScenario
+    "Claim Direct erosive vector (delta margin -50)"
+    (-100) (-50) erosiveClaimContexts
+
+  assertDirectClaimScenario
+    "Claim Direct exact boundary (delta margin 0)"
+    (-50) 0 exactBoundaryClaimContexts
+
+  assertDirectClaimScenario
+    "Claim Direct one-subunit breach (delta margin -1)"
+    (-51) (-1) oneSubunitErosiveClaimContexts
 
   let
     (revealPrizeContext, revealPoolContext) = makeRevealDrainContexts
@@ -856,7 +1157,7 @@ main = do
       && fundDirectDelta == -100)
     "Non-EV3 FundTreasury characterization: Oracle accounting rises 10 RU while direct EEV falls 1 RU"
 
-  putStrLn "ALL B1 DIRECT-USDM CLAIM / FUND TREASURY / REVEAL CEK CHARACTERIZATIONS PASSED"
+  putStrLn "ALL B1 DIRECT-USDM CLAIM DIFFERENTIAL / FUND TREASURY / REVEAL CEK CHARACTERIZATIONS PASSED"
 
 assert :: Bool -> String -> IO ()
 assert condition label =
