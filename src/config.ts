@@ -13,6 +13,8 @@ function env(key: string): string {
     case 'VITE_ORACLE_STATE_ADDRESS': return import.meta.env?.VITE_ORACLE_STATE_ADDRESS ?? ''
     case 'VITE_B1_POOL_TOKEN_POLICY_ID': return import.meta.env?.VITE_B1_POOL_TOKEN_POLICY_ID ?? ''
     case 'VITE_B1_POOL_TOKEN_NAME_HEX': return import.meta.env?.VITE_B1_POOL_TOKEN_NAME_HEX ?? ''
+    case 'VITE_TUSDM_POLICY_ID': return import.meta.env?.VITE_TUSDM_POLICY_ID ?? ''
+    case 'VITE_TUSDM_TOKEN_NAME_HEX': return import.meta.env?.VITE_TUSDM_TOKEN_NAME_HEX ?? ''
     case 'VITE_V3_CARRIER_ADDRESS': return import.meta.env?.VITE_V3_CARRIER_ADDRESS ?? ''
     case 'VITE_V3_CARRIER_POLICY_ID': return import.meta.env?.VITE_V3_CARRIER_POLICY_ID ?? ''
     case 'VITE_V3_CARRIER_TOKEN_NAME_HEX': return import.meta.env?.VITE_V3_CARRIER_TOKEN_NAME_HEX ?? ''
@@ -43,6 +45,8 @@ export const ORACLE_STATE_TOKEN_NAME_HEX = env('VITE_ORACLE_STATE_TOKEN_NAME_HEX
 export const ORACLE_STATE_ADDRESS = env('VITE_ORACLE_STATE_ADDRESS')
 export const B1_POOL_TOKEN_POLICY_ID = env('VITE_B1_POOL_TOKEN_POLICY_ID')
 export const B1_POOL_TOKEN_NAME_HEX = env('VITE_B1_POOL_TOKEN_NAME_HEX')
+export const TUSDM_POLICY_ID = env('VITE_TUSDM_POLICY_ID')
+export const TUSDM_TOKEN_NAME_HEX = env('VITE_TUSDM_TOKEN_NAME_HEX')
 export const V3_CARRIER_ADDRESS = env('VITE_V3_CARRIER_ADDRESS')
 export const V3_CARRIER_POLICY_ID = env('VITE_V3_CARRIER_POLICY_ID')
 export const V3_CARRIER_TOKEN_NAME_HEX = env('VITE_V3_CARRIER_TOKEN_NAME_HEX')
