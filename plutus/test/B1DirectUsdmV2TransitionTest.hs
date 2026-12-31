@@ -1,6 +1,7 @@
 {-# LANGUAGE NumericUnderscores #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TemplateHaskell #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 
 module Main where
 
@@ -56,6 +57,26 @@ testOnlyPolicy =
 testOnlyName :: BuiltinByteString
 testOnlyName =
   rawBytes [0x00, 0x14, 0xdf, 0x10, 0x74, 0x55, 0x53, 0x44, 0x4d]
+
+{-# INLINABLE directClaimMarginCheck #-}
+directClaimMarginCheck :: Integer -> Integer -> BuiltinUnit
+directClaimMarginCheck deltaDirectEEV deltaProtectedCapital =
+  check
+    (B1LegacyAdapter.b1DirectClaimMarginValid
+      deltaDirectEEV
+      deltaProtectedCapital)
+
+compiledDirectClaimMarginCheck =
+  $(PlutusTx.compile [|| directClaimMarginCheck ||])
+
+applyDirectClaimMarginCheck deltaDirectEEV deltaProtectedCapital =
+  let
+    p0 =
+      PlutusTx.unsafeApplyCode compiledDirectClaimMarginCheck
+        (Lift.liftCode plcVersion100 deltaDirectEEV)
+  in
+    PlutusTx.unsafeApplyCode p0
+      (Lift.liftCode plcVersion100 deltaProtectedCapital)
 
 {-# INLINABLE directClaimMarginCheck #-}
 directClaimMarginCheck :: Integer -> Integer -> BuiltinUnit
@@ -212,6 +233,15 @@ main = do
     "Claim margin rejects a one-subunit erosion"
   assert (not (evalAccepts (applyDirectClaimMarginCheck (-100) (-50))))
     "Claim margin rejects a materially erosive transition"
+
+  assert (evalAccepts (applyDirectClaimMarginCheck 0 (-50)))
+    "Direct Claim margin accepts zero EEV delta with -50 ProtectedCapital delta"
+  assert (evalAccepts (applyDirectClaimMarginCheck (-50) (-50)))
+    "Direct Claim margin accepts the exact non-erosive boundary"
+  assert (not (evalAccepts (applyDirectClaimMarginCheck (-51) (-50))))
+    "Direct Claim margin rejects one-subunit erosion"
+  assert (not (evalAccepts (applyDirectClaimMarginCheck (-100) (-50))))
+    "Direct Claim margin rejects materially erosive EEV loss"
 
   let
     profile = PreRichEconomicProfile.preRichEconomicProfileV1
