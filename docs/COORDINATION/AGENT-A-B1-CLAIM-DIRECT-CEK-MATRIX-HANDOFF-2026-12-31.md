@@ -1,0 +1,262 @@
+# B1 Claim — Direct-USDM CEK differential handoff
+
+**Date:** 2026-12-31  
+**Repository:** `LiberoNuvola/Immortal-Protocol`  
+**Documentary baseline:** `work/immortal-green-closure` @ `fa6bc29a230cd84027c1163f75996adbb066f0eb`  
+**Classification:** coordination and test-design addendum; non-normative; read-only evidence handoff.  
+**Status:** proposed test-only work package under Issue #74; not yet accepted as a Plutus implementation handoff.
+
+## 1. Why this addendum exists
+
+This handoff integrates the Claim/Direct analysis into the existing B1 transition-correctness work. It does **not** create a parallel protocol stream and does not widen PR #73.
+
+The three repository work items have separate scopes:
+
+| Work item | Scope | Relationship |
+|---|---|---|
+| [PR #73 — preserve B1 Pool Value during Reveal](https://github.com/LiberoNuvola/Immortal-Protocol/pull/73) | Exact physical Pool `Value` preservation during `TicketRevealed` | Separate, bounded Reveal change; keep unchanged |
+| [Issue #74 — bind B1 FundTreasury EEV to approved physical Preprod tUSDM](https://github.com/LiberoNuvola/Immortal-Protocol/issues/74) | Direct-USDM source perimeter for `FundTreasury`, with a required Claim falsification test | **Parent work item for this Claim test handoff** |
+| [Issue #75 — reconcile stale B1 factory bundle](https://github.com/LiberoNuvola/Immortal-Protocol/issues/75) | Generated factory parity, parameterized script identities and historical deployment compatibility | Separate artifact/deployment work; do not mix into this test package |
+
+Issue #74 already requires a compiled CEK Claim counterexample in which a loss of qualified physical tUSDM is offset by an ADA-value increase while protected components remain unchanged. It explicitly classifies that counterexample as a required falsification test, **not yet a verified finding**. This addendum supplies a bounded test matrix and the source-derived arithmetic for that requirement.
+
+## 2. Current evidence disposition
+
+### 2.1 Existing compiled Claim characterization
+
+The existing test in `plutus/test/B1DirectUsdmTransitionCharacterizationTest.hs` evaluates PrizeValidator and B1PrizePool against one shared synthetic `TxInfo`. Both compiled predicates accept the documented Claim fixture:
+
+- qualified tUSDM in Pool: 4,000,000 → 2,000,000 atomic units;
+- Direct EEV: 400 → 200 USDM sub-units;
+- Claim and liability extinguished: 200 sub-units;
+- `ΔProtectedCapital = -200`;
+- `Δm_Direct = -200 - (-200) = 0`;
+- the holder receives an Oracle-equivalent foreign asset and no physical tUSDM.
+
+**Classification:** compiled synthetic CEK positive characterization; margin-neutral. It is not a Direct-margin breach and must not be relabelled as an erosive Claim.
+
+### 2.2 Source-level countermodel
+
+The source audit provides an arithmetic countermodel:
+
+- Direct EEV: 100 → 50 (loss 50);
+- another Oracle-valued Pool component: 0 → 49;
+- Oracle Pool EEV: 100 → 99;
+- Claim / ProtectedCapital reduction: 1;
+- Oracle margin delta: 0;
+- Direct margin delta: (1 - 50 = -49).
+
+This demonstrates that Oracle reconciliation does not mathematically imply Direct non-erosion. It is source-level arithmetic, **not** a constructed or evaluated transaction.
+
+### 2.3 Candidate boundary family
+
+For the parameterized handoff family, at `c=200, d=50, r=0, H_in=H_out=0`:
+
+| Quantity | Before | After | Delta |
+|---|---:|---:|---:|
+| Oracle EEV | 570 | 370 | -200 |
+| Direct EEV | 400 | 150 | -250 |
+| ProtectedCapital | 200 | 0 | -200 |
+| Oracle margin | 370 | 370 | 0 |
+| Direct margin | 200 | 150 | **-50** |
+
+This is a candidate arithmetic boundary vector. It is **not yet a CEK result** and does not prove that the complete transaction context satisfies all validator predicates.
+
+### 2.4 Separate parametric settlement model
+
+The companion `Claim_Direct_Margin_Model_2026-12-31.xlsx` explores a second, differently parameterized illustration: `Y=100`, Direct loss `T=150`, and `H_ADA=50` USDM sub-units per ADA. It balances the two assets with an 80-sub-unit tUSDM holder output, 0.4 ADA to the holder, a net 1 ADA Pool inflow and 1.4 ADA external source input. It leaves 70 tUSDM sub-units in a distinct “other output” and obtains `Δm_Direct=-50`.
+
+This model is an arithmetic construction, **not CEK/Preprod evidence**. The separate 70-sub-unit tUSDM output must map to an already authorized transaction purpose; balanced Value alone does not authorize an output. `H_ADA` is an analytic ADA Oracle-price parameter, not a live quote or protocol constant. It must not be confused with `H_in/H_out` below.
+
+## 3. Variables and normative condition to confirm
+
+For the supplied differential family:
+
+- `c`: holder-compartment gross Oracle value and Claim amount extinguished from an initial pending liability of 200;
+- `d`: change in the Pool's Oracle ADA contribution (not a raw ADA quantity);
+- `r`: tUSDM atomic remainder, with the supplied grid using `r ∈ {0,1}`;
+- `ε = 0` for `r=0`, and `ε = 1` for `0<r<10,000`;
+- `H_in`, `H_out`: other aggregate ProtectedCapital components, **not** the ADA Oracle price;
+- `ΔH = H_out-H_in`;
+- `k`: tUSDM atomic units in the holder compartment in the parameterized mix; the candidate values are `0`, `floor((c-30)/2)`, and `c-30`, with coincident mixes deduplicated.
+
+All monetary values in the matrix are USDM sub-units unless stated otherwise. ADA quantities are lovelace; tUSDM quantities are token atomic units.
+
+The supplied equations are:
+
+```text
+Δm_Oracle = -ΔH
+Δm_Direct = -d-ε-ΔH
+
+EEV_Oracle_pre  = 570
+EEV_Oracle_post = 570-c
+
+EEV_Direct_pre  = 400
+EEV_Direct_post = 400-c-d-ε
+
+PC_pre  = 200+H_in
+PC_post = 200-c+H_out
+```
+
+The proposed Direct profile property is:
+
+```text
+ΔEEV_Direct >= ΔProtectedCapital
+equivalently Δm_Direct >= 0
+```
+
+This is the mathematical non-erosion condition to be confirmed by the specification/economic owner before it is treated as a normative acceptance rule. The CEK test must first report the actual compiled behavior; it must not assume in advance that the current B1 predicate accepts or rejects an adversarial vector.
+
+Do not collapse different boundaries:
+
+- Direct final non-negativity: `H_out <= 200-d-ε`;
+- Direct non-erosion: `H_out <= H_in-d-ε`;
+- Oracle final non-negativity: `H_out <= 370`.
+
+For the reference slice `c=200,d=50,r=0,H_in=100`, the respective caps are 150, 50 and 370. A non-negative final margin is not the same as a preserved margin.
+
+**H ownership caution:** `H_in/H_out` represent other protected-capital components. A B1-only CEK fixture must not claim to test H unless those components are actually represented and bound in the state carrier being evaluated. Use a zero-H fixture only when the relevant additional protected components (including locked Jackpot where applicable) are demonstrably zero and preserved. The separate `H_ADA` symbol in the companion model means ADA quote and is unrelated.
+
+## 4. Independently checked differential arithmetic matrix
+
+The 20 supplied matrix rows were recalculated from the equations above. Formula deltas reconcile with zero arithmetic mismatches. This check is an arithmetic review of the spreadsheet, **not** a CEK execution.
+
+| ID | c | d | r | H_in | H_out | ε | ΔEEV Direct | ΔPC | Δm Direct | mD post |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| M01 | 200 | 50 | 0 | 100 | 100 | 0 | -250 | -200 | -50 | 50 |
+| M02 | 200 | 0 | 0 | 100 | 100 | 0 | -200 | -200 | 0 | 100 |
+| M03 | 200 | 0 | 1 | 100 | 100 | 1 | -201 | -200 | -1 | 99 |
+| M04 | 200 | -1 | 1 | 100 | 100 | 1 | -200 | -200 | 0 | 100 |
+| M05 | 200 | 50 | 0 | 100 | 50 | 0 | -250 | -250 | 0 | 100 |
+| M06 | 200 | 50 | 0 | 100 | 150 | 0 | -250 | -150 | -100 | 0 |
+| M07 | 200 | 50 | 0 | 100 | 151 | 0 | -250 | -149 | -101 | -1 |
+| M08 | 200 | 50 | 0 | 100 | 370 | 0 | -250 | 70 | -320 | -220 |
+| M09 | 200 | 50 | 0 | 100 | 371 | 0 | -250 | 71 | -321 | -221 |
+| M10 | 200 | 50 | 0 | 200 | 200 | 0 | -250 | -200 | -50 | -50 |
+| M11 | 200 | 50 | 0 | 201 | 201 | 0 | -250 | -200 | -50 | -51 |
+| M12 | 200 | 50 | 0 | 370 | 370 | 0 | -250 | -200 | -50 | -220 |
+| M13 | 200 | 50 | 0 | 371 | 371 | 0 | -250 | -200 | -50 | -221 |
+| M14 | 50 | 50 | 0 | 100 | 100 | 0 | -100 | -50 | -50 | 50 |
+| M15 | 100 | 50 | 0 | 100 | 100 | 0 | -150 | -100 | -50 | 50 |
+| M16 | 200 | 50 | 0 | 100 | 100 | 0 | -250 | -200 | -50 | 50 |
+| M17 | 200 | 199 | 1 | 100 | 100 | 1 | -400 | -200 | -200 | -100 |
+| M18 | 200 | 200 | 0 | 100 | 100 | 0 | -400 | -200 | -200 | -100 |
+| M19 | 200 | -1 | 0 | 100 | 100 | 0 | -199 | -200 | 1 | 101 |
+| M20 | 200 | -2 | 1 | 100 | 100 | 1 | -199 | -200 | 1 | 101 |
+
+Rows M10–M13 also cross pre/post non-negativity boundaries; their arithmetic status must not be mistaken for admissible CEK fixtures without checking every underlying state constraint. M17 is a positive physical Pool balance of 9,999 tUSDM atoms but a Direct integer floor of zero. M18 is the exact zero-Pool boundary. Neither is interchangeable with the positive-Direct-EEV profile.
+
+## 5. Per-asset quantities and a correction required before fixture construction
+
+The original derivation gives the following post-transition compartment quantities:
+
+```text
+Pool ADA      = 5,000,000 + 20,000·d           lovelace
+Pool tUSDM    = 10,000·(400-c-d) - r           atomic units
+Holder ADA    = 1,600,000 + 20,000·(c-30-k)    lovelace
+Holder tUSDM  = 10,000·k                       atomic units
+Prize ADA     = 5,000,000                      lovelace (unchanged)
+Rest ADA      = 13,800,000 - 20,000·(c+d-k)    lovelace
+Rest tUSDM    = 10,000·(c+d-k) + r             atomic units
+Fee ADA       = 200,000                        lovelace
+```
+
+The fixed `Prize ADA = 5,000,000 lovelace` row is present in the original derivation but absent from the handoff workbook's `Quantities` sheet. Without it, the sheet's ADA subtotals are short by exactly 5,000,000 lovelace. Adding the unchanged Prize compartment reconciles each of the nine quantity rows to:
+
+- total ADA including fee: 25,000,000 lovelace;
+- total tUSDM: 4,000,000 atomic units.
+
+For CEK fixture construction, retain this fixed Prize component. Do not copy the incomplete ADA sum from the handoff sheet.
+
+Additional boundaries from the original derivation:
+
+- `1 <= c <= 200`; where the fixed F unit remains with the holder, `c >= 30`;
+- `0 <= k <= c-30`;
+- non-negative tUSDM remainder requires `d >= k-c`;
+- ADA contribution representation requires `d >= -170`;
+- positive physical Pool tUSDM requires `d <= 399-c`;
+- `d=400-c,r=0` is a zero-tUSDM Pool boundary, outside the positive-tUSDM Direct profile;
+- the rest-ADA bound is `d <= 690-c+k` and is not active before the upper positive-Pool bound in the stated family.
+
+The original derivation reports 8,500 sampled rows, 34 distinct `d` values and summary counts for valid/invalid/erosive/invariant/improving rows. The complete `Assi` sheet containing the 34-value `d` axis was not available among the supplied files inspected for this handoff. Therefore those grid counts remain **source-reported, not independently reproduced**; the 20 explicit matrix rows and their formulas were independently checked. The supplied 20-row CEK matrix is not a reproduction of the 8,500-row grid.
+
+## 6. CEK test design and acceptance discipline
+
+The test-only package should use the existing compiled validator factories and one shared balanced synthetic `TxInfo` for PrizeValidator and B1PrizePool, so both predicates evaluate the same context.
+
+For every adversarial vector, preserve all unrelated predicates and bind them to real fixture objects:
+
+1. Exact B1 Pool singleton input and unique continuing output; exact Prize input/output identity and status transition.
+2. Ticket policy/name and ticket-owner derivation from typed inputs; correct owner signature.
+3. Claim amount, Prize amount, datum fields, Pool/Prize cross-hashes, and all frozen continuing fields.
+4. Oracle reference input, exact singleton, publisher, quote set, quote timestamps and validity interval.
+5. The Prize continuation's exact physical `Value` preservation; do not confuse this with the B1 Pool `Value`.
+6. ADA and native-asset conservation per asset, including the fixed Prize ADA row and fee; no implicit mint/burn.
+7. Every output must have an identified existing transaction purpose. The “other output” in the companion settlement model is not authorized merely because the aggregate Value balances.
+8. Keep ADA lovelace, tUSDM atoms, RU and USDM sub-units in separate unit domains.
+
+Minimum differential cases:
+
+| Case | Expected role in test |
+|---|---|
+| Existing margin-neutral Claim | Positive control; both compiled predicates should continue to accept |
+| Oracle-flat / Direct-erosive | Required falsification candidate; record both actual compiled predicate results |
+| Exact Direct boundary | `Δm_Direct=0`; verify exact integer-unit behavior |
+| One-sub-unit violation | `Δm_Direct=-1`; distinguish from the boundary |
+| Direct improvement | `Δm_Direct>0`; ensure no accidental false rejection by any adopted profile rule |
+| Phase pair | Same Oracle result for `r=0` and `r=1`; demonstrate ceiling/floor phase separation |
+| Mix pair | Same `c` with ADA-only, mixed and tUSDM-heavy holder mixes; deduplicate coincident `k` values |
+| H boundary | Only at the profile/state layer that owns and actually binds `H_in/H_out`; not a B1-only claim without those state components |
+
+The CEK run must record exact source SHA, factory/compiler identity, parameters, fixture datum/redeemer/TxInfo identities, and the actual result for each validator separately. A CEK acceptance/rejection result is E2 synthetic compiled-code evidence only. It is not Yaci/local-ledger, Preprod or Mainnet proof.
+
+## 7. Routing, owners and stop conditions
+
+- **Economic/specification owner (Agent A):** confirm the intended meaning and normative authority of Direct non-erosion `ΔEEV_Direct >= ΔProtectedCapital`; confirm which protected components are fixed/represented; review settlement semantics and any “other output” purpose.
+- **On-chain owner (Agent B / assigned B1 owner):** accept or reject this test-only handoff, select the exact existing test slot, build the shared CEK fixtures and record compiled behavior. This document does not itself assign a Plutus write window.
+- **Coordination:** keep the shared branch single-writer. Any Plutus source/test write requires the explicit scoped Agent A/coordination handoff defined by `AGENTS.md`, with exact start SHA, allowed paths, time/window, acceptance gates and confirmation that A paused those paths.
+
+Stop and return for specification decision if:
+- the Direct inequality is not confirmed as normative for Claim;
+- an adversarial vector requires an output purpose not already authorized;
+- the CEK context cannot satisfy all unrelated identity/Oracle/owner/time/value predicates;
+- the `H_in/H_out` state carrier is absent or ambiguous;
+- the only route to a test is a production ABI, economic, GOV, V3, Reveal or deployment change.
+
+No changes are authorized to production Plutus validators, ABI/datums/redeemers, V3, GOV-14/GOV-18, the 500× bound, ProtectedCapital formula, payout ladder, Oracle source authority, or deployment configuration by this handoff.
+
+## 8. Non-interference
+
+This is a documentation/test-design artifact only.
+
+No action is authorized or claimed on:
+- production Haskell/Plutus source or compiled validator artifacts;
+- PR #73 Reveal guard or its branch;
+- Issue #75 generated factory mirrors, script identities or deployment topology;
+- `work/immortal-green-closure` or `main`;
+- GitHub Actions/CI execution;
+- wallet, signing, transaction submission, deployment, reference scripts or ledger state.
+
+The current working PR #73 remains Draft and separate. Issue #74 remains the parent for the Claim/FundTreasury Direct-USDM work. This document is an addendum to the active coordination index, not a technical port, validator approval, normative economic decision, or Plutus write handoff.
+
+## 9. Inputs and references
+
+User-supplied read-only handoff:
+- `Claim_Direct_CEK_Matrix_RO_2026-12-31(1).xlsx` — SHA-256 `8d865fd71ee4e901a9e4231fe36de389921c86a5a5aef36bef3d724a09d4eaae`.
+- `Claim_Direct_CEK_Handoff_RO_2026-12-31(1).md` — SHA-256 `c0bc2ee9a78a71e80f2b6404cdc77b4804ce77c954178711734f9616c9633b6f`.
+- Companion parametric model: `Claim_Direct_Margin_Model_2026-12-31.xlsx` — SHA-256 `ab475d445be1147929540c2ee0f5303132e49bf8d8647991b83582a470ada80e`.
+- Original derivation text: `Markdown incollato(20261231-014920).md`; records the 8,500-row family and fixed Prize ADA component.
+
+Repository references pinned to the documentary baseline:
+- [Issue #74](https://github.com/LiberoNuvola/Immortal-Protocol/issues/74) — parent Claim/FundTreasury Direct-USDM work.
+- [PR #73](https://github.com/LiberoNuvola/Immortal-Protocol/pull/73) — bounded Reveal Pool Value preservation; keep separate.
+- [Issue #75](https://github.com/LiberoNuvola/Immortal-Protocol/issues/75) — generated factory/deployment reconciliation; keep separate.
+- [Issue #37](https://github.com/LiberoNuvola/Immortal-Protocol/issues/37) — approved Preprod tUSDM identity and source qualification limits.
+- [R1 B1 Direct-USDM transition-delta audit](https://github.com/LiberoNuvola/Immortal-Protocol/blob/fa6bc29a230cd84027c1163f75996adbb066f0eb/docs/COORDINATION/AGENT-A-R1-B1-DIRECT-USDM-TRANSITION-DELTA-VERIFICATION-2026-11-15.md).
+- [Existing B1 Direct-USDM Claim/FundTreasury CEK characterization](https://github.com/LiberoNuvola/Immortal-Protocol/blob/fa6bc29a230cd84027c1163f75996adbb066f0eb/docs/COORDINATION/AGENT-A-B1-DIRECT-USDM-CEK-CLAIM-FUND-2026-11-15.md).
+- [B1PrizePool.hs](https://github.com/LiberoNuvola/Immortal-Protocol/blob/fa6bc29a230cd84027c1163f75996adbb066f0eb/plutus/B1PrizePool.hs).
+- [PrizeValidator.hs](https://github.com/LiberoNuvola/Immortal-Protocol/blob/fa6bc29a230cd84027c1163f75996adbb066f0eb/plutus/PrizeValidator.hs).
+
+---
+
+**Disposition:** integrate as the Claim test-design package under Issue #74. The Claim margin-breach hypothesis remains unverified until a fully valid shared-TxInfo compiled CEK differential case is executed on an exact recorded SHA and its results are reviewed. R1/Kc/Ω and deployment certification remain OPEN.
