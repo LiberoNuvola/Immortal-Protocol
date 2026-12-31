@@ -57,6 +57,26 @@ testOnlyName :: BuiltinByteString
 testOnlyName =
   rawBytes [0x00, 0x14, 0xdf, 0x10, 0x74, 0x55, 0x53, 0x44, 0x4d]
 
+{-# INLINABLE directClaimMarginCheck #-}
+directClaimMarginCheck :: Integer -> Integer -> BuiltinUnit
+directClaimMarginCheck deltaDirectEEV deltaProtectedCapital =
+  check
+    (B1LegacyAdapter.b1DirectClaimMarginValid
+      deltaDirectEEV
+      deltaProtectedCapital)
+
+compiledDirectClaimMarginCheck =
+  $(PlutusTx.compile [|| directClaimMarginCheck ||])
+
+applyDirectClaimMarginCheck deltaDirectEEV deltaProtectedCapital =
+  let
+    p0 =
+      PlutusTx.unsafeApplyCode compiledDirectClaimMarginCheck
+        (Lift.liftCode plcVersion100 deltaDirectEEV)
+  in
+    PlutusTx.unsafeApplyCode p0
+      (Lift.liftCode plcVersion100 deltaProtectedCapital)
+
 {-# INLINABLE exactEevCheck #-}
 exactEevCheck
   :: BuiltinByteString
@@ -183,6 +203,15 @@ main = do
     "V2 constructor with a truncated payload fails closed"
   assert (evalAccepts compiledUnknownDatumTagRejected)
     "unknown B1 datum constructor fails closed"
+
+  assert (evalAccepts (applyDirectClaimMarginCheck 0 (-50)))
+    "Claim margin accepts zero Direct EEV loss when ProtectedCapital falls by 50"
+  assert (evalAccepts (applyDirectClaimMarginCheck (-50) (-50)))
+    "Claim margin accepts the exact non-erosive boundary"
+  assert (not (evalAccepts (applyDirectClaimMarginCheck (-51) (-50))))
+    "Claim margin rejects a one-subunit erosion"
+  assert (not (evalAccepts (applyDirectClaimMarginCheck (-100) (-50))))
+    "Claim margin rejects a materially erosive transition"
 
   let
     profile = PreRichEconomicProfile.preRichEconomicProfileV1
