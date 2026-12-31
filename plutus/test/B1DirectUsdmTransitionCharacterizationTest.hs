@@ -899,13 +899,16 @@ main = do
         (txInfoOutputs d9Info)
     d9SourceInputTusdm =
       foldr
-        ((+) . valueOf . txOutValue . txInInfoResolved <*> const (CurrencySymbol tusdmPolicy) <*> const (TokenName tusdmName))
+        (\i total ->
+          valueOf (txOutValue (txInInfoResolved i))
+            (CurrencySymbol tusdmPolicy) (TokenName tusdmName) + total)
         0
         d9SourceInputs
     d9SourceChangeTusdm =
       foldr
-        ((+) . (\o -> valueOf (txOutValue o)
-          (CurrencySymbol tusdmPolicy) (TokenName tusdmName)))
+        (\o total ->
+          valueOf (txOutValue o)
+            (CurrencySymbol tusdmPolicy) (TokenName tusdmName) + total)
         0
         d9SourceOutputs
     d9DirectDelta =
