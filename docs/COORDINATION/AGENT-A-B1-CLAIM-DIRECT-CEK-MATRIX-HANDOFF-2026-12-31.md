@@ -105,7 +105,9 @@ The R1/QNE transition margin-preservation criterion is:
 equivalently Δm_Direct >= 0
 ```
 
-**Agent A economic-owner disposition:** the condition `ΔEEV_Direct >= ΔProtectedCapital` is the necessary transition condition for a state change to qualify as a QNE / R1 margin-preserving candidate, because `b_D = EEV_Direct - ProtectedCapital` and `Δb_D >= 0` is algebraically equivalent. For a `TicketClaimed(Y)` transition where the only ProtectedCapital change is extinguishing that liability and all other protected components remain unchanged, `ΔProtectedCapital = -Y`, hence the Claim-specific QNE condition is `ΔEEV_Direct >= -Y`. If any other protected component changes, use the complete measured `ΔProtectedCapital`, not `-Y` alone.\n\nThis decision does **not** classify every Claim transaction as a QNE witness, does not require the Pool's physical tUSDM decrease to equal `Y`, and does not create an exact-asset settlement rule. It only defines the margin-preservation criterion when a Claim is relied upon as a QNE/R1-preserving transition. R1/Kc/Ω as a whole remains open. The CEK test must first report the actual compiled behavior; it must not assume in advance that the current B1 predicate accepts or rejects an adversarial vector.
+**Agent A economic-owner disposition:** the condition `ΔEEV_Direct >= ΔProtectedCapital` is the necessary transition condition for a state change to qualify as a QNE / R1 margin-preserving candidate, because `b_D = EEV_Direct - ProtectedCapital` and `Δb_D >= 0` is algebraically equivalent. For a `TicketClaimed(Y)` transition where the only ProtectedCapital change is extinguishing that liability and all other protected components remain unchanged, `ΔProtectedCapital = -Y`, hence the Claim-specific QNE condition is `ΔEEV_Direct >= -Y`. If any other protected component changes, use the complete measured `ΔProtectedCapital`, not `-Y` alone.
+
+This decision does **not** classify every Claim transaction as a QNE witness, does not require the Pool's physical tUSDM decrease to equal `Y`, and does not create an exact-asset settlement rule. It only defines the margin-preservation criterion when a Claim is relied upon as a QNE/R1-preserving transition. R1/Kc/Ω as a whole remains open. The CEK test must first report the actual compiled behavior; it must not assume in advance that the current B1 predicate accepts or rejects an adversarial vector.
 
 Do not collapse different boundaries:
 
@@ -228,7 +230,8 @@ No action is authorized or claimed on:
 - production Haskell/Plutus source or compiled validator artifacts;
 - PR #73 Reveal guard or its branch;
 - Issue #75 generated factory mirrors, script identities or deployment topology;
-- `work/immortal-green-closure` or `main` (no shared-branch write is released);\n- any file outside the single test-file allowlist in §7;
+- `work/immortal-green-closure` or `main` (no shared-branch write is released);
+- any file outside the single test-file allowlist in §7;
 - GitHub Actions/CI execution;
 - wallet, signing, transaction submission, deployment, reference scripts or ledger state.
 
