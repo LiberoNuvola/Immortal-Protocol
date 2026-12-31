@@ -346,9 +346,9 @@ Issue #75 owns generated-factory parity, hash derivation and deployment-topology
 | D4 | FundTreasury must derive datum from exact Pool Direct quantity and reject Oracle/ADA substitution | **REQUIRED BY ISSUE #74** |
 | D5 | Claim QNE predicate uses complete ΔEEV_Direct >= ΔProtectedCapital; -Y only for liability-only delta | **CONFIRMED BY AGENT A** |
 | D6 | Claim does not imply mandatory exact physical tUSDM settlement | **CONFIRMED BOUNDARY; no settlement medium selected** |
-| D7 | Replace floor conversion by exact fail-closed conversion and version it as a new profile | **PROPOSAL; specification-authority ratification required** |
-| D8 | V2 datum encoding and deterministic migration from legacy Oracle-valued datum | **OPEN DESIGN / MIGRATION GATE** |
-| D9 | Claim recipient output domain and aggregation must be common to PrizeValidator and B1 | **REQUIRED CONSISTENCY; exact address policy pending ratification** |
+| D7 | Replace floor conversion by exact fail-closed conversion and version it as a new profile | **SEMANTICS RATIFIED; ABI / implementation / consumer conformance OPEN** |
+| D8 | V2 datum encoding and deterministic migration from legacy Oracle-valued datum | **SEMANTICS / MIGRATION INVARIANTS RATIFIED; ENCODING / U1–U8 PROOF OPEN** |
+| D9 | Claim recipient output domain and aggregation must be common to PrizeValidator and B1 | **RECIPIENT SEMANTICS RATIFIED; CLAIMANT-INPUT SOURCE-ATTRIBUTION PROOF OPEN** |
 | D10 | TicketIssued full Pool Value equality and separate Issue/R1 admission | **ADJACENT B1 REQUIREMENT; owner/issue routing required** |
 | D11 | B1 factory ABI, MintPolicy dependency, ticket/Prize and Pool migration | **OPEN; coordinate with Issue #75** |
 | D12 | Full R1/Kc/Ω and deployment-bound ProtectedCapital completeness | **OPEN; not closed by this contract or CEK evidence** |
@@ -364,7 +364,7 @@ Stop before implementation or deployment if any of the following remains unresol
 
 - the V2 profile/effective boundary and exact asset parameter ABI have not yet been encoded and verified against every consumer;
 - the explicit legacy/V2 datum representation has not yet been implemented and the deterministic rights-preserving migration map has not passed U1–U8;
-- PrizeValidator and B1 disagree on the claimant output aggregation domain;
+- claimant-funded source attribution for inputs at alternate staking addresses cannot be proven, or PrizeValidator and B1 use different recipient/aggregation predicates;
 - complete represented ProtectedCapital cannot be computed from the state the validator actually consumes;
 - unrepresented external H is silently assumed to be zero;
 - B1 action coverage is incomplete, particularly TicketIssued's independent Pool-spend boundary;
