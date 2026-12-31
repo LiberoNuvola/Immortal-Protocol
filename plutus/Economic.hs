@@ -12,6 +12,7 @@ module Economic
   , oraclePriceFor
   , totalUsdmValue
   , poolUsdmValue
+  , directTusdmAtomsPerUsdmSubunit
   ) where
 
 import PlutusLedgerApi.V2
@@ -36,6 +37,12 @@ import EconomicKernel
 {-# INLINABLE usdmPrecision #-}
 usdmPrecision :: Integer
 usdmPrecision = precision
+
+-- | One USDM sub-unit (0.01 USDM) equals 10,000 atomic units of
+-- six-decimal tUSDM. Claim uses this conversion directly, not the Oracle.
+{-# INLINABLE directTusdmAtomsPerUsdmSubunit #-}
+directTusdmAtomsPerUsdmSubunit :: Integer
+directTusdmAtomsPerUsdmSubunit = 10000
 
 {-# INLINABLE adaMinUtxo #-}
 adaMinUtxo :: Integer
