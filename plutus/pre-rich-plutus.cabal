@@ -304,6 +304,22 @@ test-suite b1-direct-usdm-transition-characterization-tests
     default-language: Haskell2010
     ghc-options: -Wall
 
+test-suite b1-direct-usdm-v2-transition-tests
+    type: exitcode-stdio-1.0
+    hs-source-dirs: test
+    main-is: B1DirectUsdmV2TransitionTest.hs
+    build-depends:
+        base ^>=4.18.2,
+        bytestring,
+        plutus-core ^>=1.67.0.0,
+        plutus-ledger-api ^>=1.67.0.0,
+        plutus-tx ^>=1.67.0.0,
+        plutus-tx-plugin ^>=1.67.0.0,
+        plutus-tx:plutus-tx-testlib,
+        pre-rich-plutus
+    default-language: Haskell2010
+    ghc-options: -Wall
+
 test-suite legacy-adapter-tests
     type: exitcode-stdio-1.0
     hs-source-dirs: test
