@@ -437,6 +437,33 @@ readPoolInput info poolHashB = go (txInfoInputs info)
         _ -> go is
 
 -- | Count B1PrizePool inputs in the transaction.
+{-# INLINABLE readPoolInputValue #-}
+readPoolInputValue :: TxInfo -> BuiltinByteString -> Value
+readPoolInputValue info poolHashB = go (txInfoInputs info)
+  where
+    poolHash = ScriptHash poolHashB
+    go [] = traceError "03"
+    go (i:is) =
+      case addressCredential (txOutAddress (txInInfoResolved i)) of
+        ScriptCredential h
+          | h == poolHash -> txOutValue (txInInfoResolved i)
+        _ -> go is
+
+{-# INLINABLE assetAmountInInputs #-}
+assetAmountInInputs :: TxInfo -> CurrencySymbol -> TokenName -> Integer
+assetAmountInInputs info cs tn = go (txInfoInputs info)
+  where
+    go [] = 0
+    go (i:is) =
+      assetAmount (txOutValue (txInInfoResolved i)) cs tn + go is
+
+{-# INLINABLE assetAmountInOutputs #-}
+assetAmountInOutputs :: TxInfo -> CurrencySymbol -> TokenName -> Integer
+assetAmountInOutputs info cs tn = go (txInfoOutputs info)
+  where
+    go [] = 0
+    go (o:os) = assetAmount (txOutValue o) cs tn + go os
+
 {-# INLINABLE countPoolInputs #-}
 countPoolInputs :: TxInfo -> BuiltinByteString -> Integer
 countPoolInputs info poolHashB = go (txInfoInputs info)
@@ -859,13 +886,31 @@ validateClaim oracleState oraclePublisher datum rawCtx ctx =
         Just ownerHash ->
           rawClaimantValue (toBuiltinData ownerHash) rawCtx (txInfoOutputs info)
         Nothing -> mempty
-    paidUsdm =
-      Economic.totalUsdmValue
-        info
-        oracleState
-        oraclePublisher
-        claimantValue
-    paid = paidUsdm == pdPrizeAmount datum
+    paymentCs = CurrencySymbol (pdPaymentPolicy datum)
+    paymentTn = TokenName (pdPaymentName datum)
+    poolInputValue = readPoolInputValue info prizePoolBs
+    poolInputPaymentAmount =
+      assetAmount poolInputValue paymentCs paymentTn
+    inputPaymentAmount =
+      assetAmountInInputs info paymentCs paymentTn
+    outputPaymentAmount =
+      assetAmountInOutputs info paymentCs paymentTn
+    mintedPaymentAmount =
+      assetAmount (txInfoMint info) paymentCs paymentTn
+    claimantPaymentAmount =
+      assetAmount claimantValue paymentCs paymentTn
+    expectedPaymentAmount =
+      pdPrizeAmount datum * Economic.directTusdmAtomsPerUsdmSubunit
+    -- B1 binds this immutable payment identity to configured tUSDM at
+    -- TicketIssued. Here we independently require direct units and that every
+    -- input of this asset is the unique PrizePool input.
+    paid =
+         pdPaymentPolicy datum /= emptyByteString
+      && pdPaymentName datum /= emptyByteString
+      && claimantPaymentAmount == expectedPaymentAmount
+      && inputPaymentAmount == poolInputPaymentAmount
+      && outputPaymentAmount == inputPaymentAmount
+      && mintedPaymentAmount == 0
 
     -- Continuing UTxO marked Claimed; frozen economic fields immutable.
     nextOk =
