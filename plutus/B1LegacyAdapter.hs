@@ -64,26 +64,28 @@ legacyB1ToV3 d
 legacyB1ToAggregateV3View :: B1PrizePoolDatum -> V3EconomicState
 legacyB1ToAggregateV3View d =
   if isLegacyB1PrizePoolDatum d
-    then V3EconomicState
-    (ppPendingLiabilities d)
-    (ppUnresolvedReserve d)
-    (ppUnresolvedTicketCount d)
-    0 0 0
-    [ TicketClassState
-        0 0
+    then
+      V3EconomicState
+        (ppPendingLiabilities d)
         (ppUnresolvedReserve d)
-        (ppUnresolvedReserve d)
-        0 False
-    ]
-    (EconomicControlState 0 0)
-    (JackpotState
-      (ppLockedJackpot d)
-      (ppJackpotThreshold d)
-      (if ppLockedJackpot d > 0
-         then JackpotLocked
-         else JackpotInactive)
-      0)
-    else traceError "B1LegacyAdapter: Direct V2 datum is not a legacy V3 view"
+        (ppUnresolvedTicketCount d)
+        0 0 0
+        [ TicketClassState
+            0 0
+            (ppUnresolvedReserve d)
+            (ppUnresolvedReserve d)
+            0 False
+        ]
+        (EconomicControlState 0 0)
+        (JackpotState
+          (ppLockedJackpot d)
+          (ppJackpotThreshold d)
+          (if ppLockedJackpot d > 0
+             then JackpotLocked
+             else JackpotInactive)
+          0)
+    else
+      traceError "B1LegacyAdapter: Direct V2 datum is not a legacy V3 view"
 
 
 -- | Direct legacy B1 -> application-neutral universal economic state.
