@@ -1,0 +1,66 @@
+name: Isolated Claim R1 and D9 CEK characterization
+
+on:
+  push:
+    branches:
+      - audit/claim-r1-d9-cek-vectors-20261231
+    paths:
+      - "plutus/test/B1DirectUsdmTransitionCharacterizationTest.hs"
+      - ".github/workflows/claim-r1-d9-cek-isolated.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  claim-ceK:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - name: Checkout isolated audit branch
+        uses: actions/checkout@v4
+
+      - name: Setup Haskell
+        uses: haskell-actions/setup@v2
+        with:
+          ghc-version: "9.6.7"
+          cabal-version: "3.12.1.0"
+
+      - name: Install native Plutus dependencies
+        run: sudo apt-get update && sudo apt-get install -y libsodium-dev libsecp256k1-dev pkg-config build-essential
+
+      - name: Install and register pinned blst
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/blst
+          git clone --depth 1 --branch v0.3.14 https://github.com/supranational/blst.git /tmp/blst
+          chmod +x /tmp/blst/build.sh
+          set +e
+          (cd /tmp/blst && ./build.sh)
+          rc=$?
+          set -e
+          test -s /tmp/blst/libblst.a
+          if [ "$rc" -ne 0 ]; then echo "blst build.sh returned $rc after producing libblst.a; continuing with verified archive."; fi
+          sudo install -m 0644 /tmp/blst/libblst.a /usr/local/lib/libblst.a
+          sudo install -m 0644 /tmp/blst/bindings/blst_aux.h /usr/local/include/blst_aux.h
+          sudo install -m 0644 /tmp/blst/bindings/blst.h /usr/local/include/blst.h
+          sudo install -m 0644 /tmp/blst/bindings/blst.hpp /usr/local/include/blst.hpp
+          sudo mkdir -p /usr/local/lib/pkgconfig
+          cat <<'EOF' | sudo tee /usr/local/lib/pkgconfig/libblst.pc >/dev/null
+          prefix=/usr/local
+          exec_prefix=\${prefix}
+          libdir=\${exec_prefix}/lib
+          includedir=\${prefix}/include
+          Name: libblst
+          Description: Multilingual BLS12-381 signature library
+          Version: 0.3.14
+          Cflags: -I\${includedir}
+          Libs: -L\${libdir} -lblst
+          EOF
+          sudo ldconfig
+          pkg-config --exists 'libblst >= 0.3.14'
+          pkg-config --modversion libblst
+
+      - name: Run B1 Direct-USDM Claim, FundTreasury and Reveal CEK characterization
+        working-directory: plutus
+        run: cabal test b1-direct-usdm-transition-characterization-tests --test-show-details=direct
