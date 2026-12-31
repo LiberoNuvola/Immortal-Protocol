@@ -334,7 +334,7 @@ positiveValueDifference outputValue inputValue =
     go [] = mempty
     go ((cs, tn, quantity):rest) =
       let
-        netQuantity = quantity - valueOf inputValue cs tn
+        netQuantity = quantity - LedgerValue.valueOf inputValue cs tn
       in
         if netQuantity > 0
           then
