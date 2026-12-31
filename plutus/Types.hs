@@ -18,6 +18,8 @@ module Types
   , PrizeAction (..)
   , B1PrizePoolDatum (..)
   , B1PrizePoolAction (..)
+  , isLegacyB1PrizePoolDatum
+  , isDirectUsdmV2Datum
   , TreasuryDatum (..)
   , TreasuryAction (..)
   ) where
@@ -167,76 +169,80 @@ data PrizeAction
 PlutusTx.unstableMakeIsData ''PrizeAction
 
 
--- | B1 PrizePool singleton datum.
+-- | Versioned B1 PrizePool singleton datum.
 --
--- Tracks effective pool accounting. The economic invariant is:
---   pendingLiabilities + unresolvedReserve + lockedJackpot <= totalLiquidity
---   i.e. effectivePool >= 0
+-- Constructor index is part of the compatibility contract:
+--   0 = legacy Oracle-valued accounting (preserved byte-for-byte)
+--   1 = Direct-USDM V2 accounting (same field order, different meaning
+--       for ppTotalLiquidity)
 --
--- Jackpot activation is PRE-RICH application policy. This datum may carry
--- a state-derived floor/target value for accounting compatibility, but that
--- scalar is NOT a standalone activation authority.
---
--- Accounting unit: ALL monetary fields are in USDM sub-units (1 USDM = 100).
--- The actual PrizePool UTxO may contain USDM tokens plus ADA required for
--- Cardano min-UTxO / fees, but ADA must not be confused with the USDM
--- economic accounting balance. The datum identifies the accounting asset
--- unambiguously as USDM sub-units.
---
--- unresolvedTicketCount must equal the number of tickets currently in
--- Pending/BeaconReady state (unrevealed). It is NOT derivable from
--- unresolvedReserve alone because reservePerTicket varies by class.
---
--- This datum lives on a single global PrizePool UTxO.
-data B1PrizePoolDatum = B1PrizePoolDatum
-  { ppTotalLiquidity     :: Integer
-  -- ^ Total USDM-denominated liquidity held by the PrizePool.
-  --   MUST represent the actual USDM value (not ADA lovelace).
-  --   The UTxO may contain ADA for min-UTxO but this field tracks USDM.
-  , ppPendingLiabilities :: Integer
-  -- ^ Sum of crystallised, unclaimed winning payouts in USDM sub-units.
-  , ppUnresolvedReserve  :: Integer
-  -- ^ Reserve for unrevealed tickets in USDM sub-units.
-  --   Computed deterministically from ticket pdPriceUsdm values.
-  , ppUnresolvedTicketCount :: Integer
-  -- ^ Number of currently unrevealed tickets (in Pending/BeaconReady).
-  --   Must be >= 0 and consistent with unresolvedReserve.
-  , ppLockedJackpot      :: Integer
-  -- ^ Liquidity locked for jackpot in USDM sub-units (subtracted only
-  --   when separately reserved). Not double-counted with liabilities.
-  , ppJackpotThreshold   :: Integer
-  -- ^ State-derived PRE-RICH Jackpot floor/target in USDM sub-units.
-  --   This field is not, by itself, an activation authorization.
-  , ppSuspendedClasses   :: Integer
-  -- ^ Bitmask of suspended ticket classes.
-  --   Bit 0 = Genesis (1 USDM), bit 1 = Class 1 (2 USDM), ..., bit 7 = 100 USDM.
-  --   1 = suspended, 0 = active.
-  --   Higher classes are suspended first as solvency drops.
-  , ppPrizeHash          :: ScriptHash
-  -- ^ ScriptHash of the PrizeValidator.
-  --   Used to locate and validate PrizeDatum outputs in ticket actions.
-  }
+-- The repeated record labels deliberately provide one common accounting
+-- projection while keeping the serialized constructors distinct. Consumers
+-- must check the constructor before applying a profile-specific formula.
+data B1PrizePoolDatum
+  = B1PrizePoolDatum
+      { ppTotalLiquidity     :: Integer
+      , ppPendingLiabilities :: Integer
+      , ppUnresolvedReserve  :: Integer
+      , ppUnresolvedTicketCount :: Integer
+      , ppLockedJackpot      :: Integer
+      , ppJackpotThreshold   :: Integer
+      , ppSuspendedClasses   :: Integer
+      , ppPrizeHash          :: ScriptHash
+      }
+  | B1DirectUsdmV2Datum
+      { ppTotalLiquidity     :: Integer
+      , ppPendingLiabilities :: Integer
+      , ppUnresolvedReserve  :: Integer
+      , ppUnresolvedTicketCount :: Integer
+      , ppLockedJackpot      :: Integer
+      , ppJackpotThreshold   :: Integer
+      , ppSuspendedClasses   :: Integer
+      , ppPrizeHash          :: ScriptHash
+      }
+
+{-# INLINABLE isLegacyB1PrizePoolDatum #-}
+isLegacyB1PrizePoolDatum :: B1PrizePoolDatum -> Bool
+isLegacyB1PrizePoolDatum d =
+  case d of
+    B1PrizePoolDatum{} -> True
+    B1DirectUsdmV2Datum{} -> False
+
+{-# INLINABLE isDirectUsdmV2Datum #-}
+isDirectUsdmV2Datum :: B1PrizePoolDatum -> Bool
+isDirectUsdmV2Datum d =
+  case d of
+    B1PrizePoolDatum{} -> False
+    B1DirectUsdmV2Datum{} -> True
+
+{-# INLINABLE b1PrizePoolDatumFields #-}
+b1PrizePoolDatumFields :: B1PrizePoolDatum -> [BuiltinData]
+b1PrizePoolDatumFields d =
+  [ toBuiltinData (ppTotalLiquidity d)
+  , toBuiltinData (ppPendingLiabilities d)
+  , toBuiltinData (ppUnresolvedReserve d)
+  , toBuiltinData (ppUnresolvedTicketCount d)
+  , toBuiltinData (ppLockedJackpot d)
+  , toBuiltinData (ppJackpotThreshold d)
+  , toBuiltinData (ppSuspendedClasses d)
+  , toBuiltinData (ppPrizeHash d)
+  ]
 
 {-# INLINABLE b1PrizePoolDatumToBuiltinData #-}
 b1PrizePoolDatumToBuiltinData :: B1PrizePoolDatum -> BuiltinData
 b1PrizePoolDatumToBuiltinData d =
-  Builtins.mkConstr
-    0
-    [ toBuiltinData (ppTotalLiquidity d)
-    , toBuiltinData (ppPendingLiabilities d)
-    , toBuiltinData (ppUnresolvedReserve d)
-    , toBuiltinData (ppUnresolvedTicketCount d)
-    , toBuiltinData (ppLockedJackpot d)
-    , toBuiltinData (ppJackpotThreshold d)
-    , toBuiltinData (ppSuspendedClasses d)
-    , toBuiltinData (ppPrizeHash d)
-    ]
+  case d of
+    B1PrizePoolDatum{} ->
+      Builtins.mkConstr 0 (b1PrizePoolDatumFields d)
+    B1DirectUsdmV2Datum{} ->
+      Builtins.mkConstr 1 (b1PrizePoolDatumFields d)
 
 {-# INLINABLE b1PrizePoolDatumFromFields #-}
 b1PrizePoolDatumFromFields
-  :: [BuiltinData]
+  :: Integer
+  -> [BuiltinData]
   -> Maybe B1PrizePoolDatum
-b1PrizePoolDatumFromFields fields =
+b1PrizePoolDatumFromFields constructor fields =
   case fields of
     [f0, f1, f2, f3, f4, f5, f6, f7] ->
       case fromBuiltinData f0 of
@@ -255,9 +261,11 @@ b1PrizePoolDatumFromFields fields =
                                 Just v6 ->
                                   case fromBuiltinData f7 of
                                     Just v7 ->
-                                      Just
-                                        (B1PrizePoolDatum
-                                          v0 v1 v2 v3 v4 v5 v6 v7)
+                                      if constructor == 0
+                                        then Just (B1PrizePoolDatum v0 v1 v2 v3 v4 v5 v6 v7)
+                                        else if constructor == 1
+                                          then Just (B1DirectUsdmV2Datum v0 v1 v2 v3 v4 v5 v6 v7)
+                                          else Nothing
                                     Nothing -> Nothing
                                 Nothing -> Nothing
                             Nothing -> Nothing
@@ -270,20 +278,35 @@ b1PrizePoolDatumFromFields fields =
 
 {-# INLINABLE b1PrizePoolDatumUnsafeFromFields #-}
 b1PrizePoolDatumUnsafeFromFields
-  :: [BuiltinData]
+  :: Integer
+  -> [BuiltinData]
   -> B1PrizePoolDatum
-b1PrizePoolDatumUnsafeFromFields fields =
+b1PrizePoolDatumUnsafeFromFields constructor fields =
   case fields of
     [f0, f1, f2, f3, f4, f5, f6, f7] ->
-      B1PrizePoolDatum
-        (unsafeFromBuiltinData f0)
-        (unsafeFromBuiltinData f1)
-        (unsafeFromBuiltinData f2)
-        (unsafeFromBuiltinData f3)
-        (unsafeFromBuiltinData f4)
-        (unsafeFromBuiltinData f5)
-        (unsafeFromBuiltinData f6)
-        (unsafeFromBuiltinData f7)
+      if constructor == 0
+        then
+          B1PrizePoolDatum
+            (unsafeFromBuiltinData f0)
+            (unsafeFromBuiltinData f1)
+            (unsafeFromBuiltinData f2)
+            (unsafeFromBuiltinData f3)
+            (unsafeFromBuiltinData f4)
+            (unsafeFromBuiltinData f5)
+            (unsafeFromBuiltinData f6)
+            (unsafeFromBuiltinData f7)
+        else if constructor == 1
+          then
+            B1DirectUsdmV2Datum
+              (unsafeFromBuiltinData f0)
+              (unsafeFromBuiltinData f1)
+              (unsafeFromBuiltinData f2)
+              (unsafeFromBuiltinData f3)
+              (unsafeFromBuiltinData f4)
+              (unsafeFromBuiltinData f5)
+              (unsafeFromBuiltinData f6)
+              (unsafeFromBuiltinData f7)
+          else traceError "B1PrizePoolDatum: invalid constructor"
     _ -> traceError "B1PrizePoolDatum: invalid field count"
 
 instance ToData B1PrizePoolDatum where
@@ -295,28 +318,28 @@ instance FromData B1PrizePoolDatum where
   fromBuiltinData d =
     Builtins.matchData
       d
-      (\tag fields ->
-        if tag == 0
-          then b1PrizePoolDatumFromFields fields
+      (\\tag fields ->
+        if tag == 0 || tag == 1
+          then b1PrizePoolDatumFromFields tag fields
           else Nothing)
-      (\_ -> Nothing)
-      (\_ -> Nothing)
-      (\_ -> Nothing)
-      (\_ -> Nothing)
+      (\\_ -> Nothing)
+      (\\_ -> Nothing)
+      (\\_ -> Nothing)
+      (\\_ -> Nothing)
 
 instance UnsafeFromData B1PrizePoolDatum where
   {-# INLINABLE unsafeFromBuiltinData #-}
   unsafeFromBuiltinData d =
     Builtins.matchData
       d
-      (\tag fields ->
-        if tag == 0
-          then b1PrizePoolDatumUnsafeFromFields fields
+      (\\tag fields ->
+        if tag == 0 || tag == 1
+          then b1PrizePoolDatumUnsafeFromFields tag fields
           else traceError "B1PrizePoolDatum: invalid constructor")
-      (\_ -> traceError "B1PrizePoolDatum: expected constructor")
-      (\_ -> traceError "B1PrizePoolDatum: expected constructor")
-      (\_ -> traceError "B1PrizePoolDatum: expected constructor")
-      (\_ -> traceError "B1PrizePoolDatum: expected constructor")
+      (\\_ -> traceError "B1PrizePoolDatum: expected constructor")
+      (\\_ -> traceError "B1PrizePoolDatum: expected constructor")
+      (\\_ -> traceError "B1PrizePoolDatum: expected constructor")
+      (\\_ -> traceError "B1PrizePoolDatum: expected constructor")
 
 
 
