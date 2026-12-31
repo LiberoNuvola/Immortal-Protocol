@@ -78,6 +78,8 @@ import {
   B2_CONTROL_ADDRESS,
   B2_CONTROL_POLICY_ID,
   B2_CONTROL_TOKEN_NAME_HEX,
+  TUSDM_POLICY_ID,
+  TUSDM_TOKEN_NAME_HEX,
 } from './config'
 
 import {
