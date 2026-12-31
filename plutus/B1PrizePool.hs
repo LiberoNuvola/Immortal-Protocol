@@ -173,6 +173,24 @@ tokenAmountInOutputs info cs tn =
         tn
         + go os
 
+{-# INLINABLE tokenAmountToPubKey #-}
+tokenAmountToPubKey
+  :: PubKeyHash
+  -> CurrencySymbol
+  -> TokenName
+  -> [TxOut]
+  -> Integer
+tokenAmountToPubKey _ _ _ [] =
+  0
+tokenAmountToPubKey owner cs tn (out:outs) =
+  case addressCredential (txOutAddress out) of
+    PubKeyCredential pkh
+      | pkh == owner ->
+          assetAmount (txOutValue out) cs tn
+            + tokenAmountToPubKey owner cs tn outs
+    _ ->
+      tokenAmountToPubKey owner cs tn outs
+
 {-# INLINABLE singletonPoolTokenValid #-}
 singletonPoolTokenValid
   :: ScriptContext
@@ -587,6 +605,8 @@ mkValidator
   -> PubKeyHash
   -> BuiltinByteString
   -> BuiltinByteString
+  -> BuiltinByteString
+  -> BuiltinByteString
   -> B1PrizePoolDatum
   -> B1PrizePoolAction
   -> ScriptContext
@@ -597,6 +617,8 @@ mkValidator
   oraclePublisher
   poolPolicy
   poolName
+  tusdmPolicy
+  tusdmName
   datum
   action
   ctx =
@@ -721,6 +743,9 @@ mkValidator
 
                    Just pd ->
                      pdStatus pd == Pending
+
+                     && pdPaymentPolicy pd == tusdmPolicy
+                     && pdPaymentName pd == tusdmName
 
                      && pdPrizeAmount pd == 0
 
@@ -915,14 +940,17 @@ mkValidator
 
                        Just pd ->
                          let
-                           oracleState :: OracleStateId
-                           oracleState = unsafeFromBuiltinData oracleStateData
-
                            ticketCs =
                              pdTicketPolicy pd
 
                            ticketTn =
                              pdTicketName pd
+
+                           tusdmCs =
+                             CurrencySymbol tusdmPolicy
+
+                           tusdmTn =
+                             TokenName tusdmName
 
                            maybeOwner =
                              ticketOwnerPkh
@@ -938,38 +966,46 @@ mkValidator
                                Nothing ->
                                  False
 
-                           payoutPaid =
+                           poolInputTusdm =
+                             assetAmount
+                               (txOutValue (ownInputResolved ctx))
+                               tusdmCs
+                               tusdmTn
+
+                           poolOutputTusdm =
+                             assetAmount
+                               (ownOutputValue ctx)
+                               tusdmCs
+                               tusdmTn
+
+                           totalInputTusdm =
+                             tokenAmountInInputs info tusdmCs tusdmTn
+
+                           totalOutputTusdm =
+                             tokenAmountInOutputs info tusdmCs tusdmTn
+
+                           mintedTusdm =
+                             assetAmount (txInfoMint info) tusdmCs tusdmTn
+
+                           claimantTusdm =
                              case maybeOwner of
                                Just pkh ->
-                                 payoutPaidUsdm
-                                   info
-                                   oracleState
-                                   oraclePublisher
-                                   pkh
-                                   (pdPrizeAmount pd)
-                                   (txInfoOutputs info)
-
+                                 tokenAmountToPubKey
+                                   pkh tusdmCs tusdmTn (txInfoOutputs info)
                                Nothing ->
-                                 False
+                                 0
 
-                           poolInputUsdm =
-                             Economic.poolUsdmValue
-                               info
-                               oracleState
-                               oraclePublisher
-                               poolPolicy
-                               poolName
-                               (txOutValue
-                                 (ownInputResolved ctx))
+                           expectedTusdm =
+                             claimedAmount
+                               * Economic.directTusdmAtomsPerUsdmSubunit
 
-                           poolOutputUsdm =
-                             Economic.poolUsdmValue
-                               info
-                               oracleState
-                               oraclePublisher
-                               poolPolicy
-                               poolName
-                               (ownOutputValue ctx)
+                           directFundingValid =
+                                totalInputTusdm == poolInputTusdm
+                             && totalOutputTusdm == totalInputTusdm
+                             && mintedTusdm == 0
+                             && poolInputTusdm - poolOutputTusdm
+                                  == expectedTusdm
+                             && claimantTusdm == expectedTusdm
 
                          in
                            traceIfFalse
@@ -986,6 +1022,13 @@ mkValidator
                                 (pdPrizeAmount inPd == pdPrizeAmount pd)
 
                            && traceIfFalse
+                                "B1PrizePool: Claim payment asset is not configured tUSDM"
+                                (pdPaymentPolicy inPd == tusdmPolicy
+                                  && pdPaymentName inPd == tusdmName
+                                  && pdPaymentPolicy pd == tusdmPolicy
+                                  && pdPaymentName pd == tusdmName)
+
+                           && traceIfFalse
                                  "B1PrizePool: owner not signed"
                                  ownerSigned
 
@@ -998,12 +1041,8 @@ mkValidator
                                 (pdPrizeAmount pd == claimedAmount)
 
                            && traceIfFalse
-                                "B1PrizePool: payout USDM value insufficient"
-                                payoutPaid
-
-                           && traceIfFalse
-                                "B1PrizePool: physical pool value delta mismatch"
-                                (poolInputUsdm - poolOutputUsdm == claimedAmount)
+                                "B1PrizePool: Claim must be physically funded by Pool tUSDM"
+                                directFundingValid
 
                            && ppUnresolvedReserve n
                                 == ppUnresolvedReserve datum
@@ -1027,8 +1066,8 @@ mkValidator
                                 == ppTotalLiquidity datum - claimedAmount
 
                            && ppPendingLiabilities n
-                                 == ppPendingLiabilities datum
-                                      + EconomicKernel.liabilityClaimDelta claimedAmount
+                                  == ppPendingLiabilities datum
+                                       + EconomicKernel.liabilityClaimDelta claimedAmount
                            && solvencyInvariant n
 
         -- ==================================================
@@ -1143,6 +1182,8 @@ wrap
   -> BuiltinData
   -> BuiltinData
   -> BuiltinData
+  -> BuiltinData
+  -> BuiltinData
   -> BuiltinUnit
 wrap
   prizeHash
@@ -1150,6 +1191,8 @@ wrap
   oraclePublisher
   poolPolicy
   poolName
+  tusdmPolicy
+  tusdmName
   d
   r
   ctx =
@@ -1160,6 +1203,8 @@ wrap
         (unsafeFromBuiltinData oraclePublisher)
         (unsafeFromBuiltinData poolPolicy)
         (unsafeFromBuiltinData poolName)
+        (unsafeFromBuiltinData tusdmPolicy)
+        (unsafeFromBuiltinData tusdmName)
         (unsafeFromBuiltinData d)
         (unsafeFromBuiltinData r)
         (unsafeFromBuiltinData ctx)
@@ -1168,6 +1213,8 @@ wrap
 compiledValidatorFactory
   :: CompiledCode
        ( BuiltinData
+         -> BuiltinData
+         -> BuiltinData
          -> BuiltinData
          -> BuiltinData
          -> BuiltinData
