@@ -108,7 +108,7 @@ async function deriveTopology(directory, label, params) {
 
   const prize = scriptFromFactory(prizeEnv.envelope, [
     registryHash,
-    prizeTableToData(),
+    await prizeTableToData(),
     oracleStateIdentity,
     params.oraclePublisherPkh,
   ])
