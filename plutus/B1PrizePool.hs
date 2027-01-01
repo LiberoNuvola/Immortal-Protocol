@@ -1514,7 +1514,7 @@ compiledValidatorFactory
          -> BuiltinUnit
        )
 compiledValidatorFactory =
-  $(compile [|| wrap ||])
+  $$(compile [|| wrap ||])
 
 {-# INLINABLE wrapDirectUsdmV2 #-}
 wrapDirectUsdmV2
@@ -1568,4 +1568,4 @@ compiledDirectUsdmV2ValidatorFactory
          -> BuiltinUnit
        )
 compiledDirectUsdmV2ValidatorFactory =
-  $(compile [|| wrapDirectUsdmV2 ||])
+  $$(compile [|| wrapDirectUsdmV2 ||])

@@ -383,7 +383,7 @@ directSettlementCheck rawInfo poolHashB owner oraclePolicyB oracleNameB publishe
     check (actual == expected)
 
 compiledDirectSettlementCheck =
-  $(PlutusTx.compile [|| directSettlementCheck ||])
+  $$(PlutusTx.compile [|| directSettlementCheck ||])
 
 applyDirectSettlementCheck info expected =
   let

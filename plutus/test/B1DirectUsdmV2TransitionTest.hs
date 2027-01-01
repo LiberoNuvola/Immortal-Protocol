@@ -66,7 +66,7 @@ directClaimMarginCheck deltaDirectEEV deltaProtectedCapital =
       deltaProtectedCapital)
 
 compiledDirectClaimMarginCheck =
-  $(PlutusTx.compile [|| directClaimMarginCheck ||])
+  $$(PlutusTx.compile [|| directClaimMarginCheck ||])
 
 applyDirectClaimMarginCheck deltaDirectEEV deltaProtectedCapital =
   let
