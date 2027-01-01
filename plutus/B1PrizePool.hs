@@ -201,7 +201,7 @@ ownerCredentialInputsValue owner (i:is) =
         _ -> False
   in
     if matches
-      then txOutValue resolved <> ownerCredentialInputsValue owner is
+      then LedgerValue.unionWith (+) (txOutValue resolved) (ownerCredentialInputsValue owner is)
       else ownerCredentialInputsValue owner is
 
 {-# INLINABLE exactEnterpriseOutputsValue #-}
@@ -212,7 +212,7 @@ exactEnterpriseOutputsValue owner (o:os) =
     expected = Address (PubKeyCredential owner) Nothing
   in
     if txOutAddress o == expected
-      then txOutValue o <> exactEnterpriseOutputsValue owner os
+      then LedgerValue.unionWith (+) (txOutValue o) (exactEnterpriseOutputsValue owner os)
       else exactEnterpriseOutputsValue owner os
 
 {-# INLINABLE positiveValueDifference #-}
@@ -227,7 +227,7 @@ positiveValueDifference outputValue inputValue =
       in
         if netQuantity > 0
           then
-            LedgerValue.singleton cs tn netQuantity <> go rest
+            LedgerValue.unionWith (+) (LedgerValue.singleton cs tn netQuantity) (go rest)
           else
             go rest
 
@@ -314,8 +314,7 @@ sourceQualifiedEnterpriseValue info poolHashBytes enterpriseValue =
               && mintedQuantity == 0
               && quantity <= poolQuantity
               then
-                LedgerValue.singleton cs tn quantity
-                  <> qualify rest
+                LedgerValue.unionWith (+) (LedgerValue.singleton cs tn quantity) (qualify rest)
               else
                 qualify rest
       in
@@ -668,13 +667,13 @@ payoutPaidUsdm info oracleState oraclePublisher owner requiredUsdm =
 {-# INLINABLE payoutPaidDirectUsdmV2 #-}
 payoutPaidDirectUsdmV2
   :: TxInfo
-  -> BuiltinByteString
+  -> ScriptHash
   -> OracleStateId
   -> PubKeyHash
   -> PubKeyHash
   -> Integer
   -> Bool
-payoutPaidDirectUsdmV2 info poolHashBytes oracleState oraclePublisher owner requiredUsdm =
+payoutPaidDirectUsdmV2 info (ScriptHash poolHashBytes) oracleState oraclePublisher owner requiredUsdm =
   directClaimSettlementNumerator
     info
     poolHashBytes
