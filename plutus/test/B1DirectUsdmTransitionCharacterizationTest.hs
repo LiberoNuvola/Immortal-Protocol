@@ -421,6 +421,68 @@ makeDirectTusdmClaimContexts quotePrice claimedAmount externalSource =
     )
 
 
+-- Issue must freeze the configured tUSDM identity in the immutable PrizeDatum.
+-- The whole synthetic transaction balances, including the minted Ticket NFT.
+makeTicketIssuedContext
+  :: Builtins.BuiltinByteString
+  -> Builtins.BuiltinByteString
+  -> ScriptContext
+makeTicketIssuedContext paymentPolicy paymentName =
+  let
+    poolRef = TxOutRef (TxId (rawBytes [151])) 0
+    sourceRef = TxOutRef (TxId (rawBytes [152])) 0
+
+    beforePool = poolDatum 1_000 0
+    afterPool =
+      beforePool
+        { ppUnresolvedReserve = 1
+        , ppUnresolvedTicketCount = 1
+        }
+    pendingPrize =
+      (prizeDatum Pending 0)
+        { pdPaymentPolicy = paymentPolicy
+        , pdPaymentName = paymentName
+        }
+
+    poolInput =
+      TxInInfo poolRef
+        (scriptOut poolHash (poolValue 10_000_000 0)
+          (PlutusTx.toBuiltinData beforePool))
+    sourceInput =
+      TxInInfo sourceRef
+        (pubkeyOut sourcePkh (singleton adaSymbol adaToken 10_000_000))
+
+    poolOutput =
+      scriptOut poolHash (poolValue 10_000_000 0)
+        (PlutusTx.toBuiltinData afterPool)
+    prizeOutput =
+      scriptOut prizeHash prizeScriptValue
+        (PlutusTx.toBuiltinData pendingPrize)
+    ticketOutput =
+      pubkeyOut ownerPkh
+        (singleton (CurrencySymbol ticketPolicy) (TokenName ticketName) 1
+          <> singleton adaSymbol adaToken 5_000_000)
+    mintedTicket =
+      singleton (CurrencySymbol ticketPolicy) (TokenName ticketName) 1
+
+    info =
+      TxInfo
+        [poolInput, sourceInput]
+        []
+        [poolOutput, prizeOutput, ticketOutput]
+        mempty
+        mintedTicket
+        []
+        AssocMap.empty
+        (interval (POSIXTime 1_000) (POSIXTime 2_000))
+        [ownerPkh, sourcePkh]
+        AssocMap.empty
+        AssocMap.empty
+        (TxId (rawBytes [153]))
+  in
+    ScriptContext info (Spending poolRef)
+
+
 -- Full shared Reveal fixture with canonical commitment/beacon/game derivation.
 -- The Pool input/output baskets are EV3-canonical (singleton + approved tUSDM
 -- + ADA) and the whole TxInfo balances exactly. Both compiled validators are
@@ -828,6 +890,26 @@ main = do
       && ownerPhysicalTusdmPaid == 0
       && ownerOracleEquivalentPayout == claimedAmount)
     "Claim settlement-medium characterization: direct EEV and ProtectedCapital both fall by 200 subunits; owner receives no tUSDM and an Oracle-equivalent foreign payout"
+
+  let
+    validIssueContext =
+      makeTicketIssuedContext tusdmPolicy tusdmName
+    wrongIssueAssetContext =
+      makeTicketIssuedContext foreignPolicy foreignName
+    validIssueAccepted =
+      evalAccepts
+        (applyB1Validator (poolDatum 1_000 0) (TicketIssued 1) validIssueContext)
+    wrongIssueAssetAccepted =
+      evalAccepts
+        (applyB1Validator (poolDatum 1_000 0) (TicketIssued 1) wrongIssueAssetContext)
+
+  assert
+    validIssueAccepted
+    "TicketIssued accepts a balanced issue that freezes the configured tUSDM policy and asset name"
+
+  assert
+    (not wrongIssueAssetAccepted)
+    "TicketIssued rejects a balanced issue that attempts to freeze a different payment asset"
 
   let
     (validPrizeContext, validPoolContext) =
