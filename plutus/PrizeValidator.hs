@@ -50,10 +50,6 @@ import Types
   , B1PrizePoolDatum (..)
   )
 
-import OracleTypes
-  ( OracleStateId
-  )
-
 -- ============================================================
 -- Helpers
 -- Compact trace labels keep the shared V2 validator publishable under Cardano's
@@ -876,9 +872,9 @@ validateClaim datum rawCtx ctx =
             Nothing -> False
             Just rawSigs -> rawContainsData (toBuiltinData ownerHash) rawSigs
 
-    -- C-03: Oracle-based settlement verification. Construct the canonical
+    -- C-03: Direct settlement verification. Construct the canonical
     -- enterprise address from the typed PubKeyHash before comparing raw address
-    -- Data, so the credential is encoded once as PubKeyHash Data.
+    -- Data, so the claimant output is bound to the ticket owner's payment key.
     claimantValue =
       case maybeOwner of
         Just ownerHash ->
