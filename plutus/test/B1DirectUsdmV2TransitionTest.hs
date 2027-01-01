@@ -117,8 +117,8 @@ datumRoundTripCheck raw expectedTag =
       let
         versionMatches =
           case decoded of
-            B1PrizePoolDatum{} -> expectedTag == 0
-            B1DirectUsdmV2Datum{} -> expectedTag == 1
+            B1PrizePoolDatum{} -> Builtins.equalsInteger expectedTag 0
+            B1DirectUsdmV2Datum{} -> Builtins.equalsInteger expectedTag 1
         reencoded = toBuiltinData decoded
       in
         check
