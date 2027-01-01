@@ -3831,3 +3831,77 @@ The next work item is **not** to write or deploy validators. It is to resolve th
 Until these inputs are resolved, the work may proceed with read-only design review and isolated local fixture design, but no source/ABI/CI/workflow/branch, key, seed, wallet signature, Preprod query, transaction or deployment action is authorized.
 
 **Disposition:** the owner-authorized Preprod route is now translated into an end-to-end proof contract, but the trust root, release policy, seed condition, topology, initial profile/publisher and exact configuration remain OPEN. The #3147 fake-Ready authenticity gate remains **FAIL / RELEASE BLOCKER** on the tested commit. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**; no production or Preprod ticket-issuance readiness is claimed. No source, ABI, key, seed, workflow, branch topology, wallet, transaction or ledger change was made.
+
+
+### 10.51 — Comparative canonicality audit: H_A/H_S versus H_N (2027-01-01)
+
+**Classification:** DESIGN COMPARISON / COMPETING-ROOT THREAT MODEL / NO TOPOLOGY OR TRUST-ROOT ADOPTION. This section reconciles §§10.37, 10.39 and 10.43–10.45 against the selected bounded `OWNER_AUTHORIZED_PREPROD_GENESIS` direction in §10.48. It makes no source, ABI, key, seed, workflow, deployment or ledger change.
+
+#### A. These are not three equivalent bootstrap topologies
+
+The first distinction is compositional:
+
+- **H_A** is the common immutable deployment-identity anchor. It gives G1 and Factory separate code/state domains while binding both to the same anchored deployment tuple.
+- **H_S** is a seed-spending gate that can accompany H_A. Its purpose is to avoid the seed-address/TxOutRef self-cycle and to separate the one-time release signer from the transaction submitter. It is not a namespace root and does not replace H_A.
+- **H_N** is an alternative common-script namespace identity for governance/configuration and Factory state. It removes the separate H_G/H_F hash edge, but couples those code paths under one script identity.
+
+Therefore the meaningful comparison is **H_A + H_S + R_D** against a future **H_N + an equivalent non-circular seed/bootstrap gate + R_D**. Comparing H_A alone with H_N alone would omit the permissionless seed-spend requirement. Comparing H_S with H_N would compare different design layers.
+
+#### B. Competing-root result
+
+The adversary is allowed to construct two internally consistent release bundles for the same logical `(network, namespace, generation)`, with different seed TxOutRefs, release IDs and script identities. The release key may be capable of signing both. Each bundle may satisfy its own local bootstrap predicates.
+
+| Case | H_A + H_S | H_N |
+|---|---|---|
+| Replay the same exact seed UTxO | The seed can be consumed only once; a second spend of that outpoint fails | Same one-shot UTxO property is achievable, but an H_N-specific spending construction is not yet specified |
+| Use a different seed and a different internally consistent deployment identity | H_S can validate a second commitment if the configured release key signs it; H_A then identifies a different anchor/root | A different H_N identity can describe a separate internally consistent namespace state; no global singleton predicate is specified |
+| Use the same namespace/generation but a second valid release ID | Not rejected by H_A/H_S alone; §10.45 already records this residual | Not rejected by the current H_N predicate matrix; the equivalent release/seed/root path is still missing |
+| Rely on one independently approved canonical deployment record | Accept only the exact pinned release/seed/H_A/H_G/H_F tuple; reject the alternate tuple | The same relying rule could reject an alternate H_N tuple, once H_N bootstrap and consumers implement it |
+| Require the ledger alone to make every alternate root impossible across different script hashes | Not established | Not established |
+
+**Finding:** neither topology currently provides global on-chain singleton authority across different script identities. One-shot consumption protects one exact seed; it does not prevent a second seed from being funded under another eligible identity. A state-thread cursor serializes transitions inside one authenticated Factory identity; it does not serialize two unrelated Factory script hashes.
+
+This is not repaired by making the release signature valid. A signature proves that the configured key signed a message. Unless the verifier identity, key purpose and relying policy are themselves independently trusted, a second valid signature can authorize a second internally consistent candidate. A self-hash, caller-supplied manifest, familiar script credential, unique-looking token or owner-controlled transaction wallet is not a canonical-root proof.
+
+#### C. What R_D must mean for the bounded Preprod route
+
+For the selected owner-authorized Preprod genesis route, the currently feasible security claim is **canonical acceptance under an independently trusted deployment record**, not an unqualified claim that the Cardano ledger makes every second root impossible.
+
+At minimum, the one canonical `R_D` record and its relying policy must bind:
+
+1. Exact network, logical namespace, deployment generation, schema/domain and one canonical release ID.
+2. Exactly one seed TxOutRef and its actual spending credential/authorization condition.
+3. The exact H_S identity if used (or the equivalent H_N seed gate), including source/artifact, compiler/stdlib, parameters and reproducible script hash.
+4. The release-verification key, its one-time purpose and scope, custody/issuer, validity, revocation, compromise and succession rules. The existing Issue/V3 key is not implicitly eligible.
+5. The selected H_A or H_N identity, plus every G1, Factory, Registry/profile and consumer identity required by the accepted deployment tuple; source commit, compiler/stdlib, parameters and artifact hashes must be reproducible.
+6. The exact initial Preprod configuration/profile/policy and publisher identity, without relabelling an owner-authorized genesis configuration as GOV-18-adopted.
+7. The rule by which all relying parties obtain and enforce the same record, and how an old root is superseded without accepting two live Factory cursors for the same logical namespace.
+
+An off-chain record is not automatically an on-chain predicate. Any on-chain verifier that is expected to enforce this canonical tuple must have the trust anchor pinned through its own independently trusted parameters or through an already authenticated common root. An off-chain client/relayer must apply the same exact tuple and must not silently accept a self-declared alternative. Merely placing `R_D` beside a transaction or embedding an untrusted release ID in a datum does not make it authoritative.
+
+This is a bounded one-time genesis authority, not a founder per-round signature or ongoing administrator. `OpenRound` remains permissionless only after the canonical deployment identity and initial configuration have passed their separate gates. The corrected intermediate wallet remains an operational submitter/funder role; its ownership does not confer root or Registry authority.
+
+#### D. Feasibility ordering and falsification gate
+
+**First candidate to falsify:** retain H_A + H_S as the first feasibility path because §§10.40–10.45 already describe its non-circular dependency order, actual seed-input binding, cross-checked H_A/H_G/H_F bootstrap and permissionless-submitter distinction. This is a testing priority only, not topology approval.
+
+**H_N challenger condition:** do not call H_N feasibility-equivalent until it supplies and tests all of the following: (a) H_N derivation before the exact seed TxOutRef exists; (b) an H_N-locked permissionless seed spend bound to the exact one-time release and actual spending input; (c) the complete H_N bootstrap mint map and exact namespace/config/Factory outputs; (d) a canonical-root rule that rejects a second distinct release/seed/H_N identity for the same namespace/generation; and (e) role-state continuity and cost/contestion measurements comparable to H_A/H_S.
+
+The mandatory competing-root test for either candidate creates **two distinct, internally valid release bundles** for the same namespace/generation, using different seed outpoints and different complete script-identity sets. The test must show separately:
+
+- which bundle is pinned by `R_D`;
+- that every canonical on-chain verifier and off-chain consumer accepts the pinned bundle;
+- that every such consumer rejects the alternate bundle even though its local signatures, seed and state predicates are otherwise valid;
+- that replay of the exact pinned seed fails;
+- that root succession cannot leave both generations accepted for new rounds.
+
+A harness/setup failure, missing Plutus trace or absent consumer binding is UNKNOWN, not proof of rejection. If the target requirement is instead **ledger-only impossibility** of a second root under a different script hash, stop the H_A/H_S and H_N selection process: first specify the already authenticated namespace root/registry or equivalent pre-existing trust path that every candidate identity must consume. None is supplied by these candidates themselves.
+
+#### E. Disposition
+
+- H_A + H_S is the more complete **permissionless-bootstrap feasibility candidate** in the current record; H_S is a companion seed gate, not a rival namespace topology.
+- H_N remains a conceptual challenger and is not bootstrap-readiness-equivalent.
+- Both depend on an independently trusted `R_D` for canonical acceptance across alternate script identities. Neither establishes global ledger-only root uniqueness.
+- For the selected bounded Preprod genesis route, the defensible target is one externally approved canonical release tuple enforced by every relying party, with the residual trust in `R_D` explicit. Do not claim a stronger ledger guarantee.
+- The issuer/relying policy for `R_D`, exact key/custody/revocation model, seed authorization, concrete root-pinning mechanism and generation-succession rule remain OPEN. This section does not choose them.
+- No implementation or deployment handoff follows from this comparison. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**; PR #70 remains documentation-only, Draft and unmerged.
