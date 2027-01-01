@@ -926,6 +926,7 @@ validateClaim oracleState oraclePublisher datum rawCtx ctx =
         oraclePublisher
         claimantValue
     poolInputDatum = readPoolInput info prizePoolBs
+    poolIn = poolInputDatum
     paid =
       case maybeOwner of
         Nothing ->

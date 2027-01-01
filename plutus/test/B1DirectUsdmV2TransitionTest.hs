@@ -77,26 +77,6 @@ applyDirectClaimMarginCheck deltaDirectEEV deltaProtectedCapital =
     PlutusTx.unsafeApplyCode p0
       (Lift.liftCode plcVersion100 deltaProtectedCapital)
 
-{-# INLINABLE directClaimMarginCheck #-}
-directClaimMarginCheck :: Integer -> Integer -> BuiltinUnit
-directClaimMarginCheck deltaDirectEEV deltaProtectedCapital =
-  check
-    (B1LegacyAdapter.b1DirectClaimMarginValid
-      deltaDirectEEV
-      deltaProtectedCapital)
-
-compiledDirectClaimMarginCheck =
-  $(PlutusTx.compile [|| directClaimMarginCheck ||])
-
-applyDirectClaimMarginCheck deltaDirectEEV deltaProtectedCapital =
-  let
-    p0 =
-      PlutusTx.unsafeApplyCode compiledDirectClaimMarginCheck
-        (Lift.liftCode plcVersion100 deltaDirectEEV)
-  in
-    PlutusTx.unsafeApplyCode p0
-      (Lift.liftCode plcVersion100 deltaProtectedCapital)
-
 {-# INLINABLE exactEevCheck #-}
 exactEevCheck
   :: BuiltinByteString
