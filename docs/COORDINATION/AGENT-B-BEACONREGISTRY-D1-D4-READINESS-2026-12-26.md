@@ -4135,3 +4135,113 @@ The following cannot be inferred from existing source or from the owner's select
 No field in this list has a default value. Missing any value required by the selected profile leaves the OAR in `DRAFT` and the bootstrap at **HALT**. The first actual owner approval must bind an exact OAR digest; a general statement that “the owner authorizes Preprod” does not authorize an arbitrary release manifest.
 
 **Disposition:** §10.53 is a record-content and verification contract only. It does not instantiate `R_O`, approve an issuer/key, choose a signature algorithm, select H_A/H_S, approve a seed or publisher, authorize consumer migration, or unblock Issue #49. No source, ABI, V3, workflow, wallet, key, seed, signature, Preprod query, transaction or deployment was changed.
+
+
+### 10.54 — Recommended R_O enrollment: dual-channel owner binding (2027-01-01)
+
+**Classification:** AGENT A RECOMMENDED TRUST-ENROLLMENT PROFILE / OWNER APPROVAL OF METHOD RECORDED IN CHAT, BUT CRYPTOGRAPHIC ENROLLMENT NOT YET COMPLETE. This section converts the authorization to proceed into one concrete, bounded candidate for authenticating the initial Owner Trust Anchor. It does not claim that the owner has already supplied either signature, does not create or select a wallet/key, and does not authorize a release, bootstrap, transaction or deployment.
+
+#### A. Selected candidate: bind the repository owner identity to an owner-controlled Cardano address
+
+For the one-time Preprod genesis pilot, use two independent proof-of-possession channels over the **same canonical Owner Root Binding Statement (ORBS)**:
+
+1. **GitHub owner channel:** a user-controlled GPG or SSH signing key, registered to the repository-owner GitHub account, signs a commit containing the exact ORBS bytes. GitHub must report the signature as cryptographically verified; author and committer must both resolve to the repository-owner account ID. A GitHub web-flow signature or bot-generated commit is not accepted as the owner's personal-key proof.
+2. **Cardano wallet channel:** the owner-controlled Shelley address signs the same ORBS digest using CIP-8 `COSE_Sign1` message signing. Verification must validate the COSE signature, public key, algorithm and the protected full-address binding against the exact claimed address.
+
+The two signatures bind the GitHub project-owner identity to the Cardano address. Neither channel is sufficient alone. This is an owner self-bootstrap with an explicit two-channel reliance assumption, not DAO/community consensus, a legal identity assertion, or a trustless decentralized identity system.
+
+#### B. GitHub identity values already observed — exact scope
+
+The repository metadata currently reports:
+
+- Repository: `LiberoNuvola/Immortal-Protocol`
+- Immutable GitHub repository ID: `1010938083`
+- Repository-owner login: `LiberoNuvola`
+- Immutable GitHub user ID: `211559156`
+
+Evidence: [repository metadata](https://api.github.com/repos/LiberoNuvola/Immortal-Protocol). These numeric IDs are platform identifiers, not a claim about the owner's civil/legal identity. The relying policy trusts GitHub as the identity provider for the mapping of the account ID to the repository-owner role; that platform dependency must remain explicit.
+
+**Current signature-status check:** commit [`9f020bc287df91c5433a19ca1a3aab8eda57b664`](https://github.com/LiberoNuvola/Immortal-Protocol/commit/9f020bc287df91c5433a19ca1a3aab8eda57b664), which added §10.53, reports `verification.verified=false`, `reason=unsigned` in the GitHub commit API. Its author/committer account metadata is not a personal signature. It is expressly **not** accepted as the GitHub channel proof for `R_O`.
+
+A future qualifying GitHub proof must use the owner's own GPG or SSH signing key registered to this account. GitHub's documented `Verified` state means the signature was cryptographically verified against a key associated with the account; a web-interface commit may instead be signed by GitHub's `web-flow` key, which is not the personal-key proof required here. The exact public-key fingerprint must be recorded in `R_O`; a mutable login string alone is insufficient. See [GitHub signature verification](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification).
+
+#### C. Cardano channel: proof of address control without a transaction
+
+The owner must nominate the exact owner-controlled **Preprod Shelley address**. No previously supplied wallet address is copied into this record because it was expressly corrected as wrong and no replacement has yet been supplied.
+
+The nominated wallet signs only the ORBS message using CIP-8. CIP-8 defines a COSE-based signature over arbitrary data; its verification model requires checking the signature algorithm and, for Shelley addresses, binding the public key to the full address in the protected header. The wallet signature proves control of the corresponding address/key at signing time. It does not by itself prove the human identity of the owner or the authority of the GitHub account.
+
+The operation is message signing only: no transaction, UTxO spend, fee, seed phrase or private-key export is required. The owner must review the exact message in the wallet before signing. Never ask the owner to disclose a recovery phrase, private key or signing key.
+
+References: [CIP-0008 — Message Signing](https://cips.cardano.org/cip/CIP-0008), especially the `COSE_Sign1` structure and address/public-key verification discussion; [Cardano glossary — CIP-8](https://cardano.org/glossary/cip-8/).
+
+#### D. Canonical Owner Root Binding Statement
+
+The ORBS is a small, versioned, deterministic UTF-8 statement. It is not the later Owner Authorization Record and does not contain the deployment Release Manifest. Its purpose is only to bind the project-owner platform principal to the nominated Cardano address for the bounded authority class.
+
+The eventual message shape is:
+
+```text
+IMMORTAL-OWNER-ROOT-BINDING-v1
+repository=LiberoNuvola/Immortal-Protocol
+repository_id=1010938083
+github_owner_id=211559156
+network=cardano-preprod
+authority_class=OWNER_AUTHORIZED_PREPROD_GENESIS
+cardano_address=<exact owner-controlled Preprod Shelley address>
+record_id=<unique enrollment record identifier>
+nonce=<fresh cryptographically random challenge>
+```
+
+Normative encoding rules for this pilot candidate:
+
+- UTF-8, no BOM, LF line endings, exact field order shown, no duplicate/unknown fields, no trailing whitespace, one final LF.
+- `cardano_address` must be the exact owner-confirmed address; no address is inferred from a wallet nickname or previous incorrect value.
+- `record_id` and `nonce` are generated once for the enrollment attempt. The nonce must be cryptographically random and at least 256 bits; a fixed string, timestamp alone or reused challenge is invalid.
+- Compute SHA-256 over the exact ORBS bytes. The GitHub-signed commit must contain those exact bytes and the digest; the CIP-8 payload must sign the exact ORBS bytes (or the explicitly versioned digest-only profile if the wallet's message-size constraints require it). The final profile must choose one representation and golden test vectors before signing.
+- Both proof artifacts must resolve to the same ORBS digest. Any change to address, account ID, scope, record ID or nonce requires a new statement and both signatures.
+
+Do not create a real challenge, publish a wallet address or ask for a wallet signature until the owner has supplied/confirmed the correct address and the exact message bytes are ready for inspection.
+
+#### E. Trust interpretation and limits
+
+The resulting `R_O` is the tuple:
+
+`(repository_id, github_owner_id, github_signing_key_fingerprint, Cardano Preprod address, CIP-8 verification key/address binding, ORBS digest, authority_class)`.
+
+Reliance requires all of the following:
+
+- GitHub resolves the exact repository and owner IDs, and the personal Git signing key was verified for the owner account at the relevant approval point.
+- The ORBS commit is genuinely signed by that personal key, with the expected author/committer account identity.
+- The CIP-8 signature verifies over the same ORBS bytes, and the protected address/public-key relation matches the nominated address.
+- The ORBS scope is exactly `OWNER_AUTHORIZED_PREPROD_GENESIS`; no Mainnet, general governance, per-round, RegistryPublish, policy-update or upgrade authority is implied.
+- The OAR references this exact `R_O` tuple and both proof artifacts. The Genesis Release key remains separate and can sign only the RM explicitly delegated by the OAR.
+- The exact `R_O` tuple/digest is distributed and pinned by relying parties before use. A self-published ORBS or OAR URL is not enough; each relying party must independently retrieve/verify both channels and pin the resulting tuple.
+
+This model still trusts GitHub's account/key association and the Cardano wallet's signature implementation; it does not prove a legal identity, protect against simultaneous compromise of both channels, or create a community/DAO decision. Those limitations are acceptable only as an explicit, one-time owner-authorized Preprod genesis assumption. They must not be hidden behind the label “decentralized”.
+
+#### F. Revocation and recovery boundary
+
+- If either channel is revoked, disputed or cannot be historically verified before bootstrap, the enrollment is `UNVERIFIABLE` and genesis HALTs.
+- If either key is suspected compromised, do not accept new OARs under the affected `R_O`.
+- After `R_O` is activated, replacing either identity requires a separately approved succession record and a fresh proof over the successor ORBS. The existing record does not authorize silent rotation.
+- If one channel is unavailable or compromised and no independently approved recovery authority exists, HALT. Do not let the remaining single channel replace it.
+- Historical verification retains the exact signed ORBS bytes, both signature artifacts, GitHub verification record/time, public-key fingerprint, wallet address/public key, lifecycle evidence and the root-policy version.
+
+GitHub's persistent signature-verification record is historical evidence of verification at a point in time; GitHub documents that it can remain marked verified after a signing key is later revoked or expired. Therefore a `Verified` badge alone is not a current revocation/status check. The OAR verifier must separately check the key lifecycle and historical authorization policy. See [GitHub persistent signature verification](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification#persistent-commit-signature-verification).
+
+#### G. Enrollment state and next executable boundary
+
+The verified evidence currently available is:
+
+- GitHub repository ID and owner account ID: **observed**.
+- A user-controlled personal GPG/SSH signature on an ORBS: **not supplied**.
+- Correct owner-controlled Preprod address: **not supplied**.
+- CIP-8 signature over the ORBS: **not supplied**.
+- Complete `R_O` enrollment: **NOT ESTABLISHED**.
+
+Therefore `R_O` remains `DRAFT / UNVERIFIABLE`; no OAR may be issued and no Genesis Release manifest may be treated as authorized yet.
+
+**Single next input required:** the exact owner-controlled Preprod Shelley address to bind into the ORBS. This is a public address, not a seed phrase or private key. After receiving it, the next safe deliverable is the exact human-readable challenge and digest for owner review; the owner then signs it with CIP-8 and produces the personal-key-signed GitHub proof. Do not submit a transaction.
+
+**Disposition:** this is the recommended two-channel owner-root enrollment profile based on the authorization to proceed. It does not claim that `R_O` exists yet and does not authorize actual signing, bootstrap or deployment. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**. No source, ABI, V3, workflow, wallet, key, seed, signature, Preprod query, transaction or deployment was changed.
