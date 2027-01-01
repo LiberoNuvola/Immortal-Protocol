@@ -37,6 +37,7 @@ import PlutusLedgerApi.V1.Scripts (Datum (..))
 import PlutusLedgerApi.V2.Tx (OutputDatum (..), TxOut (..))
 import qualified PlutusTx.AssocMap as AssocMap
 
+import OracleTypes (OracleStateId (..), OracleQuote (..), OracleDatum (..))
 import qualified B1PrizePool
 
 rawBytes :: [Integer] -> Builtins.BuiltinByteString
@@ -60,6 +61,42 @@ settlementPolicy = rawBytes (replicate 28 0x34)
 
 settlementName :: Builtins.BuiltinByteString
 settlementName = rawBytes [0x53, 0x45, 0x54, 0x54, 0x4c, 0x45]
+
+poolHashBytes :: Builtins.BuiltinByteString
+poolHashBytes = rawBytes (replicate 28 0x33)
+
+unrelatedPolicy :: Builtins.BuiltinByteString
+unrelatedPolicy = rawBytes (replicate 28 0x38)
+
+unrelatedName :: Builtins.BuiltinByteString
+unrelatedName = rawBytes [0x55, 0x4e, 0x52, 0x45, 0x4c]
+
+oraclePolicy :: Builtins.BuiltinByteString
+oraclePolicy = rawBytes (replicate 28 0x39)
+
+oracleName :: Builtins.BuiltinByteString
+oracleName = rawBytes [0x4f, 0x52, 0x41, 0x43, 0x4c, 0x45]
+
+oraclePublisher :: PubKeyHash
+oraclePublisher = PubKeyHash (rawBytes (replicate 28 0x3a))
+
+settlementQuote :: OracleQuote
+settlementQuote =
+  OracleQuote settlementPolicy settlementName 1_000_000 1_500 oraclePublisher
+
+oracleOutput :: TxOut
+oracleOutput =
+  TxOut
+    (Address (PubKeyCredential oraclePublisher) Nothing)
+    (singleton (CurrencySymbol oraclePolicy) (TokenName oracleName) 1)
+    (OutputDatum
+      (Datum
+        (PlutusTx.toBuiltinData (OracleQuoteSet [settlementQuote]))))
+    Nothing
+
+oracleReference :: TxInInfo
+oracleReference =
+  TxInInfo (TxOutRef (TxId (rawBytes [5])) 0) oracleOutput
 
 poolPolicy :: Builtins.BuiltinByteString
 poolPolicy = rawBytes (replicate 28 0x35)
@@ -170,6 +207,208 @@ balancedClaimantChangeInfo =
       AssocMap.empty
       (TxId (rawBytes [4]))
 
+
+-- Positive source-exclusive control: the claimant has a different asset B,
+-- while only the unique Pool input contains settlement asset A. The Pool alone
+-- can therefore fund the exact enterprise payout of 50 A.
+balancedUnrelatedClaimantInfo :: TxInfo
+balancedUnrelatedClaimantInfo =
+  let
+    ownerInputValue =
+      singleton
+        (CurrencySymbol unrelatedPolicy)
+        (TokenName unrelatedName)
+        100
+        <> singleton adaSymbol adaToken 2_500_000
+
+    poolInputValue =
+      singleton (CurrencySymbol poolPolicy) (TokenName poolName) 1
+        <> singleton
+          (CurrencySymbol settlementPolicy)
+          (TokenName settlementName)
+          50
+        <> singleton adaSymbol adaToken 7_500_000
+
+    poolOutputValue =
+      singleton (CurrencySymbol poolPolicy) (TokenName poolName) 1
+        <> singleton adaSymbol adaToken 5_000_000
+
+    prizeValue = singleton adaSymbol adaToken 2_000_000
+
+    enterprisePayout =
+      pubkeyOut enterpriseAddress
+        (singleton
+          (CurrencySymbol settlementPolicy)
+          (TokenName settlementName)
+          50
+          <> singleton adaSymbol adaToken 2_500_000)
+
+    returnedOwnerChange =
+      pubkeyOut ownerStakingAddress ownerInputValue
+
+    poolInput =
+      TxInInfo
+        (TxOutRef (TxId (rawBytes [11])) 0)
+        (scriptOut poolHash poolInputValue)
+    prizeInput =
+      TxInInfo
+        (TxOutRef (TxId (rawBytes [12])) 0)
+        (scriptOut prizeHash prizeValue)
+    ownerInput =
+      TxInInfo
+        (TxOutRef (TxId (rawBytes [13])) 0)
+        (pubkeyOut ownerStakingAddress ownerInputValue)
+
+    poolOutput = scriptOut poolHash poolOutputValue
+    prizeOutput = scriptOut prizeHash prizeValue
+  in
+    TxInfo
+      [poolInput, prizeInput, ownerInput]
+      [oracleReference]
+      [poolOutput, prizeOutput, enterprisePayout, returnedOwnerChange]
+      mempty
+      mempty
+      []
+      AssocMap.empty
+      (interval (POSIXTime 1_000) (POSIXTime 2_000))
+      [ownerPkh]
+      AssocMap.empty
+      AssocMap.empty
+      (TxId (rawBytes [14]))
+
+balancedUnrelatedClaimantInfoSplit :: TxInfo
+balancedUnrelatedClaimantInfoSplit =
+  case txInfoOutputs balancedUnrelatedClaimantInfo of
+    [poolOutput, prizeOutput, _, ownerChange] ->
+      let
+        partA =
+          pubkeyOut enterpriseAddress
+            (singleton (CurrencySymbol settlementPolicy) (TokenName settlementName) 20
+              <> singleton adaSymbol adaToken 1_250_000)
+        partB =
+          pubkeyOut enterpriseAddress
+            (singleton (CurrencySymbol settlementPolicy) (TokenName settlementName) 30
+              <> singleton adaSymbol adaToken 1_250_000)
+      in
+        balancedUnrelatedClaimantInfo
+          { txInfoOutputs = [poolOutput, prizeOutput, partA, partB, ownerChange] }
+    _ -> balancedUnrelatedClaimantInfo
+
+balancedUnrelatedClaimantInfoMintPositive :: TxInfo
+balancedUnrelatedClaimantInfoMintPositive =
+  let
+    info = balancedUnrelatedClaimantInfo
+    outputs = txInfoOutputs info
+    mintOne =
+      singleton
+        (CurrencySymbol settlementPolicy)
+        (TokenName settlementName)
+        1
+  in
+    case outputs of
+      [poolOutput, prizeOutput, enterprisePayout, ownerChange] ->
+        info
+          { txInfoMint = mintOne
+          , txInfoOutputs =
+              [ poolOutput
+              , prizeOutput
+              , enterprisePayout
+              , ownerChange
+                  { txOutValue =
+                      txOutValue ownerChange <> mintOne
+                  }
+              ]
+          }
+      _ -> info
+
+balancedUnrelatedClaimantInfoMintNegative :: TxInfo
+balancedUnrelatedClaimantInfoMintNegative =
+  let
+    info = balancedUnrelatedClaimantInfo
+    outputs = txInfoOutputs info
+    burnOne =
+      singleton
+        (CurrencySymbol settlementPolicy)
+        (TokenName settlementName)
+        (-1)
+  in
+    case outputs of
+      [poolOutput, prizeOutput, _, ownerChange] ->
+        info
+          { txInfoMint = burnOne
+          , txInfoOutputs =
+              [ poolOutput
+              , prizeOutput
+              , pubkeyOut enterpriseAddress
+                  (singleton
+                    (CurrencySymbol settlementPolicy)
+                    (TokenName settlementName)
+                    49
+                    <> singleton adaSymbol adaToken 2_500_000)
+              , ownerChange
+              ]
+          }
+      _ -> info
+
+{-# INLINABLE enterpriseOutputsValue #-}
+enterpriseOutputsValue :: PubKeyHash -> [TxOut] -> Value
+enterpriseOutputsValue _ [] = mempty
+enterpriseOutputsValue owner (out:rest) =
+  if txOutAddress out == Address (PubKeyCredential owner) Nothing
+    then txOutValue out <> enterpriseOutputsValue owner rest
+    else enterpriseOutputsValue owner rest
+
+{-# INLINABLE directSettlementCheck #-}
+directSettlementCheck
+  :: Builtins.BuiltinData
+  -> BuiltinByteString
+  -> PubKeyHash
+  -> BuiltinByteString
+  -> BuiltinByteString
+  -> PubKeyHash
+  -> Integer
+  -> BuiltinUnit
+directSettlementCheck rawInfo poolHashB owner oraclePolicyB oracleNameB publisher expected =
+  let
+    info = unsafeFromBuiltinData rawInfo
+    enterpriseValue = enterpriseOutputsValue owner (txInfoOutputs info)
+    actual =
+      B1PrizePool.directClaimSettlementNumerator
+        info
+        poolHashB
+        enterpriseValue
+        (OracleStateId oraclePolicyB oracleNameB)
+        publisher
+  in
+    check (actual == expected)
+
+compiledDirectSettlementCheck =
+  $(PlutusTx.compile [|| directSettlementCheck ||])
+
+applyDirectSettlementCheck info expected =
+  let
+    p0 =
+      PlutusTx.unsafeApplyCode compiledDirectSettlementCheck
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData info))
+    p1 =
+      PlutusTx.unsafeApplyCode p0
+        (Lift.liftCode plcVersion100 poolHashBytes)
+    p2 =
+      PlutusTx.unsafeApplyCode p1
+        (Lift.liftCode plcVersion100 ownerPkh)
+    p3 =
+      PlutusTx.unsafeApplyCode p2
+        (Lift.liftCode plcVersion100 oraclePolicy)
+    p4 =
+      PlutusTx.unsafeApplyCode p3
+        (Lift.liftCode plcVersion100 oracleName)
+    p5 =
+      PlutusTx.unsafeApplyCode p4
+        (Lift.liftCode plcVersion100 oraclePublisher)
+  in
+    PlutusTx.unsafeApplyCode p5
+      (Lift.liftCode plcVersion100 expected)
+
 {-# INLINABLE claimantNetValueCheck #-}
 claimantNetValueCheck
   :: Builtins.BuiltinData
@@ -267,4 +506,43 @@ main = do
   assert (not (evalAccepts (applyClaimantNetValueCheck 50)))
     "candidate global-input netting has a false-negative for the 50-unit protocol payout plus preserved claimant change"
 
-  putStrLn "D9 RESULT: GLOBAL OWNER-INPUT NETTING HAS A VALUE-BALANCED FALSE NEGATIVE; SOURCE ATTRIBUTION RULE REMAINS OPEN"
+
+  assert (evalAccepts (applyDirectSettlementCheck balancedClaimantChangeInfo 0))
+    "source-exclusive rule excludes settlement asset A when a non-Pool claimant input also contains A"
+  assert (not (evalAccepts (applyDirectSettlementCheck balancedClaimantChangeInfo 50_000_000)))
+    "claimant-funded A cannot qualify toward the frozen 50-unit payout"
+
+  assert (evalAccepts (applyDirectSettlementCheck balancedUnrelatedClaimantInfo 50_000_000))
+    "Pool-only A remains qualified when claimant inputs contain only unrelated asset B"
+  assert (not (evalAccepts (applyDirectSettlementCheck balancedUnrelatedClaimantInfo 49_000_000)))
+    "exact weighted settlement rejects a one-unit underpayment"
+  assert (not (evalAccepts (applyDirectSettlementCheck balancedUnrelatedClaimantInfo 51_000_000)))
+    "exact weighted settlement rejects a one-unit overpayment"
+
+  assert (evalAccepts (applyDirectSettlementCheck balancedUnrelatedClaimantInfoSplit 50_000_000))
+    "split outputs at the exact enterprise address aggregate to the same exact payout"
+
+  assert
+    ( foldr ((<>) . txOutValue . txInInfoResolved) mempty
+        (txInfoInputs balancedUnrelatedClaimantInfoMintPositive)
+        <> txInfoMint balancedUnrelatedClaimantInfoMintPositive
+        == foldr ((<>) . txOutValue) mempty
+             (txInfoOutputs balancedUnrelatedClaimantInfoMintPositive)
+    )
+    "positive-mint source fixture balances inputs, mint and outputs"
+  assert (evalAccepts (applyDirectSettlementCheck balancedUnrelatedClaimantInfoMintPositive 0))
+    "positive net mint disqualifies the settlement asset"
+
+  assert
+    ( foldr ((<>) . txOutValue . txInInfoResolved) mempty
+        (txInfoInputs balancedUnrelatedClaimantInfoMintNegative)
+        <> txInfoMint balancedUnrelatedClaimantInfoMintNegative
+        == foldr ((<>) . txOutValue) mempty
+             (txInfoOutputs balancedUnrelatedClaimantInfoMintNegative)
+    )
+    "negative-burn source fixture balances inputs, mint and outputs"
+  assert (evalAccepts (applyDirectSettlementCheck balancedUnrelatedClaimantInfoMintNegative 0))
+    "negative net burn disqualifies the settlement asset"
+
+  putStrLn "D9 RESULT: source-exclusive asset qualification and exact aggregate Oracle settlement vectors passed"
+

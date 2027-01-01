@@ -52,6 +52,7 @@ import Types
   )
 
 import B1LegacyAdapter ( b1PoolProtectedCapital, b1DirectClaimMarginValid )
+import qualified B1PrizePool
 import PreRichEconomicProfile ( preRichEconomicProfileV1 )
 
 import OracleTypes
@@ -899,15 +900,20 @@ validateClaim oracleState oraclePublisher datum rawCtx ctx =
             Nothing -> False
             Just rawSigs -> rawContainsData (toBuiltinData ownerHash) rawSigs
 
-    -- C-03: Oracle-based settlement verification. Construct the canonical
-    -- enterprise address from the typed PubKeyHash before comparing raw address
-    -- Data, so the credential is encoded once as PubKeyHash Data.
+    -- Aggregate the complete Value at the canonical enterprise address.
+    -- The V2 source-qualified path uses this same aggregate in B1 and Prize.
+    enterpriseOutputs =
+      case maybeOwner of
+        Just ownerHash ->
+          rawClaimantValue (toBuiltinData ownerHash) rawCtx (txInfoOutputs info)
+        Nothing -> mempty
+
+    -- Preserve the legacy settlement conversion. Direct-USDM V2 uses the
+    -- source-exclusive helper below and never nets all claimant inputs.
     claimantValue =
       case maybeOwner of
         Just ownerHash ->
           let
-            enterpriseOutputs =
-              rawClaimantValue (toBuiltinData ownerHash) rawCtx (txInfoOutputs info)
             claimantInputs =
               claimantCredentialInputsValue ownerHash (txInfoInputs info)
           in
@@ -919,7 +925,23 @@ validateClaim oracleState oraclePublisher datum rawCtx ctx =
         oracleState
         oraclePublisher
         claimantValue
-    paid = paidUsdm == pdPrizeAmount datum
+    poolInputDatum = readPoolInput info prizePoolBs
+    paid =
+      case maybeOwner of
+        Nothing ->
+          False
+        Just _ ->
+          case poolInputDatum of
+            B1PrizePoolDatum{} ->
+              paidUsdm == pdPrizeAmount datum
+            B1DirectUsdmV2Datum{} ->
+              B1PrizePool.directClaimSettlementNumerator
+                info
+                prizePoolBs
+                enterpriseOutputs
+                oracleState
+                oraclePublisher
+                == pdPrizeAmount datum * Economic.usdmPrecision
 
     -- Continuing UTxO marked Claimed; frozen economic fields immutable.
     nextOk =
@@ -947,9 +969,6 @@ validateClaim oracleState oraclePublisher datum rawCtx ctx =
         Nothing ->
           traceIfFalse "14" False
         Just poolOut ->
-          let
-            poolIn = readPoolInput info prizePoolBs
-          in
                traceIfFalse "15"
                  (ppPrizeHash poolOut == ownPrizeHash)
             && traceIfFalse "16"

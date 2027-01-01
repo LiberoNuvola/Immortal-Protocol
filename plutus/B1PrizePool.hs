@@ -14,6 +14,8 @@ module B1PrizePool
   , compiledDirectUsdmV2ValidatorFactory
   , exactDirectUsdmEev
   , claimantNetSettlementValue
+  , sourceQualifiedEnterpriseValue
+  , directClaimSettlementNumerator
   ) where
 
 import PlutusLedgerApi.V2
@@ -235,6 +237,127 @@ claimantNetSettlementValue info owner =
   positiveValueDifference
     (exactEnterpriseOutputsValue owner (txInfoOutputs info))
     (ownerCredentialInputsValue owner (txInfoInputs info))
+
+
+-- | Locate exactly one consumed Pool input by its immutable script hash.
+-- Nothing is returned when the input is absent or ambiguous.
+{-# INLINABLE uniquePoolInput #-}
+uniquePoolInput :: [TxInInfo] -> ScriptHash -> Maybe TxInInfo
+uniquePoolInput inputs expectedHash = go inputs Nothing
+  where
+    go [] found = found
+    go (i:is) found =
+      case addressCredential (txOutAddress (txInInfoResolved i)) of
+        ScriptCredential actualHash
+          | actualHash == expectedHash ->
+              case found of
+                Just _ -> Nothing
+                Nothing -> go is (Just i)
+        _ -> go is found
+
+{-# INLINABLE inputAssetQuantityOutsidePool #-}
+inputAssetQuantityOutsidePool
+  :: [TxInInfo]
+  -> ScriptHash
+  -> CurrencySymbol
+  -> TokenName
+  -> Integer
+inputAssetQuantityOutsidePool [] _ _ _ = 0
+inputAssetQuantityOutsidePool (i:is) poolHash cs tn =
+  case addressCredential (txOutAddress (txInInfoResolved i)) of
+    ScriptCredential h
+      | h == poolHash ->
+          inputAssetQuantityOutsidePool is poolHash cs tn
+    _ ->
+      assetAmount (txOutValue (txInInfoResolved i)) cs tn
+        + inputAssetQuantityOutsidePool is poolHash cs tn
+
+-- | Filter the complete canonical enterprise-address Value to asset units
+-- whose only ordinary spending-input source is the unique B1 Pool input.
+-- ADA is excluded because its transaction sources include fee, withdrawal,
+-- certificate and minimum-UTxO effects outside this first qualification profile.
+-- Any competing input or non-zero net mint/burn disqualifies the whole asset
+-- unit; no fractional source attribution is attempted.
+{-# INLINABLE sourceQualifiedEnterpriseValue #-}
+sourceQualifiedEnterpriseValue
+  :: TxInfo
+  -> BuiltinByteString
+  -> Value
+  -> Value
+sourceQualifiedEnterpriseValue info poolHashBytes enterpriseValue =
+  case uniquePoolInput (txInfoInputs info) (ScriptHash poolHashBytes) of
+    Nothing ->
+      traceError "B1PrizePool: unique Pool input required for source qualification"
+    Just poolInput ->
+      let
+        poolHash = ScriptHash poolHashBytes
+        poolValue = txOutValue (txInInfoResolved poolInput)
+        mintedValue = txInfoMint info
+
+        qualify [] = mempty
+        qualify ((cs, tn, quantity):rest) =
+          let
+            poolQuantity = assetAmount poolValue cs tn
+            otherQuantity =
+              inputAssetQuantityOutsidePool
+                (txInfoInputs info)
+                poolHash
+                cs
+                tn
+            mintedQuantity = assetAmount mintedValue cs tn
+            isAda = cs == adaSymbol && tn == adaToken
+          in
+            if not isAda
+              && quantity > 0
+              && poolQuantity > 0
+              && otherQuantity == 0
+              && mintedQuantity == 0
+              && quantity <= poolQuantity
+              then
+                LedgerValue.singleton cs tn quantity
+                  <> qualify rest
+              else
+                qualify rest
+      in
+        qualify (LedgerValue.flattenValue enterpriseValue)
+
+-- | Exact Direct-USDM V2 Claim settlement numerator. Unlike the legacy
+-- per-asset ceiling conversion, this sums quote-weighted atomic quantities
+-- first and compares the single numerator to payout * precision.
+{-# INLINABLE directClaimSettlementNumerator #-}
+directClaimSettlementNumerator
+  :: TxInfo
+  -> BuiltinByteString
+  -> Value
+  -> OracleStateId
+  -> PubKeyHash
+  -> Integer
+directClaimSettlementNumerator
+  info
+  poolHashBytes
+  enterpriseValue
+  oracleState
+  oraclePublisher =
+    go
+      (LedgerValue.flattenValue
+        (sourceQualifiedEnterpriseValue
+          info
+          poolHashBytes
+          enterpriseValue))
+  where
+    go [] = 0
+    go ((cs, tn, quantity):rest) =
+      let
+        price =
+          Economic.oraclePriceFor
+            (txInfoReferenceInputs info)
+            oracleState
+            oraclePublisher
+            info
+            (unCurrencySymbol cs)
+            (unTokenName tn)
+      in
+        quantity * price + go rest
 
 {-# INLINABLE protectedCapital #-}
 protectedCapital :: B1PrizePoolDatum -> Integer
@@ -540,6 +663,25 @@ payoutPaidUsdm info oracleState oraclePublisher owner requiredUsdm =
     oraclePublisher
     (claimantNetSettlementValue info owner)
     == requiredUsdm
+
+
+{-# INLINABLE payoutPaidDirectUsdmV2 #-}
+payoutPaidDirectUsdmV2
+  :: TxInfo
+  -> BuiltinByteString
+  -> OracleStateId
+  -> PubKeyHash
+  -> PubKeyHash
+  -> Integer
+  -> Bool
+payoutPaidDirectUsdmV2 info poolHashBytes oracleState oraclePublisher owner requiredUsdm =
+  directClaimSettlementNumerator
+    info
+    poolHashBytes
+    (exactEnterpriseOutputsValue owner (txInfoOutputs info))
+    oracleState
+    oraclePublisher
+    == requiredUsdm * Economic.usdmPrecision
 
 -- | Claim must end at or before expiry.
 {-# INLINABLE claimBeforeExpiry #-}
@@ -1046,8 +1188,8 @@ mkValidatorCore
                                  False
 
                            payoutPaid =
-                             case maybeOwner of
-                               Just pkh ->
+                             case (maybeOwner, accountingProfile) of
+                               (Just pkh, LegacyOracleProfile) ->
                                  payoutPaidUsdm
                                    info
                                    oracleState
@@ -1055,7 +1197,16 @@ mkValidatorCore
                                    pkh
                                    (pdPrizeAmount pd)
 
-                               Nothing ->
+                               (Just pkh, DirectUsdmV2Profile _ _) ->
+                                 payoutPaidDirectUsdmV2
+                                   info
+                                   (ownScriptHash ctx)
+                                   oracleState
+                                   oraclePublisher
+                                   pkh
+                                   (pdPrizeAmount pd)
+
+                               _ ->
                                  False
 
                            poolInputEev =
