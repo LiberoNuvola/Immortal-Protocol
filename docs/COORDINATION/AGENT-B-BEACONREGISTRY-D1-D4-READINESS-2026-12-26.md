@@ -3650,3 +3650,51 @@ Accordingly, this decision permits the team to design and verify a bounded Prepr
 | Preprod ticket-issuance readiness | **NOT CLEARED** while SyncBeacon fake-Ready authenticity and other applicable release gates remain open |
 
 **Disposition:** the owner has resolved the governance-route choice for the first Preprod deployment, not the implementation design or release readiness. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED** until the authenticated per-round identity/lifecycle, exact deployment authority, G1/G2 proof contracts, consumer parity, migration policy and scoped implementation handoff are approved and verified. No source, ABI, key, seed, workflow, branch topology, transaction or ledger change is authorized by this decision.
+
+### 10.49 — Owner clarification: intermediate wallet control and address correction (2027-01-01)
+
+**Classification:** OWNER-SUPPLIED OPERATIONAL FACT / ADDRESS CORRECTION PENDING. The protocol owner clarifies that the intermediate wallet in the Preprod bootstrap flow has always been under the owner's control; the previously supplied wallet address was incorrect. Any earlier description that implicitly treated that intermediate wallet as an unrelated third-party wallet is superseded by this clarification.
+
+#### A. What is corrected
+
+- The intermediate wallet is owner-controlled and may be treated as the owner's operational transaction wallet for the bounded Preprod bootstrap flow.
+- The previously supplied address must not be reused as the intermediate-wallet identity.
+- The corrected address has not been supplied in this clarification. No replacement address, payment credential, stake credential, key hash, wallet fingerprint or derivation path is inferred or fabricated.
+- Until the corrected address is explicitly supplied and independently checked against the intended network, address-format and credential data, the exact wallet-address binding remains **OPEN**.
+
+#### B. What is not established by wallet ownership
+
+Owner control of the intermediate wallet clarifies who controls that operational wallet. It does not by itself establish:
+
+- that a Registry UTxO was created by executing the Registry validator;
+- that a Factory or authenticated bootstrap policy issued the per-round identity asset;
+- that a Ready-shaped datum at a Registry script credential has authenticated provenance;
+- that the wallet is the independently pinned deployment trust root or release-authority key;
+- that any wallet signature, address or submitted transaction constitutes GOV-18 adoption.
+
+The #3147 observation must therefore be described precisely: the local-Yaci fixture used an ordinary payment to the configured Registry script credential, without Registry validator attachment/execution or authenticated provenance, and SyncBeacon accepted the resulting Ready-shaped reference. The owner's wallet-control clarification changes the attribution of the operational wallet; it does not change those transaction facts or close the authenticity failure.
+
+#### C. Role separation for the Preprod design
+
+The next design revision must distinguish these roles rather than collapse them into one "wallet authority":
+
+1. **Owner/genesis authorization:** the narrowly scoped approval of the exact initial Preprod deployment/configuration, under an independently pinned and explicitly selected trust model. Its cryptographic key/root remains OPEN.
+2. **Intermediate transaction wallet:** the owner-controlled operational wallet that may fund or submit the bootstrap transaction, subject to the selected seed-spending and transaction predicates. Its corrected address is pending.
+3. **On-chain bootstrap/identity predicates:** the authenticated seed/anchor/Factory/Registry state transitions and identity-token rules that must prove one canonical initialization and prevent fake or replayed state.
+4. **Per-round operation:** permissionless `OpenRound` and the authenticated per-round Registry lifecycle; no founder or intermediate-wallet signature is required for each round or ticket.
+
+The intermediate wallet must not silently become the governance root, a standing administrator, a per-round publisher authority or a privileged ticket issuer merely because it submits/funds the one-time bootstrap transaction.
+
+#### D. Disposition
+
+| Item | Status |
+|---|---|
+| Intermediate wallet ownership | **OWNER-CONFIRMED: controlled by protocol owner** |
+| Previously supplied intermediate-wallet address | **INCORRECT — do not reuse** |
+| Corrected address and exact network/credential binding | **OPEN — not supplied in this clarification** |
+| Wallet as transaction submitter/funder | Permitted as an operational role, subject to the final bootstrap design |
+| Wallet ownership as proof of Registry authenticity | **NOT SUFFICIENT** |
+| #3147 SyncBeacon fake-Ready authenticity gate | **UNCHANGED: FAIL / RELEASE BLOCKER on tested commit** |
+| Per-round founder/intermediate-wallet approval | **NOT GRANTED; OpenRound remains permissionless** |
+
+**Disposition:** this clarification corrects wallet attribution only. It does not select a release key, trust root, seed topology, script identity, address, token/ABI or implementation. No source, ABI, key, seed, workflow, branch topology, transaction or ledger change is authorized by this clarification.
