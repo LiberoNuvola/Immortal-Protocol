@@ -360,7 +360,7 @@ enterpriseOutputsValue owner (out:rest) =
       case (pkh, owner) of
         (PubKeyHash pkhBytes, PubKeyHash ownerBytes) ->
           if Builtins.equalsByteString pkhBytes ownerBytes
-            then LedgerValue.unionWith (+) (txOutValue out) (enterpriseOutputsValue owner rest)
+            then LedgerValue.unionWith Builtins.addInteger (txOutValue out) (enterpriseOutputsValue owner rest)
             else enterpriseOutputsValue owner rest
     _ ->
       enterpriseOutputsValue owner rest
