@@ -4008,3 +4008,130 @@ The existing parameter `regHash` in the Haskell mint/prize consumers is a useful
 - C1 remains a non-normative evidence contract; its current self-hash state is not deployment authority.
 - No current consumer is qualified by this design text alone. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
 - No Aiken/Haskell/TypeScript source, ABI, V3 behavior, workflow, branch topology, wallet, key, seed, transaction, Preprod deployment or ledger state was changed.
+
+
+### 10.53 — Owner Authorization Record: mandatory content and verification rules (2027-01-01)
+
+**Classification:** DESIGN-ONLY / RECORD CONTRACT / NO TRUST-ROOT, KEY, SIGNATURE SUITE OR ISSUER SELECTION. This section defines the content and checks required for the one-time `OWNER_AUTHORIZED_PREPROD_GENESIS` authorization selected in §10.48. It is not itself an authorization record, signature, governance decision, or implementation artifact. All identity, key and lifecycle values below remain unset until explicitly approved.
+
+#### A. Separate the trust anchor, the Owner Authorization Record and the Release Manifest
+
+The record must not authenticate itself. Use three distinct layers:
+
+1. **Owner trust anchor (`R_O`):** the independently established trust descriptor that identifies the project-owner authority permitted to approve this bounded genesis class. It includes a stable authority identifier and the exact public-key fingerprint or externally governed verification-policy identity accepted for that role. The mechanism by which relying parties independently acquire and pin `R_O` is a prior decision. A fingerprint written only inside the record, a self-hash, the current GitHub branch, a repository account name, a wallet address or a signature verified with a key supplied by the same record is not an independent trust anchor.
+2. **Owner Authorization Record (`OAR`):** a signed, immutable delegation/approval statement. It identifies the owner authority, grants exactly one narrowly scoped Preprod genesis authorization, and binds the exact Genesis Release authority, release ID and release-manifest digest. It contains no wildcard permission to authorize later releases.
+3. **Canonical Release Manifest (`RM`):** the detailed signed deployment statement whose digest is named by the OAR. It binds the exact seed, H_S/H_A (or any later explicitly approved alternative), G1/Factory/Registry/profile/consumer artifacts, initial configuration, mint/output maps and expected materialization. The RM cannot expand the scope granted by the OAR.
+
+Candidate chain:
+
+`independently pinned R_O → owner-signed OAR → one Genesis Release key authorized by OAR → exact RM signed by that key → one-time bootstrap → immutable H_A anchor → pinned consumers`.
+
+The owner signature establishes the owner's approval only if `R_O` already establishes who the owner authority is and why that authority is entitled to approve this class. The Genesis Release signature establishes only that the delegated release key signed the exact RM. Neither signature, alone or together, authorizes a different release ID or scope.
+
+#### B. Mandatory OAR fields
+
+The canonical OAR body must contain the following fields. Exact wire names and serialization remain open; the semantics and rejection conditions are mandatory.
+
+| Field group | Required content | Validation rule |
+|---|---|---|
+| Record identity | Record type, schema version, unique record ID, sequence/version, canonical body digest | Unknown schema, duplicate ID/version or non-canonical bytes reject |
+| Owner principal | Stable project-owner authority ID, authority class, scope of owner mandate and source of that mandate | A display name, GitHub login or wallet address without an independently approved identity binding is insufficient |
+| Owner trust anchor | `R_O` ID/version, owner-authority key ID/fingerprint or trust-policy ID, algorithm/profile, validity and exact verification reference | Must match a trust anchor pinned independently of this OAR; absent or ambiguous anchor means HALT |
+| Genesis delegate | Genesis Release issuer ID, key ID/fingerprint/public-key or attestation identity, permitted signature purpose and custody/operator responsibility | Must be an explicit, purpose-limited delegate; no implicit reuse of Issue/V3 or intermediate-wallet identity |
+| Authorization class | Exactly `OWNER_AUTHORIZED_PREPROD_GENESIS` | No Mainnet, production-wide, general deployment, governance, upgrade, pause, recovery or per-round authority |
+| Scope | Network name and network ID, namespace, deployment generation, exact release ID | Exact equality required; wildcard network, namespace, generation or release is forbidden |
+| One-time limit | Maximum successful bootstrap count = 1; exact authorized action = materialize the named release bundle | A second release, second seed, second generation or different bundle requires a new independently authorized record and cannot inherit this permission |
+| Release commitment | Exact RM digest, canonicalization profile/version and digest algorithm; exact signed-message domain and schema/version | Any byte/content change changes the digest and invalidates the authorization |
+| Initial configuration | Exact initial configuration/profile/policy commitment and publisher identity, plus an explicit status label `OWNER_AUTHORIZED_GENESIS_NOT_GOV_ADOPTED` unless GOV-18 adoption has independently completed | The OAR may authorize only the owner-approved initial configuration; it may not claim that a vote or GOV-18 transition occurred |
+| Seed and bootstrap | Exact seed TxOutRef, actual expected seed-lock credential/condition, H_S artifact identity if used, and the exact bootstrap/mint/output map commitment | Unknown seed, caller-selected seed or unpinned seed condition means HALT; key-locked seed must be labelled exclusive-submitter, not permissionless |
+| Component inventory | Exact source commit, compiler/stdlib, parameter digests, script/policy identities and artifact hashes for H_A/H_G/H_F/Registry/profile and every required consumer; exact network addresses and token units once selected | All identities must be reproducible; an address copied from a manifest is not proof of artifact identity |
+| Relying policy | OAR verification-policy ID/version, allowed relying parties/consumer set and the required distribution/pinning method for `R_O`, OAR and RM | A consumer may not substitute a different trust policy, accept a self-declared root or omit a required consumer from the canonical set |
+| Effective interval | Explicit activation rule and, where used, validity bounds with a named time/chain-point interpretation | Host wall-clock time alone is not authoritative; ambiguous validity or activation means HALT |
+| Lifecycle | Revocation, suspension, compromise, retirement, supersession, historical verification and successor-policy identifiers | Missing lifecycle semantics means the authorization is not usable for bootstrap |
+| Evidence trail | Exact owner-approval evidence reference, record publication reference, signer/custody evidence, verification report digest and immutable audit references | Evidence must be resolvable and attributable; a URL or structural reference alone is not evidence verification |
+
+The OAR signature envelope must separately identify the signing key ID, signature suite, signed-body digest and signature bytes. Do not include the signature bytes in the body digest being signed. The canonicalization and signature suite are not selected here; they must be fixed before any signer or verifier is implemented.
+
+#### C. Required authority roles and separation
+
+The bounded candidate uses these logical roles:
+
+- **Owner authority:** approves the OAR under the independently pinned `R_O`. Its authority is limited to this one genesis class and exact release.
+- **Genesis Release authority:** signs the one RM named by the OAR. It cannot change the approved configuration, seed, artifacts or release ID. A dedicated purpose-limited key is the preferred design boundary, but no key has been generated or approved.
+- **Custodian/operator:** protects and operates the respective signing material. Custody does not itself confer authority to approve or expand the release.
+- **Bootstrap submitter/funder:** submits the on-chain transaction and supplies required funds/witnesses. The previously clarified intermediate wallet is an operational wallet role only; it is not automatically the owner authority, genesis issuer, Registry publisher or per-round administrator.
+- **Relying party/verifier:** resolves the independently pinned `R_O`, verifies OAR and RM, checks lifecycle state and exact scope, then decides whether the named bootstrap is admissible.
+- **On-chain validators/consumers:** verify the exact release commitment and immutable identities available to their predicates. They must not treat a wallet signature, repository URL or arbitrary datum field as a substitute for their pinned script/token predicates.
+
+The Owner and Genesis Release roles should use distinct purpose keys unless a separate explicit decision accepts a combined role and its larger compromise domain. Role separation is a design recommendation, not an already adopted requirement or a selected cryptographic profile. If roles are combined, the OAR must state that combination explicitly and the owner must accept its risk.
+
+#### D. Verification algorithm and fail-closed state machine
+
+A relying verifier must perform the following sequence in order:
+
+1. Resolve `R_O` from its independently configured trust source. If that source is unavailable, ambiguous, changed without an authenticated succession, or inconsistent with the verifier's pinned version, return **UNVERIFIABLE / HALT**.
+2. Verify the OAR canonical bytes and owner-authority signature against the exact `R_O` identity, key purpose, scope and validity.
+3. Verify that the OAR's genesis delegate identity is exact and that its purpose is limited to the named Preprod release.
+4. Verify the OAR lifecycle state at the relevant authorization/activation point. A revoked, suspended, compromised or superseded OAR cannot authorize a new bootstrap.
+5. Resolve the exact RM named by the OAR. Recompute its canonical digest and verify the Genesis Release signature under the exact delegated key.
+6. Compare every RM field against the OAR scope: network, namespace, generation, release ID, seed TxOutRef/lock, initial configuration digest, artifact/component tuple, mint/output map and maximum one-time use.
+7. Independently re-derive the relevant script/policy identities from source commit, compiler/stdlib, parameters and artifacts. Reject mismatches; do not infer script identity from source URL or declared hash alone.
+8. Verify the one-time seed and bootstrap transaction evidence, then verify the exact materialized H_A/T_A identity and anchor datum before treating the deployment as instantiated.
+9. Require every canonical relying consumer to enforce the same pinned H_A/T_A and per-round Factory identity. A successful off-chain OAR check does not repair an on-chain consumer that accepts a fake Ready reference.
+10. Record the verification-policy version, OAR/RM digests, trust-root version, activation/chain point and result so a historical verifier can reproduce the decision.
+
+State labels must be derived from authenticated records/events, not mutable self-asserted JSON fields:
+
+- `DRAFT`: incomplete; no reliance.
+- `APPROVED_UNUSED`: OAR and RM pass, but exact bootstrap has not been consumed; one attempt may be submitted.
+- `CONSUMED`: exact authorized bootstrap materialized; the genesis key has no further authority under this record.
+- `SUSPENDED`, `REVOKED`, `SUPERSEDED`: no new bootstrap may rely on the record; transition semantics must be authenticated and auditable.
+- `UNVERIFIABLE`: required trust or lifecycle evidence is missing or cannot be checked; HALT.
+
+The transition from `APPROVED_UNUSED` to `CONSUMED` must be bound to the exact seed outpoint and successful materialization evidence. A failed or ambiguous transaction result must not be interpreted as consumption or as permission to try a different seed. Recovery from an uncertain submission requires independent chain observation and exact transaction/output verification.
+
+#### E. Revocation, compromise and historical limits
+
+The OAR must distinguish revocation before bootstrap from events after the anchor is materialized:
+
+- **Before bootstrap:** revocation/suspension of `R_O`, the owner signer, delegated Genesis Release key or OAR blocks the bootstrap. No alternative key or release may be substituted without a newly authorized OAR.
+- **After bootstrap:** the Genesis Release key is consumed for its one-time purpose and must not be able to authorize `OpenRound`, RegistryPublish, policy updates or further deployments. Revoking that key does not automatically erase or invalidate an already materialized anchor.
+- **Compromised root or disputed genesis:** an immutable H_A anchor cannot be assumed to disappear or self-revoke. A separate authenticated emergency halt/succession path is required to stop new rounds or replace the deployment. That path is still OPEN and must not be invented as an administrator override.
+- **Historical verification:** retain the exact OAR/RM bytes, signatures, trust-root version, key validity/revocation evidence, source/toolchain pins and chain-point materialization proof. A signature that verifies today does not by itself prove that the signer was authorized at the relevant historical point.
+
+If the owner root is compromised, a transition signed only by that compromised root is not sufficient. GOV-30's independent governance-transition option or another previously approved recovery authority would be needed. That recovery authority does not currently exist as an adopted protocol mechanism. Until it is specified, the system must prefer HALT over silently trusting a successor supplied by the compromised authority.
+
+#### F. Mandatory negative tests
+
+| Test | Adversarial case | Required result |
+|---|---|---|
+| OAR-01 | OAR self-hash valid but `R_O` not independently pinned | Reject / HALT |
+| OAR-02 | Correct signature under key not bound to approved owner identity | Reject |
+| OAR-03 | Genesis delegate key has wrong purpose, scope or fingerprint | Reject |
+| OAR-04 | OAR for another network, namespace, generation or release ID | Reject |
+| OAR-05 | RM bytes changed after OAR approval, including one artifact, seed, config or output-map field | Reject |
+| OAR-06 | More than one release/seed/bootstrap is presented under a one-use OAR | Reject |
+| OAR-07 | Existing Issue/V3 key or intermediate wallet is presented as the Genesis authority without explicit approval | Reject |
+| OAR-08 | OAR is expired, suspended, revoked, compromised or superseded at the relevant point | Reject / HALT |
+| OAR-09 | Genesis key signs a second manifest with another seed or H_A identity for the same namespace/generation | Reject as noncanonical |
+| OAR-10 | Consumer trusts an OAR URL or manifest field but does not pin the exact H_A/T_A | Reject / UNKNOWN, never pass |
+| OAR-11 | Bootstrap succeeded but materialized anchor, token, datum or component tuple differs | Reject; do not mark CONSUMED as valid deployment |
+| OAR-12 | Revocation/succession state cannot be reconstructed at the relevant chain point | UNVERIFIABLE / HALT |
+
+#### G. Values intentionally left unset and next approval boundary
+
+The following cannot be inferred from existing source or from the owner's selection of the bounded Preprod route:
+
+1. The stable identity of the owner authority and the independent source used to authenticate it (`R_O`).
+2. The owner-root public-key fingerprint or accepted external attestation-policy identity.
+3. The Genesis Release issuer/key identity, fingerprint, algorithm and custody/operator.
+4. Whether Owner and Genesis Release roles are distinct or explicitly combined.
+5. The canonicalization, signature and trust-policy versions.
+6. The relying-party set and the independently configured distribution/pinning source for the OAR/RM.
+7. The exact namespace, generation, release ID, seed TxOutRef and seed-lock condition.
+8. The exact initial configuration/profile/publisher commitment.
+9. The authority's revocation, compromise, emergency halt and generation-succession mechanism.
+
+No field in this list has a default value. Missing any value required by the selected profile leaves the OAR in `DRAFT` and the bootstrap at **HALT**. The first actual owner approval must bind an exact OAR digest; a general statement that “the owner authorizes Preprod” does not authorize an arbitrary release manifest.
+
+**Disposition:** §10.53 is a record-content and verification contract only. It does not instantiate `R_O`, approve an issuer/key, choose a signature algorithm, select H_A/H_S, approve a seed or publisher, authorize consumer migration, or unblock Issue #49. No source, ABI, V3, workflow, wallet, key, seed, signature, Preprod query, transaction or deployment was changed.
