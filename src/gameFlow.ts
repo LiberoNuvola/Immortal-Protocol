@@ -728,6 +728,22 @@ export async function revealPrize(opts: {
   nextB1ppFields[1] = BigInt((b1ppInt(b1ppDatum, 1) ?? 0) + prizeAmount) // ppPendingLiabilities
   const nextB1ppDatum = datumFromFields(nextB1ppFields)
 
+  // The B1 Claim guard requires the physical Pool tUSDM decrease to equal
+  // the exact direct-USDM payout. Preserve all other Pool assets unchanged.
+  const nextB1ppAssets = { ...utxoAssets(b1ppUtxo) }
+  const poolTusdmBalance = nextB1ppAssets[tusdmUnit] ?? 0n
+  if (poolTusdmBalance < expectedTusdmAtoms) {
+    throw new Error(
+      'PrizePool does not hold enough configured tUSDM for the exact direct-USDM Claim',
+    )
+  }
+  const remainingPoolTusdm = poolTusdmBalance - expectedTusdmAtoms
+  if (remainingPoolTusdm === 0n) {
+    delete nextB1ppAssets[tusdmUnit]
+  } else {
+    nextB1ppAssets[tusdmUnit] = remainingPoolTusdm
+  }
+
   const tx = await lucid
     .newTx()
     // Use the exact deployed reference scripts; never inline the validators.
@@ -1090,10 +1106,10 @@ export async function claimPrize(opts: {
     .payToContract(
       b1PrizePoolAddress,
       { inline: Data.to(nextB1ppDatum) },
-      utxoAssets(b1ppUtxo),
+      nextB1ppAssets,
     )
-    // Payout to the enterprise address derived by PrizeValidator from the
-    // payment credential. Its aggregate valuation must equal pdPrizeAmount.
+    // The Pool tUSDM reduction and claimant payout use the same fixed
+    // direct-USDM quantity; B1 independently verifies the full input set.
     .payToAddress(claimantAddress, settlementValue)
     // Ticket NFT back to the owner's original wallet address (including stake credential).
     .payToAddress(buyer, { [opts.ticketPolicyId + opts.ticketAssetNameHex]: 1n })
