@@ -846,13 +846,11 @@ validateExpire datum ctx =
 
 {-# INLINABLE validateClaim #-}
 validateClaim
-  :: OracleStateId
-  -> PubKeyHash
-  -> PrizeDatum
+  :: PrizeDatum
   -> BuiltinData
   -> ScriptContext
   -> Bool
-validateClaim oracleState oraclePublisher datum rawCtx ctx =
+validateClaim datum rawCtx ctx =
   let
     info = scriptContextTxInfo ctx
     prizePoolBs = pdPrizePoolHash datum
@@ -1019,8 +1017,6 @@ wrap regHash table oracleState oraclePublisher d r ctx =
       case action of
         Claim ->
           validateClaim
-            (unsafeFromBuiltinData oracleState)
-            oraclePublisher
             datum
             ctx
             decodedCtx
