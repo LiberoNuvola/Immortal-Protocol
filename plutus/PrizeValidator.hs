@@ -981,7 +981,7 @@ mkValidator
   -> PrizeAction
   -> ScriptContext
   -> Bool
-mkValidator regHash table oracleStateData oraclePublisher datum action ctx =
+mkValidator regHash table _ _ datum action ctx =
   case action of
     SyncBeacon ->
       validateSyncBeacon regHash datum ctx
@@ -989,8 +989,6 @@ mkValidator regHash table oracleStateData oraclePublisher datum action ctx =
       validateReveal table datum playerSecret ctx
     Claim ->
       validateClaim
-        (unsafeFromBuiltinData oracleStateData)
-        oraclePublisher
         datum
         (toBuiltinData ctx)
         ctx
