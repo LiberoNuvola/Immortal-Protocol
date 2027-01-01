@@ -35,7 +35,7 @@ The design therefore has three independent security layers:
 
 D4 then defines the compatibility and migration boundary.
 
-**Overall disposition: DESIGN CANDIDATE / NOT IMPLEMENTATION-READY.** D1 has a preferred uniqueness architecture, but G1 and G2 remain blocked. D2 and D3 have clear acceptance contracts but are not implemented in the Aiken V3 package. D4's legacy-state migration policy remains open.
+**Overall disposition: DESIGN CANDIDATE / NOT IMPLEMENTATION-READY.** D1 has a preferred uniqueness architecture, but G1 and G2 remain blocked. D2 and D3 have clear acceptance contracts but are not implemented in the Aiken V3 package. D4's legacy-state migration policy remains open. The newer exact-head local-Yaci characterization in run [#3147](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/53094388933) reproduces the unauthenticated fake-Ready acceptance on commit `181c2d83e040e2daeac4f76c2ff27f5f425b0d68`, which is not the PR #70 document head; see §10.46.
 
 ## 2. Normative and architectural constraints
 
@@ -94,7 +94,7 @@ The Factory bootstrap must separately bind:
 - exact application namespace and initial versioned profile-selection policy (including the allowed profile set for the initial rollout); the B1 publisher identity is included when B1 is allowed;
 - reproducible deployment manifest and independent review evidence.
 
-After bootstrap the seed provides no ongoing authority. A counterfeit Factory under a different policy ID must be rejected by all consumers. An initial B1-only allowed-profile set is a bounded deployment choice; it must not hard-code the logical namespace or all future Factory instances permanently to B1.
+After bootstrap the seed provides no ongoing authority. The deployment-release signature and the authority for the initial application configuration are separate questions; the release must not be treated as GOV-18 adoption by itself. See §10.47. A counterfeit Factory under a different policy ID must be rejected by all consumers. An initial B1-only allowed-profile set is a bounded deployment choice; it must not hard-code the logical namespace or all future Factory instances permanently to B1.
 
 **D1 disposition:** Factory STT + per-round identity in `Value` is the preferred uniqueness/replay design candidate. The opening authority and target correctness remain blocked by G1/G2; D1 is not closed.
 
@@ -128,7 +128,7 @@ The missing G1 proof obligations are:
 | G1-D voter/delegation identity | Snapshot entities bound to actual Cardano credentials; one effective vote and no direct/delegated double count | NOT IMPLEMENTED ON CARDANO |
 | G1-E lifecycle/config | Full frozen GOV lifecycle verified on-ledger; only finalized, adopted, conforming, canonical configuration advances | NOT IMPLEMENTED ON CARDANO |
 
-The exact historical snapshot completeness/identity mechanism is not selected. A publisher, signer committee, maintainer or off-chain indexer must not become the missing authority. If the required proof cannot be established within the intended ledger limits, OpenRound must fail closed.
+The exact historical snapshot completeness/identity mechanism is not selected. A publisher, signer committee, maintainer or off-chain indexer must not become the missing authority. If the required proof cannot be established within the intended ledger limits, OpenRound must fail closed. A one-time deployment-release commitment does not, by itself, close any of these G1 proof obligations or turn its initial configuration payload into a GOV-18-adopted policy; the permitted bootstrap distinction and stop rule are explicit in §10.47.
 
 The governance specification's normative values remain unchanged. No lock-based voting, new committee, signer threshold, or revised quorum is implied by this document.
 
@@ -219,7 +219,7 @@ Off-chain selectors may pre-filter for user experience but are not authority. If
 - `relayer/beaconRegistrySelection.js` groups Pending entries by numeric target round and rejects duplicate numeric rounds, but has no authenticated Factory/game namespace. The active `relayer/relayer.js` uses this selector and retrieves Materios observations through a configured external endpoint.
 - `plutus/PrizeValidator.hs::readRegistry` is both the Haskell V2 differential source for the Aiken PrizeValidator qualification under Issue #48 **and part of the currently loaded Haskell V2 application path**: its reader scans reference inputs and returns the first matching Registry datum by script credential. `src/loadValidator.ts` imports `prizeValidatorFactoryJson` and constructs/exports that Plutus V2 PrizeValidator factory for the DApp. It currently has no exact-one Registry reference, Factory identity-token or selected-profile/RoundBinding requirement. The generated-artifact wiring must be replaced/rebound only after the Aiken migration gates close; its presence is not approval to resume Haskell size optimization. It is also separate from the active Haskell V2 ticket MintPolicy path.
 
-**D2 disposition:** contract specified; Aiken V3 implementation and complete consumer inventory/update are not done.
+**D2 disposition:** contract specified; Aiken V3 implementation and complete consumer inventory/update are not done. Exact-head local-Yaci evidence on the separate audit commit `181c2d83e040e2daeac4f76c2ff27f5f425b0d68` still accepts the ordinary-payment fake Ready reference; see §10.46.
 
 ## 7. D3 — Authenticated Pending creation and publisher-bound publication
 
@@ -361,7 +361,7 @@ The migration policy must then explicitly specify per class whether the old path
 | D1 uniqueness | Factory STT + one round identity asset per Factory namespace | Prior design analysis; not implemented in Aiken | CANDIDATE |
 | G1 authority | Ledger-verifiable adopted PRE-RICH config; no privileged round signer | Haskell model exists; no Cardano-verifiable governance/config UTxO or complete PRE snapshot proof | BLOCKED |
 | G2 target | Profile-specific deterministic target/evidence contracts for B1, B2 and B3/B4, each independently verified | B1 mapping/source rule and B2 attestation contract not established; B3/B4 proof chain remains separate and incomplete | BLOCKED |
-| D2 read | Exact Registry identity asset + exact address + unique reference + full target/status checks | Aiken uniqueness guard exists; identity authentication absent | NOT IMPLEMENTED |
+| D2 read | Exact Registry identity asset + exact address + unique reference + full target/status checks | Run #3147 reproduces ordinary-payment fake Ready accepted without authenticated provenance; identity authentication absent | NOT IMPLEMENTED |
 | D3 create/skip/publish | Factory-authenticated OpenRound; explicit state-advancing SkipRound; publisher-bound token-preserving Publish | OpenRound/SkipRound Factory actions absent; Pending is ordinary payment; active Haskell Registry validator and MintPolicy have no Factory identity-token checks | NOT IMPLEMENTED |
 | D4 migration | Seven-field datum retained; identity in Value; versioned hashes; explicit legacy policy | Migration and rollout policy unresolved | OPEN |
 
@@ -1107,7 +1107,7 @@ The current B3-A source audit reports the public RPC as header-archive/state-pru
 | Namespace-wide profile selection/topology | One shared Factory state thread and cursor; select a policy-permitted profile per new round and bind profile/policy version immutably to that round. Profile-specific verifier/Registry paths may exist only if subordinate to the single uniqueness mechanism. | Owner has settled the logical uniqueness boundary and required semantics, but the non-circular topology, cross-profile Registry identity binding and consumer validation contract remain Agent B design work; no token/datum/ABI representation is chosen. |
 | Legacy Registry/ticket migration (D4) | New consumers must reject old Registry outputs lacking the Factory identity token. Do not auto-wrap or relabel them. Existing tickets/Registry UTxOs remain explicitly legacy/unsupported by the new identity path until a per-network live-state inventory supports an approved expiry or authenticated migration policy. | Current Pending/Ready UTxOs were permissionlessly created and lack authenticated provenance. A normal payment cannot make them authentic. The owner must decide whether to let the legacy lifecycle expire, preserve a segregated legacy path, or authorize a separately proved migration. |
 | B1 publisher rotation/revocation | Publisher changes only through a versioned canonical governance/configuration transition; no operator key or relayer-side override. | The identity is fixed in the Factory state, but rotation timing, treatment of already-open Registry rounds, and revocation semantics are not yet specified. |
-| Factory genesis/bootstrap record | Pin exact seed out-ref, initial Factory policy/script hash, Registry credential, namespace, initial authenticated G1 configuration commitment with `allowedProfiles = {B1}` for the first bounded rollout, the B1 publisher only because B1 is initially enabled, and reproducible artifact/toolchain hashes. This is an initial policy/configuration choice, not a permanent Factory-code or Factory-lifetime lock. | No exact seed, deployment instance, or initial canonical config commitment has been approved for deployment. Later B2/B3 activation is intended to occur through a new canonical, versioned G1 policy/config transition that adds the approved verifier identities and updates allowed-profile/floor/fallback semantics while retaining the same H_F state thread and round cursor. That activation boundary remains OPEN until G1 provenance, verifier authorization, consumer/hash rebinding and migration/activation tests are specified and passed; the fact that candidate Factory state can store verifier identities does not prove that such a transition exists. |
+| Factory genesis/bootstrap record | Pin exact seed out-ref, initial Factory policy/script hash, Registry credential, namespace, an explicitly owner-authorized **genesis configuration** commitment with `allowedProfiles = {B1}` for the first bounded rollout, the B1 publisher only because B1 is initially enabled, and reproducible artifact/toolchain hashes. Unless the full GOV lifecycle has completed, do not label this genesis configuration as a GOV-18-adopted decision. A separate, explicitly ratified bootstrap rule is required before it can serve as the active initial configuration for production OpenRound; see §10.47. This is not a permanent Factory-code or Factory-lifetime lock. | No exact seed, deployment instance, or initial canonical config commitment has been approved for deployment. Later B2/B3 activation is intended to occur through a new canonical, versioned G1 policy/config transition that adds the approved verifier identities and updates allowed-profile/floor/fallback semantics while retaining the same H_F state thread and round cursor. That activation boundary remains OPEN until G1 provenance, verifier authorization, consumer/hash rebinding and migration/activation tests are specified and passed; the fact that candidate Factory state can store verifier identities does not prove that such a transition exists. |
 | Target selection policy details (G2) | The application config deterministically defines the target source and checkpoint/anchor mapping; any missing source proof stalls opening. | The exact Materios selection inputs, target-to-checkpoint relation and verified proof route are not yet evidenced. |
 | Multi-game future compatibility | One Factory per game/deployment namespace for this ABI generation. | A shared multi-game Registry would require every consumer and persistent representation to bind `gameId`; the current seven-field datum does not. This is not a reason to append a field silently. |
 
@@ -3066,7 +3066,7 @@ UPDATE_POLICY_VALID =
 
 A G1-only or Factory-only update, stale predecessor, duplicate continuation, version skip/rewind, changed Factory identity, changed round cursor or configuration whose decision has not completed GOV-18 adoption/conformance/canonicalization rejects. The vote, VotingOpened marker or a datum at the expected address is not itself an active policy. A policy update and an OpenRound competing from the same Factory predecessor are mutually exclusive: at most one can consume that predecessor.
 
-This is the future G1/application-governance activation predicate, not a reason to block the current #49 D1–D4 Registry/Factory identity work on the separate M1/Mithril proof pipeline. The bounded first deployment still requires an explicitly approved initial configuration source; without it, production activation halts. Any later G1 vote-driven policy update that requires PRE census/Mithril evidence must be separately scoped and qualified in the G1/Mithril workstream.
+This is the future G1/application-governance activation predicate, not a reason to block the current #49 D1–D4 Registry/Factory identity **design work** on the separate M1/Mithril proof pipeline. It does not authorize production OpenRound from a release signature or an unapproved bootstrap configuration. The bounded first deployment still requires an explicitly approved initial configuration source and an owner-ratified rule defining how that genesis configuration becomes active; without both, production activation halts. If the initial configuration has not completed GOV-18, it must be labelled owner-authorized genesis configuration, not GOV-adopted policy. Any later G1 vote-driven policy update must pass the canonical GOV lifecycle and its applicable snapshot/census/credential proof before becoming active; M1/Mithril evidence requirements remain separately scoped and qualified in the G1/Mithril workstream. See §10.47.
 
 **HA-OPEN — one shared cursor, profile selected per new round**
 
@@ -3521,3 +3521,68 @@ Therefore separate these guarantees:
 A mandatory adversarial test must create two different, internally valid release commitments for the same namespace/generation, with two distinct seed outpoints and two H_A/H_G/H_F sets. H_S may locally validate both if both are signed by its configured release key; the canonical relying path must accept only the R_D-pinned release and reject the other. If the desired invariant is that the **ledger alone** makes the second root impossible, this H_S topology is insufficient and must be revised before implementation.
 
 This is not a defect in the local seed-spend predicate; it is the explicit boundary between an externally governed deployment trust assumption and an on-chain namespace singleton guarantee. The required trust model remains OPEN. No source, key, seed, ABI, workflow, branch, transaction, deployment or ledger change was made.
+
+
+### 10.46 — Cardano Integration Lab #3147: exact-head SyncBeacon fake-Ready reproduction (2027-01-01)
+
+**Classification:** E3 NATIVE LOCAL-YACI LEDGER CHARACTERIZATION / SEPARATE AUDIT BRANCH. This is an exact result for the tested source commit, not for the PR #70 document head and not a Preprod/Mainnet result.
+
+Cardano Integration Lab [run #3147](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/53094388933) was dispatched with event `workflow_dispatch` on branch `audit/resource-footprint-independent-20270101`, exact commit [`181c2d83e040e2daeac4f76c2ff27f5f425b0d68`](https://github.com/LiberoNuvola/Immortal-Protocol/commit/181c2d83e040e2daeac4f76c2ff27f5f425b0d68). Evidence artifact ID `18385241711`, SHA-256 `144739e4ba8c8c5c8b37bf1e7afc812abceccfa4c63368de40b81b1dd9f1cfc`; the SyncBeacon evidence file is `aiken-sync-beacon-ledger-characterization.json`.
+
+#### Fake Ready-shaped reference accepted
+
+The fixture created a Ready-shaped Registry reference by an ordinary wallet payment to the configured Registry script credential:
+
+- Fake reference: `d67516db679da639e50d7703d81eb046c196d3e79be0f25556c0a11b24f61a9c#15`.
+- Creation metadata: `registryValidatorAttached=false`, `registryValidatorExecuted=false`, `authenticatedProvenance=false`.
+- SyncBeacon nevertheless accepted transaction `7849461e2205300423e045b8b2da33f57e8af3fbf9eebf3f9e11c6a5b3e8d64e`, size 13,460 bytes; CBOR SHA-256 `83bf513befc67893f9caa535ad6fa0b90005a1ae50b6839eb2f747dff5830a1b`.
+- JEV classification: `AIKEN.SYNC_BEACON.FAKE_READY_AUTHENTICITY = FAIL`.
+
+This reproduces the core distinction in D2: exactly one matching Registry reference is not proof of authenticated creation. The tested reader checks the configured Registry payment credential and uniqueness of the matching reference, but not a Factory-issued per-round identity asset or authenticated initialization provenance. The source boundary at the tested commit is [`sync_beacon_transaction.ak` lines 25–55](https://github.com/LiberoNuvola/Immortal-Protocol/blob/181c2d83e040e2daeac4f76c2ff27f5f425b0d68/poc/aiken-reveal-parity/lib/immortal/sync_beacon_transaction.ak#L25-L55).
+
+#### Keep the separate job failure distinct
+
+The resource-footprint audit step **succeeded** and emitted `resource-audit.json`; the Haskell PrizeValidator V2 factory script measured 16,309 bytes against the 16,384-byte transaction ceiling (75 bytes of margin). The overall job nevertheless **failed** on the separate Haskell MintPolicy first-match Yaci characterization: Ogmios EvaluateTx returned HTTP 400 with `Could not unlift a value: Type mismatch: expected: bytestring; actual: data` in the Mint purpose, before a ledger verdict for that MintPolicy case. Classify that separate result as `HARNESS_OR_SETUP_FAILURE / NO LEDGER VERDICT`; it neither negates nor explains the SyncBeacon acceptance.
+
+**Evidence boundary:** #3147 establishes acceptance of this synthetic unauthenticated fixture by the native local Yaci ledger at the exact tested commit. It does not establish a deployed exploit, current Preprod/Mainnet topology, or production reachability. It is not a run on PR #70's branch or document commit. The resource-audit PASS and the job-level failure must remain separately reported.
+
+**Disposition:** the SyncBeacon fake-Ready authenticity gate remains **FAIL / RELEASE BLOCKER** on the tested exact commit. D2 implementation remains absent; Issue #49 remains P0 / OPEN / IMPLEMENTATION BLOCKED. No validator or ABI change is authorized by this evidence.
+
+
+### 10.47 — Initial deployment configuration authority versus GOV-adopted G1 state
+
+**Classification:** DESIGN-READINESS CLARIFICATION / NO TRUST-ROOT OR BOOTSTRAP EXCEPTION SELECTED. This section reconciles §§4, 10.20, 10.37, 10.39 and 10.41–10.45. It does not approve an authority key, release signer, genesis policy, trust root or production bootstrap.
+
+#### A. Two distinct authorizations
+
+1. **Deployment materialization authorization.** An independently governed deployment trust record and one-time release commitment may, if separately approved, bind the exact network, namespace, generation, seed outpoint/locking condition, script and policy identities, source/compiler/parameter/artifact digests, initial state outputs and a specific initial configuration commitment. Its narrow purpose is to authorize/materialize one exact deployment bundle and enforce bootstrap anti-replay. It grants no continuing authority, no Factory cursor discretion, no target selection, no SkipRound discretion, no per-round signing and no direct path for later policy changes.
+2. **Application-policy authority.** The initial profile-selection policy, allowed profiles, minimum assurance floor, fallback order, target-contract versions and B1 publisher configuration are normative application rules. They do not become authorized merely because their bytes are included in a signed release message. The protocol owner must separately approve the exact genesis configuration and the rule under which that configuration may become active. A valid signature proves only what the independently pinned release policy says it proves; it cannot manufacture GOV-16/17/18 adoption or prove a PRE voting snapshot.
+
+#### B. Permitted labels and production stop rule
+
+- If the initial configuration has completed the frozen GOV-16/17/18 lifecycle, including the applicable snapshot, identity/completeness, decision, adoption, conformance and canonicalization requirements, it may be described as the **GOV-adopted canonical application configuration**.
+- If the owner explicitly ratifies a bounded genesis-configuration path that initializes the first deployment without a completed GOV lifecycle, the state must be labelled **owner-authorized genesis configuration** (or equivalent), not a GOV-18-adopted decision. The approval must be explicit, versioned, independently pinned and limited to the exact initial namespace/configuration/rollout; it must not become a reusable release-key authority or a per-round approval mechanism.
+- **No implicit exception exists.** The design text, a deployment manifest, a signature, a successful bootstrap transaction, a self-hash, a workflow run or the existence of H_A/H_G/H_F does not itself ratify that genesis path.
+- Until the protocol owner has approved both (a) the exact initial configuration and (b) the normative rule authorizing it to serve as the active genesis configuration, production OpenRound must **HALT**. The one-time deployment release alone is insufficient.
+- If the owner does not approve a separate genesis path, the first production configuration must instead satisfy the full GOV lifecycle before OpenRound. This choice remains open; this document does not select between the two governance routes.
+
+#### C. Subsequent policy/configuration updates
+
+After the initial state is established, every successor that changes the active application/profile policy must follow the canonical GOV path and its applicable proof requirements before activation. In particular:
+
+- a vote, submitted proposal, VotingOpened marker, Haskell replay, off-chain event stream, release signature or configuration hash is not by itself an adopted canonical state;
+- snapshot point, PRE census completeness, entity/credential binding, delegation cutoff, frozen voting rules, finalization, adoption, conformance and canonicalization remain distinct proof obligations where required by the normative GOV lifecycle;
+- the authenticated G1 state transition must consume/continue the canonical predecessor and create one canonical successor; coupled Factory policy updates must atomically preserve the same namespace, Factory identity and round cursor under the exact paired-state predicates already specified in §§10.37–10.39 and §10.43;
+- the one-time release path cannot be reused to bypass GOV validation for a later policy version, rotate a B1 publisher, add B2/B3, lower a policy floor, or alter target/profile rules.
+
+#### D. Gate disposition
+
+| Item | Status |
+|---|---|
+| One-time release commitment as deployment materialization/anti-replay mechanism | Candidate only; external root, release policy and exact bundle are not approved |
+| Initial application/profile configuration and its authority | **OPEN — explicit owner decision required** |
+| Calling the initial state GOV-18-adopted without full GOV lifecycle evidence | **NOT PERMITTED** |
+| Subsequent policy update through canonical GOV lifecycle and applicable proof chain | Required; not implemented/qualified on Cardano |
+| Production OpenRound before either an approved genesis path or full GOV-adopted configuration exists | **HALT** |
+
+**Disposition:** the M1/Mithril proof pipeline may remain a separately scoped engineering workstream, and its absence does not prevent continued read-only D1–D4 design analysis or a bounded isolated feasibility prototype. That separation does not waive G1 authority, does not authorize a production genesis exception, and does not permit the release signer to become the governance root. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED** until the initial-config authority route, G1/G2 proof contracts, deployment root, migration policy and exact implementation handoff are approved.
