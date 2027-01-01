@@ -357,9 +357,11 @@ enterpriseOutputsValue _ [] = mempty
 enterpriseOutputsValue owner (out:rest) =
   case txOutAddress out of
     Address (PubKeyCredential pkh) Nothing ->
-      if pkh == owner
-        then LedgerValue.unionWith (+) (txOutValue out) (enterpriseOutputsValue owner rest)
-        else enterpriseOutputsValue owner rest
+      case (pkh, owner) of
+        (PubKeyHash pkhBytes, PubKeyHash ownerBytes) ->
+          if Builtins.equalsByteString pkhBytes ownerBytes
+            then LedgerValue.unionWith (+) (txOutValue out) (enterpriseOutputsValue owner rest)
+            else enterpriseOutputsValue owner rest
     _ ->
       enterpriseOutputsValue owner rest
 
