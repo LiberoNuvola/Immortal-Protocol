@@ -3103,6 +3103,8 @@ Minimum predicates:
 
 **H_N's key trade-off:** it eliminates the reverse G1→Factory hash link because there are no separate H_G/H_F script identities. It does not eliminate the external deployment trust root: H_N itself still has to be pinned and authorized. It also puts governance and Factory branches in one validator codebase, increasing the common trusted-code surface. With two role UTxOs, a paired update executes the shared spend validator for each spent input; with one combined state UTxO, all configuration and round operations contend on one predecessor. Script size, per-input execution, audit separation, contention and migration must be measured, not assumed.
 
+**Bootstrap-readiness limitation — H_N remains a conceptual challenger only.** The H_A/H_G/H_F candidate has a separately described two-phase permissionless seed-spend path in §§10.43–10.45; no equivalent H_N-specific construction is yet specified or tested. H_N's predicate matrix covers role/state transitions, but does not yet establish: (a) a non-circular derivation of H_N before the exact seed TxOutRef exists; (b) a permissionless H_N-locked seed spend that checks the actual spending input against a one-time release commitment; (c) the exact H_N bootstrap mint map and namespace/config/Factory state outputs; or (d) how the canonical deployment root rejects a second distinct signed release/seed/H_N identity for the same namespace and generation. A future H_N challenger must explicitly solve those items and preserve the distinction between local seed anti-replay and global deployment-root canonicality. Until then, H_N is not bootstrap-readiness-equivalent to H_A/H_S and must not be selected or described as a completed challenger feasibility result.
+
 #### E. Option 3 — one-way H_F → H_G: explicit residual trust model
 
 Under this option only H_F is required on-chain to pin and verify H_G. H_G does not prove which Factory is its canonical companion. The deployment trust record and every consumer independently pin both H_F and H_G. This is **not bilateral on-chain binding**.
@@ -3121,7 +3123,7 @@ It can be considered only if the owner expressly accepts that residual assumptio
 | Main implementation risk | Bootstrap cross-check among H_A, H_G and H_F; exact anchor/reference authentication | Validator coupling, role confusion, larger shared code surface and contention | External consumer trust must substitute for bilateral on-chain proof |
 | Preferred use | Preserve separation with common authenticated identity | Minimize hash edges and unify namespace identity | Only with explicit accepted one-way trust |
 
-H_A is the **first feasibility candidate to falsify**, not an adopted topology. H_N is the required challenger prototype/design comparison before a topology decision. Option 3 remains an explicit weaker trust model.
+H_A is the **first feasibility candidate to falsify**, not an adopted topology. H_N remains a conceptual challenger for design comparison, but its permissionless seed/bootstrap and duplicate-release/root path are incomplete as stated above; it is not yet a bootstrap-ready challenger and cannot be treated as feasibility-equivalent to H_A/H_S. Option 3 remains an explicit weaker trust model.
 
 For either H_A or H_N, a future controlled feasibility test must report separately:
 
@@ -3174,8 +3176,8 @@ Before any production topology decision, specify how a new deployment generation
 #### I. Disposition and next gate
 
 - H_A now has a falsifiable bootstrap, immutability, bilateral-binding, update, OpenRound and consumer predicate set.
-- H_N has an equivalent common-script predicate set and a documented role-state/contention trade-off.
-- H_A is the first feasibility candidate to test; H_N remains the required challenger. Neither is approved.
+- H_N has common-script role/state predicate candidates and a documented role-state/contention trade-off, but no H_N-specific end-to-end permissionless bootstrap construction or ledger qualification.
+- H_A is the first feasibility candidate to test; H_N remains an incomplete conceptual challenger until its seed/release/bootstrap and canonical-root predicates are specified and tested. Neither is approved.
 - The independent deployment trust root, seed authorization, exact Aiken toolchain, G1/F artifact provenance, upgrade/succession policy, consumer migration and measured ledger cost remain OPEN.
 - The current Reveal/Pyth Aiken packages remain isolated prototypes. No G1 source package, validator, token identity or ABI is created by this section.
 - Aiken V3 remains the sole ledger implementation direction. Haskell source is diagnostic only; no Haskell patch is requested.
