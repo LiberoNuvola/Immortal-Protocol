@@ -3905,3 +3905,106 @@ A harness/setup failure, missing Plutus trace or absent consumer binding is UNKN
 - For the selected bounded Preprod genesis route, the defensible target is one externally approved canonical release tuple enforced by every relying party, with the residual trust in `R_D` explicit. Do not claim a stronger ledger guarantee.
 - The issuer/relying policy for `R_D`, exact key/custody/revocation model, seed authorization, concrete root-pinning mechanism and generation-succession rule remain OPEN. This section does not choose them.
 - No implementation or deployment handoff follows from this comparison. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**; PR #70 remains documentation-only, Draft and unmerged.
+
+
+### 10.52 — R_D authentication and on-chain consumer pinning contract (2027-01-01)
+
+**Classification:** DESIGN-ONLY / TRUST-CHAIN AND CONSUMER-PREDICATE CONTRACT / NO KEY, ABI, ROOT OR SOURCE SELECTION. This section answers how the one-time Preprod deployment trust record can be authenticated outside the chain and then made enforceable by the canonical on-chain readers. It does not authorize implementation, wallet use, Preprod queries, signatures, transactions, V3 changes or deployment.
+
+#### A. R_D is a trust chain plus a materialized anchor, not a JSON file
+
+Keep three objects distinct:
+
+1. **Owner authorization record (authority):** the independently approved record that says which issuer/key or attestation authority may authorize exactly one `OWNER_AUTHORIZED_PREPROD_GENESIS` release for the named Preprod network, namespace and generation. It defines purpose, scope, validity, custody responsibility, compromise/revocation, succession and relying-party policy. It does not confer per-round, ongoing governance, Mainnet or arbitrary upgrade authority.
+2. **Canonical release manifest (statement):** the exact deployment commitment, source/toolchain/artifact digests, selected initial configuration, seed reference/lock, script and policy identities, Registry/profile bindings, consumer identities and deployment transaction/output commitments. It has one canonical release ID and digest, and its exact bytes are signed/attested by the authority permitted by item 1.
+3. **On-chain materialization (proof of use):** the immutable H_A anchor output and its singleton identity asset, created only by the approved one-time bootstrap predicate. Its datum commits to the release ID/digest and the deployment identity tuple. The anchor is what transactions can reference; the manifest alone is not a ledger object.
+
+The chain is therefore:
+
+`owner-approved authority record → authenticated issuer/key or attestation policy → exact signed release manifest → H_A one-shot mint/bootstrap → immutable H_A anchor UTxO → compile-time-pinned on-chain consumers`.
+
+A valid signature proves only that a key signed. It does not prove that the key represents the owner, that it is authorized for this purpose, or that consumers must rely on the statement. Those bindings must come from the independently approved authority record. This is consistent with GOV-30's role separation and with C1 §§1–3/8–9: the existing self-hash result is not cryptographic authority, and GOV-30 remains a discussion draft rather than an approved issuer/key lifecycle.
+
+#### B. Recommended bounded Preprod authority profile — decision still required
+
+For this pilot, the narrowest defensible candidate is a **dedicated, purpose-limited Preprod Genesis authority**, independent of the existing PRE-RICH Issue/V3 key:
+
+- scope: exactly `cardano-preprod`, one logical namespace, one deployment generation and one release ID;
+- action: authorize only the one-time initial deployment bundle and the explicitly owner-approved initial configuration;
+- excluded authority: no `OpenRound` signature, no RegistryPublish signer role by virtue of the genesis key, no future application-policy update, no validator upgrade, no Mainnet authorization and no continuing administrator role;
+- lifecycle: exact issuer identity and key fingerprint, custodian/operator, activation point, validity, compromise response, revocation and successor procedure must be approved before reliance;
+- reliance: every verifier/consumer must know which owner authorization record and trust-root version authorize this exact release.
+
+A dedicated purpose key is the preferred risk boundary for feasibility, not a generated or selected key. The owner authorization record must bind its fingerprint to the owner-approved issuer identity and role. Do not reuse `ISSUE_AUTHORITY_PUBLIC_KEY` by implication: the existing key is application-specific, and it is a parameter of the current V3 carrier identity. A wallet address or the operational intermediate wallet is not a substitute for this issuer/key binding.
+
+The release encoding, signature scheme, attestation provider, key custody and approval mechanism remain unselected. The off-chain manifest must have deterministic canonical bytes and a stable digest; the on-chain release commitment needs a bounded, versioned representation and golden test vectors. C1's canonical-JSON rule is useful for the evidence envelope but does not, by itself, select the Plutus/Aiken message serialization.
+
+#### C. Candidate on-chain pin: H_A identity + exact anchor asset, not a caller-supplied address
+
+For the existing H_A multi-purpose candidate, the simplest enforceable pin is the exact pair:
+
+- expected H_A payment/script credential (and, in the documented multi-purpose form, its minting policy ID if the same script hash is used for both purposes);
+- exact anchor asset unit `T_A = P_A || tokenName_A`, quantity exactly one.
+
+If the final implementation separates the anchor minting policy from its spending validator, the consumer must pin both identities explicitly: the minting policy/token unit that authenticates issuance and the spending credential/address that enforces anchor immutability. Do not assume policy ID equals payment credential unless the selected multi-purpose construction actually makes them equal.
+
+Each canonical on-chain consumer must receive the expected anchor identity as an immutable compile-time parameter (or equivalent constant fixed by its approved script artifact); it must not accept `H_A`, `T_A`, a root address, a release ID or a key supplied only through a redeemer, datum, environment variable or transaction builder. For every transaction that relies on the deployment, the consumer must:
+
+1. find **exactly one** reference input at the pinned H_A credential carrying exactly one unit of the pinned `T_A`;
+2. fail closed on missing, duplicate, malformed, hashed-without-witness or contradictory anchor datum;
+3. decode and compare network ID, namespace, generation, schema/version, canonical release ID and manifest digest;
+4. verify that the anchor's committed component tuple matches the expected G1, Factory, Registry, profile/publisher and consumer identities relevant to that transition;
+5. reject a copied datum without the actual pinned anchor asset, a token under another policy/name, a token at another credential, an alternate H_A with a self-consistent datum, or a stale/superseded generation.
+
+A reference input does not execute H_A's spending validator. Authentication comes from the combination of (a) consumer-side compile-time pinning of the H_A identity, (b) the exact asset minted under that pinned one-shot policy, (c) H_A's successful bootstrap predicate and (d) H_A's immutable spend rule. Consumers must check the actual asset and datum; credential-only matching is insufficient.
+
+The root datum or its committed release digest must cover the exact approved source commit, compiler/stdlib, parameters and artifacts for the components. H_A need not take downstream script hashes as compile-time parameters: the hashes can be derived after H_A itself is deterministically known and committed as release data in the atomic bootstrap. This preserves the acyclic `H_A → H_G/H_F → Registry/profile/consumer artifacts` order described in §10.37. The exact on-chain datum encoding and component list remain subject to a separate ABI decision.
+
+#### D. Registry and per-round identity predicate under the pinned root
+
+Pinning H_A is necessary but not sufficient for a Registry read. Each consumer must also prove that the particular Registry reference belongs to the exact round opened by the anchored Factory:
+
+- the anchor commits to the canonical Factory policy/credential and Registry credential for this deployment;
+- the Registry reference is at the anchored Registry credential and carries exactly one per-round identity asset minted under the anchored Factory policy, with the token name/round encoding fixed by a future ABI decision;
+- the Registry datum is well-formed and binds the same network, namespace, generation, round, target, profile and policy version as the spending ticket/transition;
+- exactly one Registry reference satisfies the full credential + asset + datum predicate; a credential-only first match or a datum-only Pending search cannot qualify;
+- Factory `OpenRound` creates the per-round identity and Pending Registry atomically from the unique Factory predecessor; RegistryPublish authenticates that predecessor-issued identity and preserves the exact identity asset and full Registry Value in its unique continuation. No burn/remint, substitution, duplicate continuation or Value mutation is accepted.
+
+This gives a two-level proof: H_A answers **which deployment is canonical**; the Factory-issued round asset answers **which Registry state is canonical for this round**. Neither check replaces the other. The Factory cursor remains the single namespace cursor; B1/B2/B3 do not gain separate cursors.
+
+#### E. Consumer impact audit — current source is not yet compliant with this contract
+
+The current inspected source shows concrete gaps. These are findings about the fetched source, not a request to modify it in this task:
+
+| Consumer/path | Present behavior observed | Required future gate |
+|---|---|---|
+| `plutus/MintPolicy.hs` | `readRegistry` filters by `regHash` payment credential and returns the first matching reference; the script is parameterized by `regHash`, but no H_A/T_A root check or per-round Factory identity check is present in this reader. [Source](https://github.com/LiberoNuvola/Immortal-Protocol/blob/agent-b/beaconregistry-d1-d4-readiness-2026-12-26/plutus/MintPolicy.hs#L243-L271) | Pin the exact H_A/T_A and require the anchored Factory-issued round asset; enforce uniqueness of the full predicate, not first-match selection. |
+| `plutus/PrizeValidator.hs` | `readRegistry` likewise returns the first reference at `regHash`; `mkValidator` takes `regHash` as a compile-time parameter but does not pin the H_A/T_A anchor. [Source](https://github.com/LiberoNuvola/Immortal-Protocol/blob/agent-b/beaconregistry-d1-d4-readiness-2026-12-26/plutus/PrizeValidator.hs#L533-L550) | Require the same H_A/T_A and per-round asset/datum predicate for SyncBeacon; preserve the protected V3 boundary and prove parity only through an explicitly authorized migration. |
+| `plutus/BeaconRegistry.hs` | `RegistryPublish` is authorized by the datum's relayer PKH and checks a unique continuing Registry datum, but this validator has no H_A parameter or Factory-issued identity-token/whole-Value conservation check in the inspected implementation. [Source](https://github.com/LiberoNuvola/Immortal-Protocol/blob/agent-b/beaconregistry-d1-d4-readiness-2026-12-26/plutus/BeaconRegistry.hs#L55-L207) | Require the pinned anchor and exact pending round identity; preserve the complete Registry Value, including the identity asset, through one continuation. |
+| Aiken SyncBeacon transaction path | `registry_reference_matches` checks only payment credential; `read_registry` enforces one matching reference and fail-closed datum decode, while its source comment explicitly says this does not authenticate provenance. [Source](https://github.com/LiberoNuvola/Immortal-Protocol/blob/agent-b/beaconregistry-d1-d4-readiness-2026-12-26/poc/aiken-reveal-parity/lib/immortal/sync_beacon_transaction.ak#L25-L55) | Add the same root + round-asset predicate in an authorized consumer migration. No V3 source or ABI change is authorized by this document. |
+| `src/mint.ts` | The off-chain builder queries the configured Registry address and selects a Pending datum for the requested round; it optionally checks `RELAYER_PKH`, but not the anchored root asset or Factory-issued per-round asset. [Source](https://github.com/LiberoNuvola/Immortal-Protocol/blob/agent-b/beaconregistry-d1-d4-readiness-2026-12-26/src/mint.ts#L318-L370) | Resolve the approved R_D first, then require the exact H_A anchor and per-round identity; reject absent, duplicate or unrecognized root/token data before constructing a transaction. |
+
+The existing parameter `regHash` in the Haskell mint/prize consumers is a useful precedent for compile-time identity pinning, but it pins only a Registry script hash. It does not authenticate how that Registry was initialized, who issued its round identity, or whether the same root is used by every consumer. Adding H_A/T_A parameters changes the parameterized script identities and therefore requires explicit address/hash rebinding, migration evidence and consumer-parity tests.
+
+**Protected V3 boundary:** no V3 source, parameter, datum, redeemer, script hash, Reveal behavior or deployment configuration is changed here. The Aiken path must not be described as satisfying this contract until the exact authorized implementation is independently shown to enforce it. If that cannot be established without changing protected V3 semantics, the new Registry/profile path remains blocked for that consumer; do not silently weaken the root predicate or claim cross-consumer parity.
+
+#### F. Required proof vectors before any implementation handoff
+
+1. **Authority:** owner authorization record absent, wrong issuer/key fingerprint, wrong purpose, wrong network/namespace/generation, expired/revoked key, wrong relying-policy version or untrusted attestation issuer → reject.
+2. **Manifest:** modified canonical bytes, non-canonical encoding, duplicate fields, alternate release ID, wrong seed TxOutRef, wrong H_A/H_G/H_F/Registry/consumer digest, wrong initial configuration or superseded generation → reject.
+3. **Anchor bootstrap:** exact approved seed/release creates exactly one H_A/T_A anchor and the complete committed initial component bundle → accept; copied datum, ordinary wallet payment, wrong token policy/name/quantity, duplicate anchor, competing release or missing companion state → reject.
+4. **Anchor reference:** exact pinned H_A/T_A reference with correct datum → accept; missing, duplicate, wrong credential, arbitrary NFT, token moved to another output, malformed datum or a second self-consistent H_A root → reject.
+5. **Round identity:** correct anchored Factory policy mints exactly one token for the exact namespace/round and one Pending Registry → accept; arbitrary token, wrong round/name, token under another policy, duplicate Registry, credential-only match, copied datum or wrong target/profile → reject.
+6. **RegistryPublish:** authentic Pending input yields exactly one continuation retaining the same round identity and complete Registry Value → accept; identity burn/remint/substitution, Value mutation, duplicate continuation, stale target or unauthorized publisher → reject.
+7. **Cross-consumer parity:** MintPolicy, PrizeValidator, RegistryPublish, Aiken SyncBeacon and off-chain selector all accept the same pinned root/round pair and reject the same alternate root/round pair. A harness/setup failure, skipped consumer, unavailable trace or unexecuted validator is UNKNOWN, not a pass.
+8. **Competing roots:** construct two fully valid signed manifests and bootstrap bundles for the same namespace/generation, with different seed outpoints and different H_A identities. Every canonical consumer compiled for release A must accept A and reject B. A consumer compiled for B is a different deployment identity and must not be allowed into the canonical relying set.
+9. **Succession:** superseding a generation must bind the old root, final old Factory cursor, new root and transition policy; no relying consumer may accept both roots for new rounds. The succession mechanism remains OPEN.
+
+#### G. Disposition and next decision boundary
+
+- Recommended feasibility shape: **owner-approved, purpose-limited Preprod Genesis authority → canonical release manifest → H_A singleton/immutable anchor → compile-time-pinned consumers → Factory-issued per-round identity asset**.
+- This is a candidate contract, not owner approval of a key, attestation service, root product, seed lock, H_A implementation, token encoding or migration topology.
+- The owner has selected the bounded Preprod genesis route, but the owner-to-issuer/key binding, relying authority, key custody/lifecycle and exact R_D verification mechanism remain OPEN under GOV-30.
+- C1 remains a non-normative evidence contract; its current self-hash state is not deployment authority.
+- No current consumer is qualified by this design text alone. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**.
+- No Aiken/Haskell/TypeScript source, ABI, V3 behavior, workflow, branch topology, wallet, key, seed, transaction, Preprod deployment or ledger state was changed.
