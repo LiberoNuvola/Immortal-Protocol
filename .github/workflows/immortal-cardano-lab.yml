@@ -154,6 +154,7 @@ jobs:
           } | tee audit/yaci-evidence/artifact-hashes.txt
 
       - name: Bind generated artifacts to trace consumers
+        id: bind_generated_artifacts
         run: |
           cp plutus/out/treasury.plutus.json src/plutusScripts/treasury.plutus.json
           cp plutus/out/counterValidator.plutus.json src/plutusScripts/counterValidator.plutus.json
@@ -589,8 +590,13 @@ jobs:
         run: |
           cabal run cardano-ledger-runner -- --evidence-dir ../yaci-evidence --evaluate
 
+      # Keep the resource report independent from downstream Haskell/ledger diagnostics,
+      # but require the generated reference artifacts to have been bound successfully.
+      # This measures the Haskell reference artifacts and captured transaction CBOR;
+      # it is not Aiken V3 script-size or ExUnits qualification.
       - name: Measure script and transaction resource footprint
         id: resource_footprint
+        if: always() && steps.bind_generated_artifacts.outcome == 'success'
         run: node audit/cardano-integration/resource-audit.mjs | tee audit/yaci-evidence/resource-audit.json
 
       - name: Run existing pure invariant suite
