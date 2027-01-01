@@ -3698,3 +3698,136 @@ The intermediate wallet must not silently become the governance root, a standing
 | Per-round founder/intermediate-wallet approval | **NOT GRANTED; OpenRound remains permissionless** |
 
 **Disposition:** this clarification corrects wallet attribution only. It does not select a release key, trust root, seed topology, script identity, address, token/ABI or implementation. No source, ABI, key, seed, workflow, branch topology, transaction or ledger change is authorized by this clarification.
+
+### 10.50 — Preprod bootstrap and on-chain proof contract (2027-01-01)
+
+**Classification:** DESIGN-ONLY / PREPROD PILOT ACCEPTANCE CONTRACT / NO TOPOLOGY, TRUST-ROOT OR IMPLEMENTATION SELECTION. This section translates the selected `OWNER_AUTHORIZED_PREPROD_GENESIS` route (§10.48) and wallet-role correction (§10.49) into a staged, falsifiable proof plan. It does not authorize Preprod queries, wallet signatures, transactions, deployment, real ticket issuance, source/ABI changes, workflow execution or Mainnet activity. All first-stage falsification and conformance work remains local and reproducible.
+
+#### A. Security objective and trust boundary
+
+The pilot must establish two different facts without conflating them:
+
+1. **One-time deployment authenticity:** the initial Preprod namespace/configuration and its anchor, G1 configuration and Factory identities were materialized under the exact owner-authorized genesis release and the independently pinned deployment trust record.
+2. **Per-round Registry authenticity:** each Registry instance used for a round was created through the authenticated Factory `OpenRound` transition, is bound to the exact canonical target and authorized publisher, and carries the unique per-round identity that every relying consumer checks.
+
+A Ready-shaped datum, a script payment credential, an ordinary wallet payment, a unique reference input, an asset name that merely looks deterministic, or an owner-controlled transaction wallet proves neither fact by itself. The #3147 fake-Ready case is the mandatory negative control: the same shape without authenticated issuance provenance must be rejected.
+
+**Trust boundary:** the ledger can enforce the predicates encoded in the selected scripts and consumed state. It cannot determine that a release key is genuinely the protocol owner's authority merely because a signature verifies. The external deployment trust record/root (`R_D`) must independently bind the exact release authority and artifact identities. Until the issuer, custody, relying-party policy, canonical release ID and revocation/succession rules for `R_D` are explicitly approved and independently verifiable, the bootstrap result is **HALT / DEPLOYMENT AUTHORITY NOT ESTABLISHED**.
+
+#### B. Role separation for the first Preprod bootstrap
+
+| Role | Permitted responsibility | Explicitly not implied |
+|---|---|---|
+| Protocol owner | Ratify the exact one-time Preprod genesis configuration and the bounded authorization rule | No standing administrator, per-round signer, DAO/GOV-18 adoption or Mainnet authority |
+| Genesis release authority | Authorize one exact versioned deployment bundle under the independently pinned `R_D` policy | Not automatically the Cardano transaction submitter, seed spender, Factory operator or future governance authority |
+| Intermediate transaction wallet | Owner-controlled operational wallet may fund or submit the one-time bootstrap transaction if the selected seed predicate permits | Wallet ownership/address/signature does not prove Registry provenance or become the trust root |
+| Eligible bootstrap submitter | Supply the valid release commitment and submit the exact permitted bootstrap transaction | No discretion to alter the signed bundle or create a competing canonical deployment |
+| Factory | Enforce the single namespace cursor and permissionless `OpenRound` transition | No owner approval or privileged publisher action per round |
+| B1 publisher (if B1 is selected in the initial config) | Perform only the publisher-bound Registry transition permitted by the adopted profile contract | Not the Registry identity issuer, genesis authority or a privileged round opener |
+
+The intermediate wallet is owner-controlled, but its corrected address remains unknown and must not be inferred from the superseded address. The address is not needed to define these predicates. If later operational planning requires a wallet-address binding, record the corrected address and independently verify its network and credential components before using it. Do not silently use the wallet's payment key as `R_D` or the release verification key.
+
+#### C. Phase 0 — independently verifiable release record, before any bootstrap transaction
+
+The deployment trust record and the signed one-time release commitment are separate objects:
+
+- `R_D` is the independently pinned authority/relying record. It identifies the authorized release-verification key or equivalent authority, its purpose and scope, and the canonical release identity accepted for the Preprod namespace/generation.
+- The release commitment is the exact message authorized under that record. Its signature is evidence that the authorized release authority approved those exact bytes; the signature does not establish its own trust root.
+
+Before any bootstrap transaction is eligible, the exact release record must bind, at minimum:
+
+1. Cardano network = Preprod, logical namespace and deployment generation;
+2. immutable release ID, schema/version and domain-separation label;
+3. exact seed-spending identity and canonical seed TxOutRef, plus the seed's actual locking/authorization condition;
+4. exact anchor, G1 and Factory script/policy identities, parameters, token identities and expected state addresses;
+5. source commit, source-tree/artifact digests, compiler/stdlib/Plutus target, parameter serialization and reproducible derived script hashes;
+6. exact initial application/profile configuration commitment, allowed profiles, assurance floor, fallback order, target-contract version and publisher identity/configuration;
+7. the precise initial state-output and mint-map commitments, with no unspecified or caller-selected companion outputs;
+8. the release-authority identity, key purpose, validity/revocation/succession rules and the canonical `R_D` reference.
+
+No item above is selected by this workpaper. In particular, B1 is not silently selected as the first profile; the exact publisher, release key, seed and topology remain owner/configuration decisions. Missing, ambiguous, stale, mismatched or unpinned fields produce **HALT**, not a default.
+
+#### D. Phase 1 — one-time atomic genesis materialization
+
+The current H_A/H_S proposal is a feasibility candidate, not an adopted topology. Any topology taken forward must satisfy the same observable transaction contract:
+
+- consume exactly the canonical seed input under its actual approved spending condition;
+- verify the exact one-time release commitment and its domain/network/namespace/generation binding;
+- create exactly one canonical anchor state, exactly one initial G1 configuration state and exactly one Factory state for that namespace/generation;
+- mint only the exact authorized identity/state-token map, with quantity one for each required state identity and no extra asset names or quantities under the relevant policies;
+- bind every output to its actual credential/address, inline datum commitment and network/namespace; reject a transaction that merely copies caller-supplied script hashes into datums;
+- bind the exact initial configuration and Factory cursor to the same release ID and namespace/generation;
+- reject partial bootstrap, duplicate state outputs, unexpected outputs/assets, seed substitution, replay, alternate release IDs and inconsistent artifact/script identities.
+
+Under the H_A-first candidate, the initial transaction is a **mint/output-validation phase**: the anchor, G1 and Factory mint purposes cross-check the actual shared transaction context and the companion outputs. The anchor becomes a reference input only for later transitions. Do not write a circular design that requires the not-yet-created anchor as a reference input in the transaction that creates it. H_S's seed-spend candidate must remain non-circular and must check the actual spending input reference and credential; a key-locked seed that requires the owner's Cardano witness would make the owner the exclusive submitter and would not satisfy the permissionless-submission design goal.
+
+The transaction submitter may be the owner-controlled intermediate wallet only if the selected seed-spending predicate permits it. The release signer need not submit the transaction. Conversely, a signature supplied as transaction data does not make a key-locked seed permissionless. These are separate predicates and must be tested separately.
+
+#### E. Phase 2 — permissionless round opening and authenticated Registry issuance
+
+After the initial state is authenticated, the first Registry is not created by an ordinary payment to a Registry script address. It must be produced by the canonical Factory transition:
+
+1. Read exactly one authentic anchor and one current authentic G1 configuration state under the independently pinned deployment identity and current configuration commitment.
+2. Consume exactly one canonical Factory state carrying its unique Factory STT; reject missing, duplicated, stale, substituted or wrong-namespace Factory state.
+3. Enforce the ratified contiguous cursor: the next round is exactly `lastRound + 1`. A skipped round requires the explicit `SkipRound` transition that advances the same cursor; no implicit gap, out-of-order opening or reopening is accepted.
+4. Bind the new round to the exact canonical `BeaconTarget` tuple (network, round, mainchain reference and version), selected profile, policy floor and the initial configuration commitment.
+5. Mint exactly one per-round Registry identity asset for that target and create exactly one authenticated Pending Registry output at the expected Registry credential/address, with the authorized publisher fixed independently of the Pending datum creator.
+6. Create exactly one continuing Factory state with the same Factory identity and cursor advanced exactly once. Preserve all unrelated Factory state/value invariants.
+7. Reject a second issuance attempt for the same target, a second identity under an alternate token name, wrong quantities, unauthorized minting, wrong publisher, wrong network/round/version/mainchain reference, duplicate Registry outputs, and any attempt to create a Registry without consuming the canonical Factory predecessor.
+
+Multiple legitimately opened round Registries may coexist. The one shared Factory cursor serializes their opening; it does not impose a single global live Registry UTxO. The exact Registry identity token policy/name encoding remains unselected.
+
+#### F. Phase 3 — Registry lifecycle and consumer proof
+
+The authenticated Registry identity must survive the entire lifecycle:
+
+- **RegistryPublish:** consume exactly one authentic Pending Registry input; create exactly one continuing Registry output; preserve the identity asset and the complete Registry Value exactly; bind the actual publisher authorization to the independently fixed publisher identity; preserve round/target and all existing Beacon/Materios-context predicates.
+- **Every Registry reader:** require the exact configured Registry credential/address and the exact per-round identity asset under the pinned policy, quantity exactly one, one matching reference input, fail-closed datum decoding, complete target/round equality and the required lifecycle state. No first-match behavior or script-address-only acceptance is allowed.
+- **Consumers:** apply semantically equivalent identity and target predicates to the active MintPolicy, Haskell V2 BeaconRegistry/PrizeValidator consumers and Aiken V3 SyncBeacon path until each is explicitly replaced or qualified. The fact that Aiken V3 is the intended ledger implementation direction does not make the current SyncBeacon path authenticated. This section specifies a proof obligation only; it does not authorize changing V3 or any other source.
+- **Value conservation:** RegistryPublish must preserve the entire Registry Value, not only the identity token or a selected asset subset. A token-presence check alone is not sufficient.
+
+The fake-Ready negative must be repeated after the design is implemented: ordinary payment to the genuine Registry script credential with a Ready-shaped datum but without the authentic Factory-issued per-round identity must fail in every consumer. A counterfeit token attempt under a different policy, wrong token name, wrong quantity or non-canonical Factory namespace must also fail.
+
+#### G. Local proof sequence and evidence packet — no Preprod interaction
+
+The following sequence is the minimum pre-implementation feasibility and post-implementation conformance plan. It is not a request to dispatch CI or change source now.
+
+| Stage | Positive local-ledger case | Mandatory negative/falsification cases | Evidence required |
+|---|---|---|---|
+| P0 trust-record parser/verifier | Exact authorized release and pinned artifact tuple accepted | Self-hash only; wrong key/purpose; wrong network/namespace/generation; revoked/stale release; alternate release ID | Raw record, signature bytes, verifier version, pin source and deterministic verdict |
+| P1 seed gate | Exact seed and exact release-gated spend accepted by the selected seed predicate | Different seed ref/credential; missing or altered signature; replay; key-locked seed falsely called permissionless | Full transaction CBOR, purpose contexts, raw ledger result and submitter/witness attribution |
+| P2 genesis bundle | One anchor + one G1 + one Factory state with exact mint maps accepted atomically | Partial bundle; duplicate state; extra policy assets; wrong datum/address/hash; two releases or competing roots | Mint maps, outputs, datum bytes, token quantities, tx hash, CEK/ExUnits and raw ledger outcome |
+| P3 Factory/OpenRound | One contiguous round opens permissionlessly and creates one Registry identity | Repeated target; wrong target fields; cursor gap/replay; fake Factory/G1/anchor; duplicate output; wrong publisher | Consumed/created UTxOs, token map, exact target/config commitments, tx CBOR and raw ledger outcome |
+| P4 RegistryPublish | Authorized publisher advances one Registry while preserving full Value and identity | Publisher substitution/replay; two inputs/outputs; token burn/remint; reduced/inflated/substituted Value; target mutation | Before/after full Values and datums, signer/credential evidence, tx hash and raw ledger outcome |
+| P5 consumer parity | Each consumer accepts the same authentic Ready Registry | #3147 fake Ready; arbitrary token; wrong target/state; duplicates in both orders; malformed/missing datum; wrong namespace | Per-consumer acceptance vector, exact source/artifact pins, transaction CBOR, evaluator/ledger trace and JEV |
+| P6 competing-root canonicality | Only the `R_D`-pinned release tuple is accepted by relying consumers | Two distinct valid-looking release IDs, seed refs and script sets for the same namespace/generation | Trust-record resolution, both release bundles, consumer verdicts and proof that the non-pinned root is rejected |
+
+Every case must distinguish harness/setup failure from a ledger verdict. A failed evaluator call, skipped transaction or unavailable trace is **UNKNOWN / NO LEDGER VERDICT**, not a property PASS or FAIL. Preserve exact source/toolchain pins, transaction CBOR and hashes, raw evaluator/ledger outputs, CEK CPU/memory, ExUnits, collateral and minimum-ADA results, and a machine-readable JEV evidence packet. A green build or successful positive transaction alone does not clear the negative properties.
+
+#### H. Explicit stop conditions
+
+The Preprod pilot remains **NOT CLEARED** if any of the following is true:
+
+- `R_D` or the canonical release identity is not independently established;
+- the exact initial configuration is not versioned and owner-ratified under §10.48;
+- the seed lock does not prove the approved one-time release and anti-replay predicates, or silently requires a privileged owner-only transaction witness while claiming permissionless submission;
+- bootstrap can create partial, duplicate or competing canonical roots;
+- Factory/OpenRound can issue a Registry without the authenticated Factory predecessor and exact per-round identity;
+- a fake Ready reference, counterfeit identity asset or wrong target is accepted by any active consumer;
+- RegistryPublish fails full Value/identity continuity or publisher binding;
+- consumer parity, migration compatibility, target authenticity, resource budgets or exact release artifacts remain unverified;
+- a test result is inferred from a harness failure or missing ledger trace.
+
+#### I. Next bounded engineering gate
+
+The next work item is **not** to write or deploy validators. It is to resolve the minimum owner/configuration inputs and independently falsify the topology candidate before any implementation handoff:
+
+1. select/approve the external `R_D` issuer and relying policy, including release-key purpose, custody, canonical release ID and revocation/succession;
+2. choose whether the H_A/H_S candidate is acceptable as the Preprod feasibility topology or whether H_N must be carried forward as a challenger; record the reason against competing-root and permissionless-submission requirements;
+3. ratify the exact initial Preprod profile/configuration and publisher identity, without inferring B1 or any key/address from prior examples;
+4. establish the actual seed lock and whether the owner-controlled intermediate wallet is merely a funder/submitter or a required witness; reject any mismatch with the permissionless-submission objective;
+5. obtain the corrected intermediate-wallet address only if an exact operational address binding is needed; do not use the superseded address.
+
+Until these inputs are resolved, the work may proceed with read-only design review and isolated local fixture design, but no source/ABI/CI/workflow/branch, key, seed, wallet signature, Preprod query, transaction or deployment action is authorized.
+
+**Disposition:** the owner-authorized Preprod route is now translated into an end-to-end proof contract, but the trust root, release policy, seed condition, topology, initial profile/publisher and exact configuration remain OPEN. The #3147 fake-Ready authenticity gate remains **FAIL / RELEASE BLOCKER** on the tested commit. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**; no production or Preprod ticket-issuance readiness is claimed. No source, ABI, key, seed, workflow, branch topology, wallet, transaction or ledger change was made.
