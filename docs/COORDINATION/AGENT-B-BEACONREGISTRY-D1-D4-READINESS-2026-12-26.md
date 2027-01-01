@@ -3588,3 +3588,65 @@ After the initial state is established, every successor that changes the active 
 | Production OpenRound before either an approved genesis path or full GOV-adopted configuration exists | **HALT** |
 
 **Disposition:** the M1/Mithril proof pipeline may remain a separately scoped engineering workstream, and its absence does not prevent continued read-only D1–D4 design analysis or a bounded isolated feasibility prototype. That separation does not waive G1 authority, does not authorize a production genesis exception, and does not permit the release signer to become the governance root. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED** until the initial-config authority route, G1/G2 proof contracts, deployment root, migration policy and exact implementation handoff are approved.
+
+### 10.48 — Owner decision: bounded Preprod-only genesis bootstrap (2027-01-01)
+
+**Classification:** OWNER POLICY DECISION / PREPROD-ONLY GENESIS ROUTE SELECTED. This records the owner's choice of the bounded one-time bootstrap route because no community or constituted DAO currently exists. It is not implementation authorization, a production exception, a trust-root selection or evidence of GOV adoption.
+
+#### A. Decision and rationale
+
+The owner selects the one-time owner-authorized genesis route **only for the initial Cardano Preprod deployment**, so that a first controlled ticket-issuance pilot is not made dependent on a community and DAO that do not yet exist. Requiring the complete GOV-16/17/18 lifecycle before any first Preprod ticket would create a circular bootstrap dependency: the project would need an existing community/governance process before it could run the initial test deployment intended to help build and evaluate the project.
+
+The initial state must be labelled **`OWNER_AUTHORIZED_PREPROD_GENESIS`** (or an equally explicit immutable label). It must not be described as community-approved, DAO-approved, GOV-18-adopted or as a production governance precedent.
+
+#### B. Strict scope of the authorization
+
+The selected route is restricted to:
+
+- the Cardano **Preprod** network and one explicitly identified Preprod namespace/deployment generation;
+- one exact, versioned initial configuration and deployment bundle, whose network identity, namespace, generation, profile, target, publisher identity/configuration, policy/script identities, artifacts and source/compiler/parameter digests must be fixed in the release record before materialization;
+- one-time initialization/anti-replay only. The exact authorization mechanism, independently pinned trust root, release key and seed topology remain OPEN and are not selected by this decision.
+
+This decision does **not** preselect B1 versus another profile, a publisher key, a signing algorithm, H_A/H_S/H_G/H_F topology, a token name/encoding, a datum/redeemer ABI, or any validator implementation. Those remain explicit technical/configuration decisions and proof obligations.
+
+#### C. No continuing or per-round owner authority
+
+The one-time authorization is not a standing founder-admin role. After the initial Preprod deployment is authenticated:
+
+- `OpenRound` remains permissionless and automatic under the ratified Factory cursor and profile predicates;
+- no founder signature, privileged per-round signer, B1 publisher approval, relayer, keeper, maintainer wallet or manual approval may be introduced for each round or ticket;
+- the one-time release cannot be replayed to create another namespace/generation, replace the canonical deployment identity, rotate a publisher, change profile policy, lower an assurance floor, alter target rules or authorize successor application policy;
+- any later policy change must use the canonical governance transition and its applicable G1 proof requirements once that path is implemented and operational.
+
+The initial authorization does not become DAO authority by continued use, and later DAO formation does not retroactively convert the Preprod genesis state into a GOV-adopted decision.
+
+#### D. Production and promotion boundary
+
+This decision is **not** authorization for Cardano Mainnet or any production deployment. Production remains subject to the separate production gate in §10.47: no production OpenRound until the exact production configuration and its valid governance authority are independently approved and evidenced. The Preprod genesis authorization, key, release or signature must not be reused as a production trust root or governance shortcut.
+
+Preprod ticket issuance under this route is a controlled, non-production test activity. It must not be presented as a promise of production payout, a real-value guarantee or evidence that the protocol is Mainnet-ready.
+
+#### E. Independent technical release blockers remain
+
+Selecting this governance route does not close D1–D4, G1/G2 or the technical findings already recorded:
+
+- The SyncBeacon fake-Ready authenticity result in Lab #3147 remains **FAIL / RELEASE BLOCKER** on the exact tested commit. A wallet-created Ready-shaped reference without Registry validator execution or authenticated provenance must be rejected by the eventual authenticated identity/provenance predicate and by negative ledger tests.
+- A successful Preprod bootstrap must prove that the relied-upon Registry identity is genuinely Factory-issued/initialized under the independently pinned deployment root; uniqueness and a matching script payment credential alone remain insufficient.
+- The independent MintPolicy first-match characterization failure in #3147 remains **HARNESS_OR_SETUP_FAILURE / NO LEDGER VERDICT**. It is neither evidence of MintPolicy correctness nor a SyncBeacon explanation.
+- Existing ABI, consumer-parity, migration, target-authenticity, ledger/CEK and resource-budget gates remain applicable to the exact candidate release.
+
+Accordingly, this decision permits the team to design and verify a bounded Preprod bootstrap path; it does **not** permit ticket issuance on a candidate that still fails the SyncBeacon authenticity gate or lacks the required exact deployment/configuration proofs.
+
+#### F. Disposition
+
+| Item | Decision/status |
+|---|---|
+| Governance route for first controlled Preprod deployment | **SELECTED: bounded one-time owner-authorized genesis** |
+| Label of initial Preprod policy state | `OWNER_AUTHORIZED_PREPROD_GENESIS`; not DAO/GOV-18 adopted |
+| Continuing founder/admin authority | **NOT GRANTED** |
+| Per-round or per-ticket privileged approval | **PROHIBITED; OpenRound remains permissionless** |
+| Mainnet/production genesis exception | **NOT SELECTED / NOT AUTHORIZED; production gate remains separate** |
+| Exact trust root, key, release policy, seed, identity asset, profile and initial configuration | **OPEN — technical/configuration decisions and evidence required** |
+| Preprod ticket-issuance readiness | **NOT CLEARED** while SyncBeacon fake-Ready authenticity and other applicable release gates remain open |
+
+**Disposition:** the owner has resolved the governance-route choice for the first Preprod deployment, not the implementation design or release readiness. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED** until the authenticated per-round identity/lifecycle, exact deployment authority, G1/G2 proof contracts, consumer parity, migration policy and scoped implementation handoff are approved and verified. No source, ABI, key, seed, workflow, branch topology, transaction or ledger change is authorized by this decision.
