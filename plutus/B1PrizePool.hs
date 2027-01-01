@@ -208,12 +208,13 @@ ownerCredentialInputsValue owner (i:is) =
 exactEnterpriseOutputsValue :: PubKeyHash -> [TxOut] -> Value
 exactEnterpriseOutputsValue _ [] = mempty
 exactEnterpriseOutputsValue owner (o:os) =
-  let
-    expected = Address (PubKeyCredential owner) Nothing
-  in
-    if txOutAddress o == expected
-      then LedgerValue.unionWith (+) (txOutValue o) (exactEnterpriseOutputsValue owner os)
-      else exactEnterpriseOutputsValue owner os
+  case txOutAddress o of
+    Address (PubKeyCredential pkh) Nothing ->
+      if pkh == owner
+        then LedgerValue.unionWith (+) (txOutValue o) (exactEnterpriseOutputsValue owner os)
+        else exactEnterpriseOutputsValue owner os
+    _ ->
+      exactEnterpriseOutputsValue owner os
 
 {-# INLINABLE positiveValueDifference #-}
 positiveValueDifference :: Value -> Value -> Value

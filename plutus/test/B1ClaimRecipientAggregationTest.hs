@@ -22,6 +22,7 @@ import PlutusLedgerApi.V1.Crypto (PubKeyHash (..))
 import PlutusLedgerApi.V1.Interval (interval)
 import PlutusLedgerApi.V1.Time (POSIXTime (..))
 import PlutusLedgerApi.V1.Tx (TxId (..), TxOutRef (..))
+import qualified PlutusLedgerApi.V1.Value as LedgerValue
 import PlutusLedgerApi.V1.Value
   ( Value
   , CurrencySymbol (..)
@@ -354,9 +355,13 @@ balancedUnrelatedClaimantInfoMintNegative =
 enterpriseOutputsValue :: PubKeyHash -> [TxOut] -> Value
 enterpriseOutputsValue _ [] = mempty
 enterpriseOutputsValue owner (out:rest) =
-  if txOutAddress out == Address (PubKeyCredential owner) Nothing
-    then txOutValue out <> enterpriseOutputsValue owner rest
-    else enterpriseOutputsValue owner rest
+  case txOutAddress out of
+    Address (PubKeyCredential pkh) Nothing ->
+      if pkh == owner
+        then LedgerValue.unionWith (+) (txOutValue out) (enterpriseOutputsValue owner rest)
+        else enterpriseOutputsValue owner rest
+    _ ->
+      enterpriseOutputsValue owner rest
 
 {-# INLINABLE directSettlementCheck #-}
 directSettlementCheck
