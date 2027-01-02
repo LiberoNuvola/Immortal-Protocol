@@ -112,10 +112,98 @@ Observed on the connected Windows workstation:
 
 No Cabal dependency installation, npm install, Docker/Yaci start, build, test, workflow run or ledger operation had been performed at handoff preparation.
 
+## Implementation and local evidence report — 2 January 2027
+
+**Disposition:** IMPLEMENTED IN ISOLATED WORKTREE — CEK TEST PASS — EXPORT PASS — LEDGER QUALIFICATION BLOCKED / NOT EXECUTED — NO FULL T01 PASS CLAIM.
+
+### Changed paths
+
+Only the six implementation paths in the allowlist were changed:
+
+- `PRE-RICH/onchain/IO6LockState.hs`
+- `PRE-RICH/onchain/IO6LockMarkerMintPolicy.hs`
+- `plutus/pre-rich-plutus.cabal`
+- `plutus/export/Export.hs`
+- `plutus/test/IO6LockStateTest.hs`
+- `audit/io6/t01-lock-singleton-continuity.ts`
+
+This task record is the seventh allowed path. No code change was made to `plutus/Types.hs`, B1PrizePool, Genesis modules, V3, Reveal, workflows, economics or the shared integration branch. The pre-existing `plutus/out` directory was not altered.
+
+### On-chain implementation
+
+- `IO6LockState` defines a dedicated 19-field Lock State datum carrying marker identity, genesis reference, version, profile/state/network, asset/custody, right/mandate/operation and evidence/partition commitments. Fixture values are synthetic only.
+- The current Lock State TxOutRef is not self-encoded in the datum; it remains a ledger-derived external locator.
+- `IO6LockMarkerMintPolicy` is one-shot against the exact configured seed TxOutRef, requires exactly one marker minted under its own policy, and inspects transaction outputs to require exactly one marker-bearing canonical v0 Lock State output at the configured script address in that same transaction.
+- The spending validator identifies the current lock by its marker policy/name, requires exactly one marked input and one marked successor at the same exact address, preserves the entire input Value, rejects marker mint/burn during this structural transition, preserves immutable fields and increments the version by exactly one.
+- Distinct lock markers can coexist at the same generic validator address. The validator does not require an owner/founder/admin signature for the structural successor action. The positive CEK context has an empty signatory list.
+- The only T01 action is a generic structural version advance. Its non-version fields are held constant only for this structural continuity test. This does **not** make every field permanently immutable across every future IO6 lifecycle action: changes to current state, event sequence, quantity partition or evidence root require a separately specified and authorized action/profile. T01 does not define an IO6 lifecycle transition, settlement, cancellation, recovery, release or unlock rule.
+
+### CEK suite
+
+Command, executed in WSL from this isolated worktree:
+
+`cabal test io6-lock-state-tests --test-show-details=direct`
+
+- **Result:** PASS — exit code 0; 1 of 1 test suites and 1 of 1 test cases passed.
+- **Assertions:** 25 PASS.
+- Coverage includes canonical synthetic v0 binding; version +1; unchanged/skipped version rejection; mutations to right, mandate hash, current-state, network, genesis seed and custody; marker redirect/loss/duplicate rejection; same-transaction initialization binding; wrong seed/name/quantity; duplicate initial marker outputs; and per-lock isolation with lock B present at the same validator address as lock A.
+- The tests evaluate the compiled Plutus scripts in synthetic ScriptContext values. The empty signatory list in the positive transition test confirms that this structural action does not impose a recurring founder/admin signature.
+- This is CEK evidence only. It is not a ledger replay, Yaci, Preprod or Mainnet result.
+
+### Exported script artifacts
+
+`cabal build export-scripts` completed with exit code 0. The official exporter was run from a temporary directory outside the repository so that no generated file was written to a path outside the seven-path allowlist and the pre-existing `plutus/out` artifacts were not overwritten.
+
+Both IO6 artifacts were parsed as valid JSON, declare `PlutusScriptV2`, and contain non-empty `cborHex`:
+
+| Artifact | Size | SHA-256 |
+|---|---:|---|
+| `io6LockState.plutus.json` | 7,611 bytes | `0059f0cdebb932c672ee6c6ce3379b03dfd290e0a47603a8b7680262764bdeb3` |
+| `io6LockMarkerMintPolicy.plutus.json` | 5,186 bytes | `e2ff5d798ccedc523916765cec3479d3e622b33ee8716b1bf12e57f60cf83055` |
+
+Temporary export directory: `/tmp/io6-t01-export/plutus/out` in WSL. These generated files are not committed to the repository and are not an addition to the task path allowlist.
+
+### Toolchain and environment qualification
+
+- Windows: GHC 9.6.7 and Cabal 3.12.1.0 are installed. The Windows package database lacks the Plutus packages; MSYS2 has libsodium but lacks libblst. No system package installation was performed.
+- WSL: GHC 9.6.7, Cabal 3.16.1.0, libsodium and libblst are available. The CEK test and export build passed there.
+- The GHC version matches the repository toolchain; the Cabal version differs. Therefore this is a successful local WSL build/test, not yet a repeat on the exact Windows Cabal 3.12.1.0 environment.
+- `git diff --check`: PASS.
+- `node --experimental-strip-types --check audit/io6/t01-lock-singleton-continuity.ts`: PASS.
+
+### Yaci / ledger boundary
+
+The dedicated local runner requires an HTTP loopback Yaci endpoint and refuses non-loopback URLs. Its first network preflight must read the raw positional Plutus V2 cost model from `/epochs/latest/parameters` before building any transaction.
+
+- This runner is explicitly Preprod-compatible and therefore requires exactly **332 integer entries** in `cost_models_raw.PlutusV2`. The original/initial V2 model count of 175 is not sufficient to qualify the current Preprod profile; accepting a shortened vector would risk testing a different model than the node actually uses. The expected 332 count is aligned with the repository's existing Preprod cost-model probe and the current Preprod PV10 model profile.
+- Missing, malformed, non-integer or wrong-length raw V2 data is classified `HARNESS_OR_SETUP_FAILURE` and stops before transaction construction/submission.
+- Local endpoint checked: `http://127.0.0.1:8080/api/v1/epochs/latest/parameters`.
+- Observed response: **HTTP 404**. The previously checked `/epochs/parameters` and `/blocks/latest` endpoints also returned 404.
+- No Yaci DevKit instance was available on the checked local ports; no Yaci container was running.
+- Consequently the raw `cost_models_raw.PlutusV2` response is NOT AVAILABLE, no PlutusV2 ledger preflight passed, and the runner was not executed against a ledger.
+- Evaluation endpoint errors without explicit Plutus failure evidence remain `HARNESS_OR_SETUP_FAILURE`; only explicit Plutus V2 failures are classified as validator rejection. Competing/replayed spends are classified as ledger conflicts only when the returned error explicitly identifies a spent/missing/conflicting input.
+- **No transaction was built, signed or submitted to any ledger.** No public Preprod/Mainnet endpoint, wallet, live B1 UTxO, workflow or CI run was used.
+
+### Qualification decision
+
+The CEK and export evidence qualify the implementation structure, but the specified T01 evidence packet also requires native local-ledger evidence for initialization, transition, two-lock isolation, competing-spend/replay conflict, raw protocol parameters and failure-layer classification. These ledger observations have not been produced.
+
+Therefore:
+
+- `T01 IMPLEMENTATION: PRESENT`
+- `T01 CEK: PASS`
+- `T01 SCRIPT EXPORT: PASS`
+- `T01 LOCAL YACI / PLUTUS V2 PREFLIGHT: BLOCKED — HARNESS_OR_SETUP_FAILURE`
+- `T01 LEDGER EVIDENCE: NOT PRODUCED`
+- `T01 OVERALL: NOT YET QUALIFIED / NO FULL PASS CLAIM`
+
+A T01 pass would still not prove quantity-partition correctness, protected-right continuity, B1a/B1b, B4, IO6 profile adoption, production conformance, permissionless liveness or end-to-end autonomy.
+
 ## Current state
 
-- Dedicated branch and isolated worktree are prepared from the stated source baseline.
-- Shared branch and Agent C lane remain untouched.
-- The scoped handoff is accepted as recorded above.
-- Source implementation and local tests are now authorized only within the seven-path allowlist and bounded window.
-- No IO6 profile adoption, public Preprod use, wallet operation, production deployment, or end-to-end autonomy claim is authorized.
+- Dedicated source branch and worktree remain isolated from `work/immortal-green-closure` and Agent C's lane.
+- The seven-path scoped handoff was used; no path outside its allowlist was edited.
+- The implementation and CEK test are complete within the current task's scope; local script export is verified.
+- The ledger stage is blocked by the absence of a local Yaci service and the required raw Plutus V2 protocol parameters. Do not treat this as a validator rejection or as a T01 pass.
+- The separate `AUTONOMOUS-PROGRESS-01` qualification remains required to demonstrate ongoing operation after one-time founder bootstrap, redundant keepers, missed-wakeup recovery and restart continuity.
+- No IO6 profile adoption, public Preprod use, wallet operation, production deployment, merge, CI/workflow dispatch, or end-to-end autonomy claim is authorized.

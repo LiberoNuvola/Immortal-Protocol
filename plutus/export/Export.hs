@@ -27,6 +27,8 @@ import qualified V3EconomicStateCarrier
 import qualified V3EconomicStateCarrierMintPolicy
 import qualified PreRichControlCarrier
 import qualified PreRichControlCarrierMintPolicy
+import qualified IO6LockState
+import qualified IO6LockMarkerMintPolicy
 
 compiledCborHex :: CompiledCode a -> Text
 compiledCborHex code =
@@ -125,6 +127,16 @@ main = do
     (outputDir <> "/preRichControlCarrierMintPolicy.plutus.json")
     "PreRich authenticated control carrier one-shot mint policy factory"
     (compiledCborHex PreRichControlCarrierMintPolicy.compiledPolicyFactory)
+
+  writeScriptJson
+    (outputDir <> "/io6LockState.plutus.json")
+    "IO6 T01 lock-state validator factory (permissionless structural successor; no economic lifecycle decision)"
+    (compiledCborHex IO6LockState.compiledValidator)
+
+  writeScriptJson
+    (outputDir <> "/io6LockMarkerMintPolicy.plutus.json")
+    "IO6 T01 one-shot marker mint policy factory (binds mint to canonical initial Lock State output)"
+    (compiledCborHex IO6LockMarkerMintPolicy.compiledPolicyFactory)
 
   writeScriptJson
     (outputDir <> "/b1PrizePoolFactory.plutus.json")
