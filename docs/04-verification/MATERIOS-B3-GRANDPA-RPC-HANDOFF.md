@@ -417,3 +417,51 @@ set changes.
 
 No upstream Materios node RPC wiring was changed by this patch. No live capture,
 workflow run, Cardano transaction, deployment, or V3 modification is claimed.
+
+
+## 2027-01-02 — validation evidence for B3-A capture PR
+
+The branch validation was executed by GitHub Actions run
+[#221](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/53276798913)
+on code commit `ba461898da646586a4f1233d469c86115890011b`.
+
+Observed job results at the latest status check:
+
+| Job | Result | Meaning |
+|---|---|---|
+| `checkpoint-typescript` | **PASS** | Existing checkpoint collector typecheck and tests passed. |
+| `real-grandpa-witness` | **BLOCKED / FAILED CLOSED** | No proof source exposed by public Materios RPC. |
+| `finalized-state-capture` | **PASS** | Finalized-head observation artifact captured. |
+| `verifier` | **IN PROGRESS** | Rust storage/execution verifier test job had not completed at status check. |
+| `live-storage-proof` | **IN PROGRESS** | Historical storage proof capture had not completed at status check. |
+| `live-execution-proof` | **SKIPPED** | Its explicit opt-in dispatch input was not set. |
+
+Inside `real-grandpa-witness`:
+
+- GRANDPA TypeScript `typecheck`: **PASS**.
+- GRANDPA Vitest suite: **15 test files, 147 tests PASS**.
+- Primary and legacy Materios Preprod RPCs returned `justifications: null`
+  for their reported finalized heads.
+- The dense scan over the configured 768-block lookback found no attached
+  FRNK justification.
+- `grandpa_proveFinality`: **METHOD_NOT_FOUND**.
+- `grandpa_subscribeJustifications`: **METHOD_NOT_FOUND**.
+- The capture emitted
+  `MateriosGrandpaRpcCapabilityDiagnostic.json` with
+  `BLOCKED_GRANDPA_RPC_METHODS_NOT_EXPOSED` and exited non-zero.
+
+This is an external RPC capability blocker, not a successful live finality
+verification and not evidence that the SDK decoder rejected a valid proof:
+the endpoint supplied no outer proof or justification to decode. The
+machine-readable diagnostic was uploaded as artifact
+[Materios GRANDPA witness diagnostic](https://github.com/LiberoNuvola/Immortal-Protocol/actions/runs/53276798913/artifacts/18456747492).
+
+The workflow's `npm install` step also reported five dependency audit
+findings (1 moderate, 1 high, 3 critical). No dependency remediation was
+included in this B3-A scope.
+
+**Updated conclusion:** full-proof capture integration and negative tests are
+implemented; local cryptographic conformance tests pass; real Materios
+GRANDPA witness acquisition remains blocked by the currently exposed RPC
+surface; authority-set provenance and transitions remain unauthenticated.
+B3-A stays **OPEN**.
