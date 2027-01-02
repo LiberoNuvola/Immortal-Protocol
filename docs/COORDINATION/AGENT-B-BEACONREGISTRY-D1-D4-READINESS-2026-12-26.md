@@ -4245,3 +4245,32 @@ Therefore `R_O` remains `DRAFT / UNVERIFIABLE`; no OAR may be issued and no Gene
 **Single next input required:** the exact owner-controlled Preprod Shelley address to bind into the ORBS. This is a public address, not a seed phrase or private key. After receiving it, the next safe deliverable is the exact human-readable challenge and digest for owner review; the owner then signs it with CIP-8 and produces the personal-key-signed GitHub proof. Do not submit a transaction.
 
 **Disposition:** this is the recommended two-channel owner-root enrollment profile based on the authorization to proceed. It does not claim that `R_O` exists yet and does not authorize actual signing, bootstrap or deployment. Issue #49 remains **P0 / OPEN / IMPLEMENTATION BLOCKED**. No source, ABI, V3, workflow, wallet, key, seed, signature, Preprod query, transaction or deployment was changed.
+
+
+### 10.55 — Owner-selected Preprod wallet resolved from prior tUSDM ledger provenance (2027-01-02)
+
+**Classification:** OWNER ADDRESS IDENTIFICATION / HISTORICAL PUBLIC LEDGER CORROBORATION / NO SIGNATURE OR DEPLOYMENT AUTHORITY YET. This section supersedes §10.54.G's statement that the correct wallet address was not yet supplied. The owner identified the intended address by reference to “the last address that received the tUSDM we used”; the exact address below was resolved against the existing Preprod ledger-provenance records. The address is a public Shelley address; no private key, seed phrase or signing material was requested or observed.
+
+#### A. Resolved address
+
+```text
+addr_test1qp5lufttvlv0zxpz5d9j2z4chgn3hhkm2y76lx0xrzmtez2vdw4kh93zkwpqapr6nnnu5q8aakyr76ks9cl40wvaf96sqdraw4
+```
+
+#### B. Corroborating evidence
+
+- The read-only `B4-IO6-ledger-provenance.json` evidence dated 2026-12-31 records the B1 Pool creation transaction `b84fce37cd31ea6463d2c59fa1c2a7cd0871e1620146fe3741308ab2e610b020`. Its input `b2f2086c98b13247f8c5c5216b405d9aab3762ca37737b7dda03983dfc2b3058#0` is attributed to the exact address above and contains `1,000,000,000` atomic units of the canonical Preprod tUSDM unit `e675b46e4d2242c991a8932a99db3044e80515ae14b4c4ccf6b3f4c9 + 0014df10745553444d`.
+- The same transaction consumes that tUSDM UTxO as an input to the B1 Pool funding/materialization path. This makes the address the historically evidenced wallet source used for the tUSDM amount in question; it is not inferred from a ticker, balance-only holder scan or an unrelated script address.
+- The independent `preprod-oracle-state-deployment.json` record identifies the same address as the Preprod wallet associated with Oracle State UTxO `fab6b85906cb804830954f50882623ef8a963d18330dedcd33fb23f3a1902a7a#0`, providing a second, separate repository/ledger correlation.
+
+The records are historical and their own authority qualifiers remain in force. They corroborate the address requested by the owner; they do not prove legal identity or replace the two required proof-of-possession signatures.
+
+#### C. Updated enrollment status
+
+- Intended Preprod Shelley address: **RESOLVED / OWNER-IDENTIFIED**.
+- GitHub personal-key signature over the exact ORBS: **NOT YET SUPPLIED**.
+- CIP-8 `COSE_Sign1` signature from this address over the same ORBS: **NOT YET SUPPLIED**.
+- `R_O`: **NOT ESTABLISHED** until both signatures and lifecycle checks verify.
+- OAR/Genesis Release authority: **NOT ISSUABLE YET**.
+
+The prior incorrect address is not reused. This entry authorizes no transaction, wallet signing, key generation, deployment, policy update or Mainnet use. The next safe step is to present the exact ORBS challenge to the owner for review and proof-of-possession signing; any signature must be over the exact bytes and digest, not a retyped or modified variant.
