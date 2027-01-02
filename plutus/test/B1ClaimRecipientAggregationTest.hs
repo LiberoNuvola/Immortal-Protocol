@@ -83,6 +83,9 @@ oracleName = rawBytes [0x4f, 0x52, 0x41, 0x43, 0x4c, 0x45]
 oraclePublisher :: PubKeyHash
 oraclePublisher = PubKeyHash (rawBytes (replicate 28 0x3a))
 
+otherOraclePublisher :: PubKeyHash
+otherOraclePublisher = PubKeyHash (rawBytes (replicate 28 0x3b))
+
 settlementQuote :: OracleQuote
 settlementQuote =
   OracleQuote settlementPolicy settlementName 1_000_000 1_500 oraclePublisher
@@ -100,6 +103,27 @@ oracleOutput =
 oracleReference :: TxInInfo
 oracleReference =
   TxInInfo (TxOutRef (TxId (rawBytes [5])) 0) oracleOutput
+
+oracleReferenceWithDatum :: OracleDatum -> TxInInfo
+oracleReferenceWithDatum datum =
+  TxInInfo
+    (TxOutRef (TxId (rawBytes [5])) 0)
+    (oracleOutput
+      { txOutDatum =
+          OutputDatum (Datum (PlutusTx.toBuiltinData datum))
+      })
+
+oracleReferenceWithoutState :: TxInInfo
+oracleReferenceWithoutState =
+  TxInInfo
+    (TxOutRef (TxId (rawBytes [6])) 0)
+    (oracleOutput
+      { txOutValue = mempty
+      })
+
+withOracleDatum :: TxInfo -> OracleDatum -> TxInfo
+withOracleDatum info datum =
+  info { txInfoReferenceInputs = [oracleReferenceWithDatum datum] }
 
 poolPolicy :: Builtins.BuiltinByteString
 poolPolicy = rawBytes (replicate 28 0x35)
@@ -295,6 +319,20 @@ balancedUnrelatedClaimantInfoSplit =
       in
         balancedUnrelatedClaimantInfo
           { txInfoOutputs = [poolOutput, prizeOutput, partA, partB, ownerChange] }
+    _ -> balancedUnrelatedClaimantInfo
+
+balancedAlternateStakePayoutInfo :: TxInfo
+balancedAlternateStakePayoutInfo =
+  case txInfoOutputs balancedUnrelatedClaimantInfo of
+    [poolOutput, prizeOutput, payoutOutput, ownerChange] ->
+      balancedUnrelatedClaimantInfo
+        { txInfoOutputs =
+            [ poolOutput
+            , prizeOutput
+            , payoutOutput { txOutAddress = ownerStakingAddress }
+            , ownerChange
+            ]
+        }
     _ -> balancedUnrelatedClaimantInfo
 
 balancedUnrelatedClaimantInfoMintPositive :: TxInfo
@@ -502,6 +540,27 @@ main = do
                 && txOutValue o == inputValue
             _ -> False
         _ -> False
+    wrongPublisherInfo =
+      withOracleDatum
+        balancedUnrelatedClaimantInfo
+        (OracleQuoteSet [settlementQuote { oqPublisher = otherOraclePublisher }])
+    missingQuoteInfo =
+      withOracleDatum balancedUnrelatedClaimantInfo (OracleQuoteSet [])
+    duplicateQuoteInfo =
+      withOracleDatum
+        balancedUnrelatedClaimantInfo
+        (OracleQuoteSet [settlementQuote, settlementQuote])
+    staleQuoteInfo =
+      withOracleDatum
+        balancedUnrelatedClaimantInfo
+        (OracleQuoteSet [settlementQuote { oqTimestamp = -4_000_000 }])
+    negativePriceInfo =
+      withOracleDatum
+        balancedUnrelatedClaimantInfo
+        (OracleQuoteSet [settlementQuote { oqPrice = -1 }])
+    missingOracleStateInfo =
+      balancedUnrelatedClaimantInfo
+        { txInfoReferenceInputs = [oracleReferenceWithoutState] }
 
   assert (totalInputs == totalOutputs)
     "synthetic Pool/Prize/claimant slice conserves the complete Value"
@@ -523,6 +582,18 @@ main = do
 
   assert (evalAccepts (applyDirectSettlementCheck balancedUnrelatedClaimantInfo 50_000_000))
     "Pool-only A remains qualified when claimant inputs contain only unrelated asset B"
+  assert (not (evalAccepts (applyDirectSettlementCheck wrongPublisherInfo 50_000_000)))
+    "Oracle quote from a non-authorized publisher is rejected"
+  assert (not (evalAccepts (applyDirectSettlementCheck missingQuoteInfo 50_000_000)))
+    "missing asset-specific Oracle quote is rejected"
+  assert (not (evalAccepts (applyDirectSettlementCheck duplicateQuoteInfo 50_000_000)))
+    "duplicate asset-specific Oracle quotes are rejected as ambiguous"
+  assert (not (evalAccepts (applyDirectSettlementCheck staleQuoteInfo 50_000_000)))
+    "stale Oracle quote is rejected against the transaction validity upper bound"
+  assert (not (evalAccepts (applyDirectSettlementCheck negativePriceInfo 50_000_000)))
+    "negative Oracle price is rejected"
+  assert (not (evalAccepts (applyDirectSettlementCheck missingOracleStateInfo 50_000_000)))
+    "Oracle quote without the exact singleton state NFT is rejected"
   assert (not (evalAccepts (applyDirectSettlementCheck balancedUnrelatedClaimantInfo 49_000_000)))
     "exact weighted settlement rejects a one-unit underpayment"
   assert (not (evalAccepts (applyDirectSettlementCheck balancedUnrelatedClaimantInfo 51_000_000)))
@@ -530,6 +601,8 @@ main = do
 
   assert (evalAccepts (applyDirectSettlementCheck balancedUnrelatedClaimantInfoSplit 50_000_000))
     "split outputs at the exact enterprise address aggregate to the same exact payout"
+  assert (evalAccepts (applyDirectSettlementCheck balancedAlternateStakePayoutInfo 0))
+    "same payment credential with a different staking credential is excluded from canonical enterprise payout"
 
   assert
     ( foldr ((<>) . txOutValue . txInInfoResolved) mempty
