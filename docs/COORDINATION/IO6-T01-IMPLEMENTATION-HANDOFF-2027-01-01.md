@@ -116,6 +116,8 @@ No Cabal dependency installation, npm install, Docker/Yaci start, build, test, w
 
 **Disposition:** IMPLEMENTED IN ISOLATED WORKTREE — CEK TEST PASS — EXPORT PASS — LEDGER QUALIFICATION BLOCKED / NOT EXECUTED — NO FULL T01 PASS CLAIM.
 
+**Implementation commit:** `a19f28a3a18ee3610f03422fa74f8ddea5df0042` on `work/io6-t01-lock-singleton-continuity-20270101`.
+
 ### Changed paths
 
 Only the six implementation paths in the allowlist were changed:
