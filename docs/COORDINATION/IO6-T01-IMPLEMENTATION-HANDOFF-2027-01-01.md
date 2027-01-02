@@ -175,27 +175,58 @@ Temporary export directory: `/tmp/io6-t01-export/plutus/out` in WSL. These gener
 
 ### Yaci / ledger boundary
 
-The dedicated local runner requires an HTTP loopback Yaci endpoint and refuses non-loopback URLs. Its first network preflight must read the raw positional Plutus V2 cost model from `/epochs/latest/parameters` before building any transaction.
+The dedicated local runner accepts only an HTTP loopback Yaci endpoint and refuses non-loopback URLs. Its first network preflight reads the raw positional Plutus V2 model from `/epochs/latest/parameters` before any transaction construction.
 
-- This runner is explicitly Preprod-compatible and therefore requires exactly **332 integer entries** in `cost_models_raw.PlutusV2`. The original/initial V2 model count of 175 is not sufficient to qualify the current Preprod profile; accepting a shortened vector would risk testing a different model than the node actually uses. The expected 332 count is aligned with the repository's existing Preprod cost-model probe and the current Preprod PV10 model profile.
-- Missing, malformed, non-integer or wrong-length raw V2 data is classified `HARNESS_OR_SETUP_FAILURE` and stops before transaction construction/submission.
-- Local endpoint checked: `http://127.0.0.1:8080/api/v1/epochs/latest/parameters`.
-- Observed response: **HTTP 404**. The previously checked `/epochs/parameters` and `/blocks/latest` endpoints also returned 404.
-- No Yaci DevKit instance was available on the checked local ports; no Yaci container was running.
-- Consequently the raw `cost_models_raw.PlutusV2` response is NOT AVAILABLE, no PlutusV2 ledger preflight passed, and the runner was not executed against a ledger.
-- Evaluation endpoint errors without explicit Plutus failure evidence remain `HARNESS_OR_SETUP_FAILURE`; only explicit Plutus V2 failures are classified as validator rejection. Competing/replayed spends are classified as ledger conflicts only when the returned error explicitly identifies a spent/missing/conflicting input.
-- **No transaction was built, signed or submitted to any ledger.** No public Preprod/Mainnet endpoint, wallet, live B1 UTxO, workflow or CI run was used.
+#### Corrected read-only discovery — 2 January 2027
+
+The initial check used the wrong host port. Host port 8080 belongs to a separate Materios service and correctly returned 404; it was not the Yaci Store endpoint.
+
+A separately provisioned Yaci DevKit container was then discovered:
+
+- Container: `io6-t01-pv11-yaci-cli-1`
+- Image: `bloxbean/yaci-cli:0.12.0-beta5` (DevKit build banner: commit `29e0000`)
+- Compose project: `io6-t01-pv11`
+- Host Store API: `http://127.0.0.1:18080/api/v1`
+- Host Ogmios mapping: `127.0.0.1:11337`
+- Store latest parameters endpoint: `GET /epochs/latest/parameters` — HTTP 200.
+- Store latest block endpoint: `GET /blocks/latest` — HTTP 200.
+- Protocol major version: **11**.
+- `cost_models_raw.PlutusV2`: **332 entries; all 332 are integers**.
+- Raw parameters response SHA-256: `69A5143F2E31283AC02FE612C9A2B3E6972F0B75B82537F77B95282B0C1FC6E8`.
+- Latest block observed: slot `3395`, epoch `5`, timestamp `1798870353`, hash `9789f7928e7e31d15ad6b98de6a9c49e9b61586c7c7af0415fe009453c684f19`.
+
+This is a **read-only Plutus V2 preflight PASS** for the raw parameter vector. The Store configuration also exposed an important evaluator boundary:
+
+- DevKit node mode: `yano-only`.
+- Yaci Store `store.submit.tx-evaluator-mode=scalus`.
+- Configured Ogmios URL: `http://localhost:1337`, but no Ogmios process was observed; the host mapping returned connection reset.
+- Therefore this was **not** the workflow's Ogmios-evaluator configuration and must not be reported as Ogmios or Haskell-ledger evaluation evidence.
+
+The container was later observed as `Exited (137)`. Docker events show a stop sequence: SIGTERM at `2027-01-02T07:13:28+01:00`, followed by SIGKILL and exit 137 at `07:13:38+01:00`; Docker inspect reported `OOMKilled=false`. The stop occurred outside this worktree/task execution; no actor is attributed. The container has not been restarted or modified by Agent B.
+
+The local wallet bootstrap did not complete because the Store endpoint became unavailable before Lucid could fetch protocol parameters. A random mnemonic was generated only in memory; no wallet manifest was written, no seed was printed or persisted, and no transaction was built, signed or submitted.
+
+No Yaci configuration, Compose file, container, volume or external `E:\\AI\\04-TOOLS\\Yaci-DevKit-IO6-T01` file was modified. Temporary Node/Yaci/Lucid tooling was installed only under `/tmp/io6-yaci-tools`. No public Preprod/Mainnet endpoint, user wallet, live B1 UTxO, workflow or CI run was used.
+
+#### Ledger execution status
+
+The trace was **not run**. The discovered instance was Yano-only/Scalus rather than Ogmios, and it was stopped before the ephemeral wallet could be initialized. The required setup/transition/replay evidence, transaction refs, script evaluation reports and final two-lock chain state have therefore not been produced.
+
+Evaluation endpoint errors without explicit Plutus failure evidence remain `HARNESS_OR_SETUP_FAILURE`; only explicit Plutus V2 failures are classified as validator rejection. Competing/replayed spends are classified as ledger conflicts only when the returned error explicitly identifies a spent/missing/conflicting input.
 
 ### Qualification decision
 
-The CEK and export evidence qualify the implementation structure, but the specified T01 evidence packet also requires native local-ledger evidence for initialization, transition, two-lock isolation, competing-spend/replay conflict, raw protocol parameters and failure-layer classification. These ledger observations have not been produced.
+The implementation, CEK and script-export evidence qualify the structural mechanics. The raw local Yaci protocol-parameter preflight also passed read-only. The T01 evidence packet still requires actual ledger initialization, transition, two-lock isolation, competing-spend/replay conflict, and failure-layer observations. Those have not been produced.
 
 Therefore:
 
 - `T01 IMPLEMENTATION: PRESENT`
-- `T01 CEK: PASS`
+- `T01 CEK: PASS — 25 ASSERTIONS`
 - `T01 SCRIPT EXPORT: PASS`
-- `T01 LOCAL YACI / PLUTUS V2 PREFLIGHT: BLOCKED — HARNESS_OR_SETUP_FAILURE`
+- `T01 LOCAL YACI RAW PLUTUS V2 PREFLIGHT: PASS — READ-ONLY, PV11, 332/332 INTEGER ENTRIES`
+- `T01 YACI EVALUATOR QUALIFICATION: BLOCKED — YANO-ONLY / SCALUS; OGMIOS NOT VERIFIED`
+- `T01 EPHEMERAL WALLET INITIALIZATION: NOT COMPLETED`
+- `T01 LEDGER TRACE: NOT EXECUTED`
 - `T01 LEDGER EVIDENCE: NOT PRODUCED`
 - `T01 OVERALL: NOT YET QUALIFIED / NO FULL PASS CLAIM`
 
@@ -206,6 +237,6 @@ A T01 pass would still not prove quantity-partition correctness, protected-right
 - Dedicated source branch and worktree remain isolated from `work/immortal-green-closure` and Agent C's lane.
 - The seven-path scoped handoff was used; no path outside its allowlist was edited.
 - The implementation and CEK test are complete within the current task's scope; local script export is verified.
-- The ledger stage is blocked by the absence of a local Yaci service and the required raw Plutus V2 protocol parameters. Do not treat this as a validator rejection or as a T01 pass.
+- The raw PV11 Plutus V2 parameter preflight passed read-only against the dedicated local Yaci Store endpoint at `127.0.0.1:18080` (332/332 integer entries). The Yano-only/Scalus evaluator was not qualified as the required Ogmios/native evaluator, and the container was subsequently stopped externally (SIGTERM then SIGKILL; OOMKilled=false). No wallet manifest or ledger transaction was produced. Do not treat the parameter preflight alone as a T01 ledger pass.
 - The separate `AUTONOMOUS-PROGRESS-01` qualification remains required to demonstrate ongoing operation after one-time founder bootstrap, redundant keepers, missed-wakeup recovery and restart continuity.
 - No IO6 profile adoption, public Preprod use, wallet operation, production deployment, merge, CI/workflow dispatch, or end-to-end autonomy claim is authorized.
