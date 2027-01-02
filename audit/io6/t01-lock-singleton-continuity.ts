@@ -26,7 +26,9 @@ const CARDANO_INTEGRATION_DIR = resolve(REPO_ROOT, 'audit', 'cardano-integration
 const requireFromCardanoIntegration = createRequire(
   join(CARDANO_INTEGRATION_DIR, 'package.json'),
 )
-const lucidModulePath = requireFromCardanoIntegration.resolve('@lucid-evolution/lucid')
+const lucidModulePath = process.env.IO6_T01_LUCID_PACKAGE
+  ? resolve(process.env.IO6_T01_LUCID_PACKAGE)
+  : requireFromCardanoIntegration.resolve('@lucid-evolution/lucid')
 const lucidModule = await import(pathToFileURL(lucidModulePath).href)
 
 const {
@@ -40,7 +42,10 @@ const {
   validatorToScriptHash,
 } = lucidModule
 
-const API = (process.env.IO6_YACI_API ?? 'http://127.0.0.1:8080/api/v1').replace(/\/$/, '')
+const API = (process.env.IO6_YACI_API ?? 'http://127.0.0.1:18080/api/v1').replace(/\/$/, '')
+const ARTIFACT_DIR = resolve(
+  process.env.IO6_T01_ARTIFACT_DIR ?? resolve(REPO_ROOT, 'plutus', 'out'),
+)
 const WALLET_CANDIDATES = [
   process.env.IO6_YACI_WALLET_PATH,
   join(tmpdir(), 'immortal-yaci-test-wallet.json'),
@@ -449,10 +454,10 @@ async function main() {
   }
 
   const lockValidatorEnvelope = JSON.parse(
-    readFileSync(resolve(REPO_ROOT, 'plutus', 'out', 'io6LockState.plutus.json'), 'utf8'),
+    readFileSync(join(ARTIFACT_DIR, 'io6LockState.plutus.json'), 'utf8'),
   ) as { type?: string; cborHex?: string }
   const markerPolicyEnvelope = JSON.parse(
-    readFileSync(resolve(REPO_ROOT, 'plutus', 'out', 'io6LockMarkerMintPolicy.plutus.json'), 'utf8'),
+    readFileSync(join(ARTIFACT_DIR, 'io6LockMarkerMintPolicy.plutus.json'), 'utf8'),
   ) as { type?: string; cborHex?: string }
 
   if (lockValidatorEnvelope.type !== 'PlutusScriptV2' || !lockValidatorEnvelope.cborHex ||
