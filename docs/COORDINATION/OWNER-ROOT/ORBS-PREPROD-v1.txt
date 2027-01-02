@@ -1,0 +1,9 @@
+IMMORTAL-OWNER-ROOT-BINDING-v1
+repository=LiberoNuvola/Immortal-Protocol
+repository_id=1010938083
+github_owner_id=211559156
+network=cardano-preprod
+authority_class=OWNER_AUTHORIZED_PREPROD_GENESIS
+cardano_address=addr_test1qp5lufttvlv0zxpz5d9j2z4chgn3hhkm2y76lx0xrzmtez2vdw4kh93zkwpqapr6nnnu5q8aakyr76ks9cl40wvaf96sqdraw4
+record_id=immortal-orbs-preprod-a16653c13a6142b9
+nonce=ed19de14c795c4a2c054d483ef43f3903bcfa32ba8de73b42984c0ea7a37bfc8
