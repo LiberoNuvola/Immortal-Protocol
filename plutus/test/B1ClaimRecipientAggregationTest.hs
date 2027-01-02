@@ -335,6 +335,34 @@ balancedAlternateStakePayoutInfo =
         }
     _ -> balancedUnrelatedClaimantInfo
 
+balancedAdaOnlyPayoutInfo :: TxInfo
+balancedAdaOnlyPayoutInfo =
+  case txInfoOutputs balancedUnrelatedClaimantInfo of
+    [poolOutput, prizeOutput, payoutOutput, ownerChange] ->
+      balancedUnrelatedClaimantInfo
+        { txInfoOutputs =
+            [ poolOutput
+            , prizeOutput
+            , payoutOutput
+                { txOutValue = singleton adaSymbol adaToken 2_500_000 }
+            , ownerChange
+            ]
+        }
+    _ -> balancedUnrelatedClaimantInfo
+
+balancedMultiplePoolInputsInfo :: TxInfo
+balancedMultiplePoolInputsInfo =
+  let
+    duplicatePoolInput =
+      TxInInfo
+        (TxOutRef (TxId (rawBytes [14])) 0)
+        (scriptOut poolHash mempty)
+  in
+    balancedUnrelatedClaimantInfo
+      { txInfoInputs =
+          duplicatePoolInput : txInfoInputs balancedUnrelatedClaimantInfo
+      }
+
 balancedUnrelatedClaimantInfoMintPositive :: TxInfo
 balancedUnrelatedClaimantInfoMintPositive =
   let
@@ -594,6 +622,12 @@ main = do
     "negative Oracle price is rejected"
   assert (not (evalAccepts (applyDirectSettlementCheck missingOracleStateInfo 50_000_000)))
     "Oracle quote without the exact singleton state NFT is rejected"
+  assert (not (evalAccepts (applyDirectSettlementCheck balancedMultiplePoolInputsInfo 50_000_000)))
+    "multiple Pool spending inputs are rejected as ambiguous for source attribution"
+  assert (evalAccepts (applyDirectSettlementCheck balancedAdaOnlyPayoutInfo 0))
+    "ADA-only enterprise output contributes zero Direct-USDM settlement value"
+  assert (not (evalAccepts (applyDirectSettlementCheck balancedAdaOnlyPayoutInfo 50_000_000)))
+    "ADA cannot satisfy a positive Direct-USDM payout"
   assert (not (evalAccepts (applyDirectSettlementCheck balancedUnrelatedClaimantInfo 49_000_000)))
     "exact weighted settlement rejects a one-unit underpayment"
   assert (not (evalAccepts (applyDirectSettlementCheck balancedUnrelatedClaimantInfo 51_000_000)))
