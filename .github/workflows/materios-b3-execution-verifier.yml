@@ -15,6 +15,7 @@ on:
   push:
     branches:
       - work/immortal-green-closure
+      - work/b3a-finality-proof-capture-20270102
     paths:
       - "poc/materios-execution-verifier/**"
       - "poc/materios-checkpoint/**"
@@ -23,9 +24,11 @@ on:
   pull_request:
     branches:
       - b1-hardening
+      - work/immortal-green-closure
     paths:
       - "poc/materios-execution-verifier/**"
       - "poc/materios-checkpoint/**"
+      - "poc/materios-grandpa/**"
       - ".github/workflows/materios-b3-execution-verifier.yml"
 
 jobs:
@@ -178,6 +181,10 @@ jobs:
       - name: Typecheck GRANDPA verifier
         working-directory: poc/materios-grandpa
         run: npm run typecheck
+
+      - name: Run GRANDPA verifier unit and adversarial tests
+        working-directory: poc/materios-grandpa
+        run: npm test
 
       - name: Compare public Materios RPC justification retention
         env:

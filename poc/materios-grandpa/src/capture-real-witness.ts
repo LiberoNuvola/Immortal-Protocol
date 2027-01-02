@@ -3,17 +3,21 @@
  *
  * Evidence extraction + independent verification only:
  * - current public RPC is the project-documented /rpc endpoint;
- * - finds a real FRNK justification attached to a recent block;
- * - reads the GRANDPA authority set/set-id at that exact block;
- * - verifies signatures, quorum and GRANDPA vote ancestry with the existing verifier;
+ * - prefers the SDK outer grandpa_proveFinality proof for the exact primary
+ *   finalized checkpoint and verifies its (B,F] header bridge;
+ * - falls back to a block-attached/subscription justification only as a
+ *   single-block proof of that justification's own target;
+ * - reads the GRANDPA authority set/set-id as untrusted runtime-API evidence;
+ * - verifies signatures, quorum and both ancestry paths against that observed
+ *   authority snapshot, without claiming authority-set provenance;
  * - also probes recent session-committee inherent blocks for a real
  *   selection_inputs_hash commitment.
  *
  * IMPORTANT:
- * Verification against an authority set returned by state_call is not, by
- * itself, authenticated authority-set provenance. The B3-A authority-transition
- * boundary therefore remains OPEN unless the transition proof is independently
- * authenticated.
+ * A PASS in this capture is only a cryptographic check against an authority
+ * snapshot returned by the untrusted RPC. It does not authenticate that
+ * snapshot, its transition history, or a PRE-RICH round-to-checkpoint binding.
+ * The B3-A authority-transition boundary therefore remains OPEN.
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -24,16 +28,16 @@ import { fileURLToPath } from "node:url";
 import {
   decodeGrandpaJustification,
 } from "./grandpa.js";
-import { decodeMateriosHeaderFromReader } from "./ancestry.js";
 import {
-  verifyFinality,
-} from "./verifier.js";
+  decodeFinalityProof,
+  verifyFinalityProof,
+  type GrandpaFinalityProof,
+} from "./finalityProof.js";
 import {
   nobleEd25519,
 } from "./crypto.js";
 import {
   bytesToHex,
-  ScaleReader,
 } from "./scale.js";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -845,9 +849,111 @@ async function main(): Promise<void> {
     justificationHex: string;
     justificationSha256: string;
   };
-  let witnessSource: "chain_getBlock.justifications" | "grandpa_proveFinality" | "grandpa_subscribeJustifications";
+  let witnessSource:
+    | "chain_getBlock.justifications"
+    | "grandpa_proveFinality"
+    | "grandpa_subscribeJustifications";
+  let finalityProof: GrandpaFinalityProof;
+  let finalityCheckpoint: {
+    blockHash: string;
+    blockNumber: bigint;
+    source: "primary-finalized-head" | "justification-target";
+  };
+  let finalityProofTransport:
+    | "grandpa_proveFinality"
+    | "chain_getBlock.justifications"
+    | "grandpa_subscribeJustifications";
+  let encodedFinalityProofHex: string | null = null;
+  let proveFinalityError: string | null = null;
 
-  if (witnessedBlocks.length > 0) {
+  // Prefer the SDK-native outer FinalityProof for the exact primary finalized
+  // checkpoint. It may justify a later descendant F and carry the (B,F] header
+  // bridge; never discard that bridge and silently verify only F.
+  let encodedProof: unknown = null;
+  try {
+    encodedProof = await rpc<unknown>(
+      "grandpa_proveFinality",
+      [finalizedHeightNumber],
+    );
+  } catch (error) {
+    proveFinalityError =
+      error instanceof Error ? error.message : String(error);
+    if (!proveFinalityError.includes("-32601 Method not found")) {
+      throw error;
+    }
+    console.log("grandpa_proveFinality is not exposed; checking attached justifications");
+  }
+
+  if (encodedProof !== null && encodedProof !== undefined) {
+    if (
+      typeof encodedProof !== "string" ||
+      !/^0x[0-9a-fA-F]+$/.test(encodedProof) ||
+      (encodedProof.length - 2) % 2 !== 0
+    ) {
+      throw new Error("grandpa_proveFinality returned malformed SCALE hex");
+    }
+
+    encodedFinalityProofHex = encodedProof.toLowerCase();
+    finalityProof = decodeFinalityProof(
+      hexToBytes(encodedFinalityProofHex, "grandpa_proveFinality"),
+    );
+
+    const proofBlockHash = "0x" + bytesToHex(finalityProof.block);
+    const proofHeader = await getHeader(proofBlockHash);
+    const proofBlockNumber = parseBlockNumber(
+      proofHeader.number,
+      "grandpa_proveFinality target block number",
+    );
+    const proofBlock = await rpc<SignedBlock>("chain_getBlock", [proofBlockHash]);
+    if (!proofBlock?.block?.header) {
+      throw new Error("grandpa_proveFinality target header unavailable");
+    }
+    if (
+      parseBlockNumber(
+        proofBlock.block.header.number,
+        "proof target header number",
+      ) !== proofBlockNumber
+    ) {
+      throw new Error("grandpa_proveFinality target header number mismatch");
+    }
+
+    const decodedProofJustification = decodeGrandpaJustification(
+      finalityProof.justification,
+    );
+    if (
+      decodedProofJustification.commit.targetNumber !== proofBlockNumber ||
+      "0x" + bytesToHex(decodedProofJustification.commit.targetHash) !== proofBlockHash
+    ) {
+      throw new Error(
+        "grandpa_proveFinality outer block does not match inner justification target",
+      );
+    }
+
+    witness = {
+      blockNumber: proofBlockNumber,
+      blockHash: proofBlockHash,
+      header: proofBlock.block.header,
+      justificationHex: "0x" + bytesToHex(finalityProof.justification),
+      justificationSha256: sha256Hex(
+        "0x" + bytesToHex(finalityProof.justification),
+      ),
+    };
+    witnessSource = "grandpa_proveFinality";
+    finalityProofTransport = "grandpa_proveFinality";
+    finalityCheckpoint = {
+      blockHash: finalizedHash,
+      blockNumber: finalizedHeight,
+      source: "primary-finalized-head",
+    };
+
+    console.log(
+      "decoded full GRANDPA FinalityProof:",
+      "checkpoint=" + finalizedHeight.toString(),
+      "target=" + proofBlockNumber.toString(),
+      "unknownHeaders=" + finalityProof.unknownHeaders.length,
+      "justificationBytes=" + finalityProof.justification.length,
+    );
+  } else if (witnessedBlocks.length > 0) {
     const firstWitness = witnessedBlocks[0]!;
     const witnessJustification = extractGrandpaJustification(
       firstWitness.signed,
@@ -865,210 +971,156 @@ async function main(): Promise<void> {
       justificationSha256: sha256Hex(witnessJustification),
     };
     witnessSource = "chain_getBlock.justifications";
+    finalityProofTransport = "chain_getBlock.justifications";
+    // A block-attached justification proves its own target. It does not
+    // silently claim to prove the later primary finalized head.
+    finalityCheckpoint = {
+      blockHash: witness.blockHash,
+      blockNumber: witness.blockNumber,
+      source: "justification-target",
+    };
+    finalityProof = {
+      block: hexToBytes(witness.blockHash, "attached justification target"),
+      justification: hexToBytes(
+        witness.justificationHex,
+        "attached GRANDPA justification",
+      ),
+      unknownHeaders: [],
+    };
   } else {
-    console.log("dense scan found no attached justification; probing grandpa_proveFinality");
-    let encodedProof: unknown = null;
-    let proveFinalityError: string | null = null;
+    console.log("dense scan found no attached justification; trying GRANDPA justification subscription");
+    let liveWitness: { blockHash: string; justificationHex: string };
     try {
-      encodedProof = await rpc<unknown>(
-        "grandpa_proveFinality",
-        [finalizedHeightNumber],
-      );
+      liveWitness = await waitForJustificationNotification();
     } catch (error) {
-      proveFinalityError =
+      const subscriptionError =
         error instanceof Error ? error.message : String(error);
-      if (!proveFinalityError.includes("-32601 Method not found")) throw error;
-      console.log("grandpa_proveFinality is not exposed; trying GRANDPA justification subscription");
+      const proveFinalityMissing =
+        proveFinalityError !== null &&
+        proveFinalityError.includes("-32601 Method not found");
+      const subscriptionMethodMissing =
+        subscriptionError.includes("-32601 Method not found");
+      const diagnosticStatus =
+        proveFinalityMissing && subscriptionMethodMissing
+          ? "BLOCKED_GRANDPA_RPC_METHODS_NOT_EXPOSED"
+          : "BLOCKED_NO_GRANDPA_JUSTIFICATION_SOURCE";
+      const outDir = join(HERE, "..", "out");
+      mkdirSync(outDir, { recursive: true });
+      const diagnosticPath = join(
+        outDir,
+        "MateriosGrandpaRpcCapabilityDiagnostic.json",
+      );
+      const diagnostic = {
+        schema_version: "materios-grandpa-rpc-capability-diagnostic-v1",
+        status: diagnosticStatus,
+        captured_at: new Date().toISOString(),
+        chain_id: CHAIN_ID,
+        rpc_endpoint: RPC,
+        reference_rpc_endpoint: PRIMARY_RPC,
+        reference_binding: {
+          status: RPC === PRIMARY_RPC
+            ? "SAME_ENDPOINT"
+            : "MATCHED_BEFORE_WITNESS_RETRIEVAL",
+          cryptographic_finality_verified: false,
+        },
+        finalized_head: {
+          block_number: finalizedHeight.toString(),
+          block_hash: finalizedHash,
+          state_root: finalizedHeader.stateRoot,
+        },
+        genesis_hash: genesisHash,
+        probes: {
+          chain_getBlock_justifications: {
+            lookback_start: scanStart,
+            lookback_end: finalizedHeightNumber,
+            blocks_scanned: recentBlocks.length,
+            blocks_with_grandpa_justification: witnessedBlocks.map((block) => ({
+              block_number: block.number,
+              block_hash: block.hash,
+            })),
+            status: "NO_FRNK_JUSTIFICATION_IN_SCANNED_BLOCKS",
+          },
+          grandpa_proveFinality: {
+            status: proveFinalityMissing
+              ? "METHOD_NOT_FOUND"
+              : proveFinalityError
+                ? "ERROR"
+                : "NO_PROOF_RETURNED",
+            error: proveFinalityError,
+          },
+          grandpa_subscribeJustifications: {
+            status: subscriptionMethodMissing ? "METHOD_NOT_FOUND" : "ERROR",
+            error: subscriptionError,
+          },
+        },
+        claim: {
+          cryptographic_finality_verified: false,
+          authority_set_provenance_verified: false,
+          overall_b3a_status: "OPEN",
+        },
+        non_claim:
+          "This diagnostic records RPC capability responses only. It is not a GRANDPA justification, a finality proof, or evidence that the finalized head is independently authenticated.",
+      };
+      writeFileSync(
+        diagnosticPath,
+        JSON.stringify(diagnostic, null, 2) + "\n",
+        "utf8",
+      );
+      console.error(
+        "GRANDPA_WITNESS_UNAVAILABLE:",
+        diagnosticStatus,
+        "diagnostic:",
+        diagnosticPath,
+      );
+      throw new Error(
+        "No verifiable GRANDPA justification source is available. " +
+        "A machine-readable diagnostic was written to " +
+        diagnosticPath,
+      );
     }
 
+    const liveHeader = await getHeader(liveWitness.blockHash);
+    const liveBlockNumber = parseBlockNumber(
+      liveHeader.number,
+      "GRANDPA subscription target block number",
+    );
+    const liveJustification = decodeGrandpaJustification(
+      hexToBytes(liveWitness.justificationHex, "GRANDPA subscription justification"),
+    );
     if (
-      typeof encodedProof === "string" &&
-      /^0x[0-9a-fA-F]+$/.test(encodedProof) &&
-      (encodedProof.length - 2) % 2 === 0
+      liveJustification.commit.targetNumber !== liveBlockNumber ||
+      "0x" + bytesToHex(liveJustification.commit.targetHash) !== liveWitness.blockHash
     ) {
-      const proofReader = new ScaleReader(hexToBytes(encodedProof, "grandpa_proveFinality"));
-      const proofBlockHash = "0x" + bytesToHex(proofReader.readBytes(32));
-      const justificationLength = proofReader.readCompact();
-      if (
-        justificationLength <= 0n ||
-        justificationLength > BigInt(proofReader.remaining) ||
-        justificationLength > 16n * 1024n * 1024n
-      ) {
-        throw new Error("grandpa_proveFinality returned invalid justification length");
-      }
-      const proofJustification = proofReader.readBytes(Number(justificationLength));
-      const unknownHeaderCount = proofReader.readCompact();
-      if (unknownHeaderCount > 10_000n) {
-        throw new Error("grandpa_proveFinality returned too many unknown headers");
-      }
-      const proofHeaders = [];
-      for (let i = 0n; i < unknownHeaderCount; i += 1n) {
-        proofHeaders.push(decodeMateriosHeaderFromReader(proofReader));
-      }
-      proofReader.assertEof();
-
-      const proofHeader = await getHeader(proofBlockHash);
-      const proofBlockNumber = parseBlockNumber(
-        proofHeader.number,
-        "grandpa_proveFinality target block number",
-      );
-      const proofBlock = await rpc<SignedBlock>("chain_getBlock", [proofBlockHash]);
-      if (!proofBlock?.block?.header) {
-        throw new Error("grandpa_proveFinality target header unavailable");
-      }
-      if (parseBlockNumber(proofBlock.block.header.number, "proof target header number") !== proofBlockNumber) {
-        throw new Error("grandpa_proveFinality target header number mismatch");
-      }
-      const decodedProofJustification = decodeGrandpaJustification(proofJustification);
-      if (
-        decodedProofJustification.commit.targetNumber !== proofBlockNumber ||
-        "0x" + bytesToHex(decodedProofJustification.commit.targetHash) !== proofBlockHash
-      ) {
-        throw new Error("grandpa_proveFinality proof target does not match justification commit");
-      }
-
-      witness = {
-        blockNumber: proofBlockNumber,
-        blockHash: proofBlockHash,
-        header: proofBlock.block.header,
-        justificationHex: "0x" + bytesToHex(proofJustification),
-        justificationSha256: sha256Hex("0x" + bytesToHex(proofJustification)),
-      };
-      witnessSource = "grandpa_proveFinality";
-      console.log(
-        "decoded GRANDPA finality proof:",
-        "target=" + proofBlockNumber.toString(),
-        "unknownHeaders=" + proofHeaders.length,
-        "justificationBytes=" + proofJustification.length,
-      );
-    } else {
-      let liveWitness: { blockHash: string; justificationHex: string };
-      try {
-        liveWitness = await waitForJustificationNotification();
-      } catch (error) {
-        const subscriptionError =
-          error instanceof Error ? error.message : String(error);
-        const proveFinalityMissing =
-          proveFinalityError !== null &&
-          proveFinalityError.includes("-32601 Method not found");
-        const subscriptionMethodMissing =
-          subscriptionError.includes("-32601 Method not found");
-        const diagnosticStatus =
-          proveFinalityMissing && subscriptionMethodMissing
-            ? "BLOCKED_GRANDPA_RPC_METHODS_NOT_EXPOSED"
-            : "BLOCKED_NO_GRANDPA_JUSTIFICATION_SOURCE";
-        const outDir = join(HERE, "..", "out");
-        mkdirSync(outDir, { recursive: true });
-        const diagnosticPath = join(
-          outDir,
-          "MateriosGrandpaRpcCapabilityDiagnostic.json",
-        );
-        const diagnostic = {
-          schema_version: "materios-grandpa-rpc-capability-diagnostic-v1",
-          status: diagnosticStatus,
-          captured_at: new Date().toISOString(),
-          chain_id: CHAIN_ID,
-          rpc_endpoint: RPC,
-          reference_rpc_endpoint: PRIMARY_RPC,
-          reference_binding: {
-            status: RPC === PRIMARY_RPC
-              ? "SAME_ENDPOINT"
-              : "MATCHED_BEFORE_WITNESS_RETRIEVAL",
-            cryptographic_finality_verified: false,
-          },
-          finalized_head: {
-            block_number: finalizedHeight.toString(),
-            block_hash: finalizedHash,
-            state_root: finalizedHeader.stateRoot,
-          },
-          genesis_hash: genesisHash,
-          probes: {
-            chain_getBlock_justifications: {
-              lookback_start: scanStart,
-              lookback_end: finalizedHeightNumber,
-              blocks_scanned: recentBlocks.length,
-              blocks_with_grandpa_justification: witnessedBlocks.map((block) => ({
-                block_number: block.number,
-                block_hash: block.hash,
-              })),
-              status:
-                witnessedBlocks.length > 0
-                  ? "AVAILABLE"
-                  : "NO_FRNK_JUSTIFICATION_IN_SCANNED_BLOCKS",
-            },
-            grandpa_proveFinality: {
-              status:
-                encodedProof !== null
-                  ? "RETURNED"
-                  : proveFinalityMissing
-                    ? "METHOD_NOT_FOUND"
-                    : proveFinalityError
-                      ? "ERROR"
-                      : "NO_PROOF_RETURNED",
-              error: proveFinalityError,
-            },
-            grandpa_subscribeJustifications: {
-              status: subscriptionMethodMissing
-                ? "METHOD_NOT_FOUND"
-                : "ERROR",
-              error: subscriptionError,
-            },
-          },
-          claim: {
-            cryptographic_finality_verified: false,
-            authority_set_provenance_verified: false,
-            overall_b3a_status: "OPEN",
-          },
-          non_claim:
-            "This diagnostic records RPC capability responses only. It is not a GRANDPA justification, a finality proof, or evidence that the finalized head is independently authenticated.",
-        };
-        writeFileSync(
-          diagnosticPath,
-          JSON.stringify(diagnostic, null, 2) + "\n",
-          "utf8",
-        );
-        console.error(
-          "GRANDPA_WITNESS_UNAVAILABLE:",
-          diagnosticStatus,
-          "diagnostic:",
-          diagnosticPath,
-        );
-        throw new Error(
-          "No verifiable GRANDPA justification source is available. " +
-          "A machine-readable diagnostic was written to " +
-          diagnosticPath,
-        );
-      }
-
-      const liveHeader = await getHeader(liveWitness.blockHash);
-      const liveBlockNumber = parseBlockNumber(
-        liveHeader.number,
-        "GRANDPA subscription target block number",
-      );
-      const liveJustification = decodeGrandpaJustification(
-        hexToBytes(liveWitness.justificationHex, "GRANDPA subscription justification"),
-      );
-      if (
-        liveJustification.commit.targetNumber !== liveBlockNumber ||
-        "0x" + bytesToHex(liveJustification.commit.targetHash) !== liveWitness.blockHash
-      ) {
-        throw new Error("GRANDPA subscription target does not match justification commit");
-      }
-
-      witness = {
-        blockNumber: liveBlockNumber,
-        blockHash: liveWitness.blockHash,
-        header: liveHeader,
-        justificationHex: liveWitness.justificationHex,
-        justificationSha256: sha256Hex(liveWitness.justificationHex),
-      };
-      witnessSource = "grandpa_subscribeJustifications";
-      console.log(
-        "captured live GRANDPA justification:",
-        liveBlockNumber.toString(),
-        liveWitness.blockHash,
-      );
+      throw new Error("GRANDPA subscription target does not match justification commit");
     }
+
+    witness = {
+      blockNumber: liveBlockNumber,
+      blockHash: liveWitness.blockHash,
+      header: liveHeader,
+      justificationHex: liveWitness.justificationHex,
+      justificationSha256: sha256Hex(liveWitness.justificationHex),
+    };
+    witnessSource = "grandpa_subscribeJustifications";
+    finalityProofTransport = "grandpa_subscribeJustifications";
+    finalityCheckpoint = {
+      blockHash: witness.blockHash,
+      blockNumber: witness.blockNumber,
+      source: "justification-target",
+    };
+    finalityProof = {
+      block: hexToBytes(witness.blockHash, "subscription justification target"),
+      justification: hexToBytes(
+        witness.justificationHex,
+        "subscription GRANDPA justification",
+      ),
+      unknownHeaders: [],
+    };
+    console.log(
+      "captured live GRANDPA justification:",
+      liveBlockNumber.toString(),
+      liveWitness.blockHash,
+    );
   }
 
   console.log(
@@ -1137,10 +1189,7 @@ async function main(): Promise<void> {
   const setId = decodeSetId(setIdHex);
 
   const justification = decodeGrandpaJustification(
-    hexToBytes(
-      witness.justificationHex,
-      "GRANDPA justification",
-    ),
+    finalityProof.justification,
   );
 
   const cryptoVerification = {
@@ -1148,44 +1197,41 @@ async function main(): Promise<void> {
     signedWeight: null as string | null,
     totalWeight: null as string | null,
     round: justification.round.toString(),
+    checkpointBridgeVerified: false,
+    justificationAncestryVerified: false,
+    authoritySetProvenanceVerified: false,
+    authoritySetSourceBlockHash: witness.blockHash,
     error: null as string | null,
   };
 
   try {
-    const result = await verifyFinality(
+    const result = await verifyFinalityProof(
       {
         chainId: CHAIN_ID,
-        genesisHash: hexToBytes(
-          genesisHash,
-          "genesis hash",
-        ),
+        genesisHash: hexToBytes(genesisHash, "genesis hash"),
         blockHash: hexToBytes(
-          witness.blockHash,
-          "witness block hash",
+          finalityCheckpoint.blockHash,
+          "requested finality checkpoint block hash",
         ),
-        blockNumber: witness.blockNumber,
+        blockNumber: finalityCheckpoint.blockNumber,
       },
-      justification,
+      finalityProof,
       {
         chainId: CHAIN_ID,
-        genesisHash: hexToBytes(
-          genesisHash,
-          "genesis hash",
-        ),
+        genesisHash: hexToBytes(genesisHash, "genesis hash"),
         setId,
         authorities,
       },
       nobleEd25519,
-      {
-        verifyAncestry: true,
-      },
     );
 
     cryptoVerification.status = "PASS";
     cryptoVerification.signedWeight =
-      result.signedWeight.toString();
+      result.finalizedBlock.signedWeight.toString();
     cryptoVerification.totalWeight =
-      result.totalWeight.toString();
+      result.finalizedBlock.totalWeight.toString();
+    cryptoVerification.checkpointBridgeVerified = true;
+    cryptoVerification.justificationAncestryVerified = true;
   } catch (error) {
     cryptoVerification.error =
       error instanceof Error
@@ -1245,6 +1291,32 @@ async function main(): Promise<void> {
       block_hash: finalizedHash,
       state_root: finalizedHeader.stateRoot,
     },
+    checkpoint: {
+      source: finalityCheckpoint.source,
+      block_number: finalityCheckpoint.blockNumber.toString(),
+      block_hash: finalityCheckpoint.blockHash,
+      state_root: finalityCheckpoint.source === "primary-finalized-head"
+        ? finalizedHeader.stateRoot
+        : witness.header.stateRoot,
+    },
+    finality_proof: {
+      transport: finalityProofTransport,
+      outer_scale_proof_present: encodedFinalityProofHex !== null,
+      outer_scale_proof_sha256: encodedFinalityProofHex === null
+        ? null
+        : sha256Hex(encodedFinalityProofHex),
+      finalized_target_block_number:
+        justification.commit.targetNumber.toString(),
+      finalized_target_block_hash: "0x" + bytesToHex(finalityProof.block),
+      unknown_header_count: finalityProof.unknownHeaders.length,
+      unknown_headers: finalityProof.unknownHeaders.map((header) => ({
+        block_number: header.number.toString(),
+        block_hash: "0x" + bytesToHex(header.hash),
+        parent_hash: "0x" + bytesToHex(header.parentHash),
+      })),
+      checkpoint_to_target_bridge_verified:
+        cryptoVerification.checkpointBridgeVerified,
+    },
     witness: {
       source: witnessSource,
       block_number: witness.blockNumber.toString(),
@@ -1264,6 +1336,9 @@ async function main(): Promise<void> {
       signer_count:
         justification.commit.precommits.length,
       authority_set: {
+        source: "GrandpaApi state_call at justification target; untrusted RPC evidence",
+        source_block_hash: witness.blockHash,
+        provenance_verified: false,
         set_id: setId.toString(),
         authorities: authorities.map((authority) => ({
           public_key: bytesToHex(authority.publicKey),
@@ -1293,14 +1368,20 @@ async function main(): Promise<void> {
       ),
     },
     b3a_claim: {
-      cryptographic_finality:
+      cryptographic_finality_against_rpc_observed_authorities:
         cryptoVerification.status === "PASS",
+      checkpoint_to_target_bridge_verified:
+        cryptoVerification.checkpointBridgeVerified,
+      single_authority_set_fragment_only: true,
+      multi_fragment_authority_transition_chain_verified: false,
+      authority_set_provenance_verified: false,
       authority_transition_provenance: false,
       overall_status:
-        cryptoVerification.status === "PASS" &&
-        transitionWitness !== null
+        cryptoVerification.status === "PASS"
           ? "OPEN_AUTHORITY_PROVENANCE"
           : "OPEN",
+      non_claim:
+        "A PASS verifies signatures, quorum, justification ancestry and (when supplied) the outer checkpoint-to-target header bridge against the authority snapshot returned by the untrusted RPC. It does not authenticate that authority set, its transition history, or a Cardano round-to-checkpoint binding.",
     },
   };
 

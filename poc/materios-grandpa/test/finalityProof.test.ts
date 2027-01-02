@@ -367,6 +367,62 @@ describe("B3 standard GRANDPA FinalityProof decoder", () => {
     });
   });
 
+  it("rejects a missing checkpoint bridge when the justification target is a descendant", async () => {
+    const checkpoint = header(100n, new Uint8Array(32));
+    const finalized = header(102n, new Uint8Array(32).fill(0xee));
+    const proof = decodeFinalityProof(
+      encodeFinalityProofForTest(
+        finalized.hash,
+        encodeGrandpaJustification(justificationFor(finalized)),
+        [],
+      ),
+    );
+
+    await expect(
+      verifyFinalityProof(
+        {
+          chainId: "materios",
+          genesisHash: state().genesisHash,
+          blockHash: checkpoint.hash,
+          blockNumber: checkpoint.number,
+        },
+        proof,
+        state(),
+        alwaysValidCrypto,
+      ),
+    ).rejects.toMatchObject({
+      code: "CHECKPOINT_BRIDGE_REQUIRED",
+    });
+  });
+
+  it("rejects an outer bridge whose first header does not descend from the requested checkpoint", async () => {
+    const checkpoint = header(100n, new Uint8Array(32));
+    const disconnected = header(101n, new Uint8Array(32).fill(0xff));
+    const proof = decodeFinalityProof(
+      encodeFinalityProofForTest(
+        disconnected.hash,
+        encodeGrandpaJustification(justificationFor(disconnected)),
+        [disconnected],
+      ),
+    );
+
+    await expect(
+      verifyFinalityProof(
+        {
+          chainId: "materios",
+          genesisHash: state().genesisHash,
+          blockHash: checkpoint.hash,
+          blockNumber: checkpoint.number,
+        },
+        proof,
+        state(),
+        alwaysValidCrypto,
+      ),
+    ).rejects.toMatchObject({
+      code: "CHECKPOINT_BRIDGE_PARENT_MISMATCH",
+    });
+  });
+
   it("rejects a non-sequential checkpoint bridge", async () => {
     const checkpoint =
       header(
