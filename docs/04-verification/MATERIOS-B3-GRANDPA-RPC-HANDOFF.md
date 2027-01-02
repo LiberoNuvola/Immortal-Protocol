@@ -377,3 +377,43 @@ let finality_proof_provider =
 Pass these into `crate::rpc::FullDeps`. Reuse the same `shared_voter_state` in `GrandpaParams` rather than constructing an unrelated second instance.
 
 No selector logic, no new proof format, and no change to consensus rules is involved.
+
+
+## 2027-01-02 — capture integration and exact SDK proof semantics
+
+The capture implementation now prefers `grandpa_proveFinality(B)` for the
+exact finalized checkpoint `B` observed through the primary reference RPC.
+It decodes the complete SCALE `FinalityProof<Header>`, preserves the outer
+`block = F`, embedded justification, and ordered `unknown_headers` in
+`(B,F]`, then invokes the existing `verifyFinalityProof` boundary.
+
+The behavior is pinned against Polkadot SDK revision
+`c455194a2ae2f613c1c671e00dbf397b83ed8171`:
+`FinalityProof.block` identifies the descendant block `F` justified by the
+inner GRANDPA justification; the returned headers bridge the requested block
+`B` to `F`. The capture must not reinterpret `F` as `B` or discard
+`unknown_headers`.
+
+If `grandpa_proveFinality` is unavailable, the capture falls back to an
+attached or subscribed FRNK justification. That fallback is explicitly bound
+only to its own target block, with an empty outer bridge; it does not claim to
+prove the later primary finalized head.
+
+The evidence packet now records the requested checkpoint, proof transport,
+outer-proof digest (when available), target block, complete unknown-header
+summary, and whether the checkpoint-to-target bridge passed. Two negative
+tests additionally reject a missing bridge and a first header disconnected
+from the requested checkpoint. The workflow now executes the full
+`poc/materios-grandpa` test suite, not only TypeScript typechecking.
+
+**Trust boundary unchanged:** GRANDPA signatures/quorum and both ancestry paths
+are checked against the authority snapshot returned by Materios
+`state_call`. That snapshot is still untrusted RPC evidence. A passing capture
+does not authenticate the genesis authority set, authority-set transitions,
+or the semantic binding from a PRE-RICH round to a checkpoint. B3-A remains
+OPEN until those proofs are independently authenticated. This capture also
+does not implement a multi-fragment authority-transition chain across several
+set changes.
+
+No upstream Materios node RPC wiring was changed by this patch. No live capture,
+workflow run, Cardano transaction, deployment, or V3 modification is claimed.
