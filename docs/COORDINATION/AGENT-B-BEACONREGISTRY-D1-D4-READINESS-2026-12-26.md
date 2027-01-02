@@ -4274,3 +4274,29 @@ The records are historical and their own authority qualifiers remain in force. T
 - OAR/Genesis Release authority: **NOT ISSUABLE YET**.
 
 The prior incorrect address is not reused. This entry authorizes no transaction, wallet signing, key generation, deployment, policy update or Mainnet use. The next safe step is to present the exact ORBS challenge to the owner for review and proof-of-possession signing; any signature must be over the exact bytes and digest, not a retyped or modified variant.
+
+
+### 10.56 — Canonical ORBS v1 challenge materialized in PR (2027-01-02)
+
+**Classification:** CHALLENGE PUBLISHED / BOTH OWNER PROOFS PENDING / NO ROOT ENROLLMENT. This section records the exact canonical message file created after the owner selected the historically evidenced wallet address in §10.55. It supersedes the earlier draft nonce/challenge file supplied before this materialization. Only the exact bytes below are eligible for signatures.
+
+- Canonical repository path: `docs/COORDINATION/OWNER-ROOT/ORBS-PREPROD-v1.txt`
+- Record ID: `immortal-orbs-preprod-a16653c13a6142b9`
+- Network/scope: `cardano-preprod` / `OWNER_AUTHORIZED_PREPROD_GENESIS`
+- Wallet address: the exact §10.55 resolved Preprod Shelley address.
+- Canonical message length: **442 bytes**, UTF-8, no BOM, LF line endings and exactly one final LF.
+- SHA-256 of the exact 442 canonical message bytes: `64da5d205b238faabbfe55373dc038ca53f1040f305f17331cf143a76d7b02a0`.
+- CIP-30 `signData` payload: hex encoding of those same 442 bytes, supplied in the companion owner-facing envelope artifact; do not sign the surrounding envelope or a retyped version.
+- Creation commit: `32a9d989904d0bbece62aafd5c04e344524a315f`; the GitHub commit API reports `verification.verified=false`, `reason=unsigned`. It is only publication of the challenge file and is **not** accepted as the owner's GitHub proof.
+
+The random 256-bit nonce is unique to this challenge. Any change to the message, address, record ID or nonce invalidates both proof artifacts and requires a newly generated challenge. The nonce is public challenge material, not a credential or secret.
+
+#### Required owner actions / acceptance tests
+
+1. **Cardano proof:** use the nominated address to produce a CIP-8 `COSE_Sign1` via the wallet's CIP-30 `signData` operation over the exact message bytes. The returned key/signature object must verify cryptographically, and the protected address/public-key binding must match the nominated Preprod address. A transaction signature or transaction submission does not satisfy this requirement.
+2. **GitHub proof:** create a commit signed by the owner's personal GPG or SSH key registered to the repository-owner account. The signed commit's tree must contain the exact file at the path above; GitHub must report the commit signature as verified and map its signing key to the expected owner account. The unsigned publication commit above is not sufficient. A later owner-signed commit may retain the file unchanged in its tree and include a proof receipt or attestation referencing the exact digest.
+3. **Cross-channel equality:** verify both signatures against the same SHA-256 digest and exact ORBS bytes. Reject two artifacts that merely mention the same address but sign different bytes.
+4. **Lifecycle checks:** check signing-key status, wallet-key control, challenge freshness/one-time use and the owner-root relying policy. A historical GitHub Verified state alone is not a permanent revocation check.
+5. **No side effects:** no UTxO spend, transaction, mint, deployment, OAR issuance or Genesis Release authority is created by these signatures.
+
+Until both signatures have been supplied and independently verified, `R_O` remains **DRAFT / UNVERIFIABLE**. A successful CIP-8 signature alone does not establish the GitHub owner binding; a successful GitHub signature alone does not establish control of the Cardano address. No source, ABI, V3, workflow, ledger or wallet state was changed in publishing this challenge.
