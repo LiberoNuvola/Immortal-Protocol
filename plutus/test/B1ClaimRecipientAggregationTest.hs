@@ -796,6 +796,19 @@ evalAccepts compiled =
     Right _ -> True
     Left _ -> False
 
+reportEvalBudget label compiled =
+  let measured = evaluateCompiledCode compiled
+      outcome =
+        case evalResult measured of
+          Right _ -> "accept"
+          Left _ -> "reject"
+  in
+    putStrLn
+      ( "CEK_BUDGET " <> label
+          <> " outcome=" <> outcome
+          <> " " <> show (evalResultBudget measured)
+      )
+
 {-# INLINABLE pairedClaimMarginCheck #-}
 pairedClaimMarginCheck :: BuiltinData -> BuiltinData -> BuiltinUnit
 pairedClaimMarginCheck beforeData afterData =
@@ -818,7 +831,7 @@ pairedClaimMarginCheck beforeData afterData =
         (protectedAfter PlutusPrelude.- protectedBefore))
 
 compiledPairedClaimMarginCheck =
-  $(PlutusTx.compile [|| pairedClaimMarginCheck ||])
+  $$(PlutusTx.compile [|| pairedClaimMarginCheck ||])
 
 applyPairedClaimMarginCheck extraAtomic =
   let
@@ -1013,5 +1026,11 @@ main = do
   assert (not (evalAccepts (applyPoolClaimValidator d9AndR1Fail)))
     "compiled B1PrizePool validator rejects the combined D9/R1 failure"
 
-  putStrLn "D9 RESULT: source-exclusive Oracle settlement plus paired Prize/Pool Claim and D9 x R1 matrix passed"
+  reportEvalBudget
+    "PrizeValidator D9+R1 positive fixture"
+    (applyPrizeClaimValidator d9AndR1Pass)
+  reportEvalBudget
+    "B1PrizePool D9+R1 positive fixture"
+    (applyPoolClaimValidator d9AndR1Pass)
 
+  putStrLn "D9 RESULT: source-exclusive Oracle settlement plus paired Prize/Pool Claim and D9 x R1 matrix passed"
