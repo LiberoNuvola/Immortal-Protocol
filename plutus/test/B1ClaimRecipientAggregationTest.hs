@@ -13,7 +13,14 @@ import qualified PlutusTx
 import qualified PlutusTx.Builtins as Builtins
 import qualified PlutusTx.Lift as Lift
 import PlutusCore.Version (plcVersion100)
-import PlutusTx.Prelude (BuiltinByteString, BuiltinUnit, check, unsafeFromBuiltinData)
+import qualified PlutusTx.Prelude as PlutusPrelude
+import PlutusTx.Prelude
+  ( BuiltinByteString
+  , BuiltinData
+  , BuiltinUnit
+  , check
+  , unsafeFromBuiltinData
+  )
 import PlutusTx.Test (EvalResult (..), evaluateCompiledCode)
 import PlutusLedgerApi.V1.Address (Address (..))
 import PlutusLedgerApi.V1.Credential
@@ -35,13 +42,31 @@ import PlutusLedgerApi.V1.Value
   , valueOf
   )
 import PlutusLedgerApi.V2 (ScriptHash (..))
-import PlutusLedgerApi.V2.Contexts (TxInInfo (..), TxInfo (..))
+import PlutusLedgerApi.V2.Contexts
+  ( ScriptContext (..)
+  , ScriptPurpose (..)
+  , TxInInfo (..)
+  , TxInfo (..)
+  )
 import PlutusLedgerApi.V1.Scripts (Datum (..))
 import PlutusLedgerApi.V2.Tx (OutputDatum (..), TxOut (..))
 import qualified PlutusTx.AssocMap as AssocMap
 
 import OracleTypes (OracleStateId (..), OracleQuote (..), OracleDatum (..))
+import GameRules (defaultPrizeTable)
+import Types
+  ( PrizeDatum (..)
+  , PrizeAction (..)
+  , PrizeStatus (..)
+  , BeaconStatus (..)
+  , BeaconTarget (..)
+  , B1PrizePoolDatum (..)
+  , B1PrizePoolAction (..)
+  )
 import qualified B1PrizePool
+import qualified B1LegacyAdapter
+import qualified PreRichEconomicProfile
+import qualified PrizeValidator
 
 rawBytes :: [Integer] -> Builtins.BuiltinByteString
 rawBytes =
@@ -64,6 +89,24 @@ settlementPolicy = rawBytes (replicate 28 0x34)
 
 settlementName :: Builtins.BuiltinByteString
 settlementName = rawBytes [0x53, 0x45, 0x54, 0x54, 0x4c, 0x45]
+
+-- Exact approved Preprod tUSDM policy and asset name used by the V2 profile.
+approvedDirectPolicy :: Builtins.BuiltinByteString
+approvedDirectPolicy =
+  rawBytes [0xe6, 0x75, 0xb4, 0x6e, 0x4d, 0x22, 0x42, 0xc9, 0x91, 0xa8, 0x93, 0x2a, 0x99, 0xdb, 0x30, 0x44, 0xe8, 0x05, 0x15, 0xae, 0x14, 0xb4, 0xc4, 0xcc, 0xf6, 0xb3, 0xf4, 0xc9]
+
+approvedDirectName :: Builtins.BuiltinByteString
+approvedDirectName =
+  rawBytes [0x00, 0x14, 0xdf, 0x10, 0x74, 0x55, 0x53, 0x44, 0x4d]
+
+ticketPolicy :: Builtins.BuiltinByteString
+ticketPolicy = rawBytes (replicate 28 0x41)
+
+ticketName :: Builtins.BuiltinByteString
+ticketName = rawBytes [0x54, 0x49, 0x43, 0x4b, 0x45, 0x54, 0x2d, 0x31]
+
+otherPkh :: PubKeyHash
+otherPkh = PubKeyHash (rawBytes (replicate 28 0x42))
 
 poolHashBytes :: Builtins.BuiltinByteString
 poolHashBytes = rawBytes (replicate 28 0x33)
@@ -90,6 +133,10 @@ settlementQuote :: OracleQuote
 settlementQuote =
   OracleQuote settlementPolicy settlementName 1_000_000 1_500 oraclePublisher
 
+directQuote :: OracleQuote
+directQuote =
+  OracleQuote approvedDirectPolicy approvedDirectName 100 1_500 oraclePublisher
+
 oracleOutput :: TxOut
 oracleOutput =
   TxOut
@@ -103,6 +150,18 @@ oracleOutput =
 oracleReference :: TxInInfo
 oracleReference =
   TxInInfo (TxOutRef (TxId (rawBytes [5])) 0) oracleOutput
+
+directOracleOutput :: TxOut
+directOracleOutput =
+  oracleOutput
+    { txOutDatum =
+        OutputDatum
+          (Datum (PlutusTx.toBuiltinData (OracleQuoteSet [directQuote])))
+    }
+
+directOracleReference :: TxInInfo
+directOracleReference =
+  TxInInfo (TxOutRef (TxId (rawBytes [7])) 0) directOracleOutput
 
 oracleReferenceWithDatum :: OracleDatum -> TxInInfo
 oracleReferenceWithDatum datum =
@@ -158,6 +217,212 @@ scriptOut hash value =
     value
     (OutputDatum (Datum (PlutusTx.toBuiltinData (0 :: Integer))))
     Nothing
+
+prizeClaimInputRef :: TxOutRef
+prizeClaimInputRef = TxOutRef (TxId (rawBytes [21])) 0
+
+poolClaimInputRef :: TxOutRef
+poolClaimInputRef = TxOutRef (TxId (rawBytes [22])) 0
+
+ticketInputRef :: TxOutRef
+ticketInputRef = TxOutRef (TxId (rawBytes [23])) 0
+
+prizeDatumBeforeClaim :: PrizeDatum
+prizeDatumBeforeClaim =
+  PrizeDatum
+    { pdTicketPolicy = ticketPolicy
+    , pdTicketName = ticketName
+    , pdPlayerCommitment = rawBytes [1, 2, 3]
+    , pdPriceUsdm = 1
+    , pdCommitment = rawBytes [4, 5, 6]
+    , pdGameVersion = rawBytes [7]
+    , pdTicketNonce = 1
+    , pdPrizeAmount = 50
+    , pdPaymentPolicy = approvedDirectPolicy
+    , pdPaymentName = approvedDirectName
+    , pdStatus = Revealed
+    , pdResult = rawBytes [9, 8, 7]
+    , pdPrizeTier = 1
+    , pdBeaconTarget = BeaconTarget 0 1 (rawBytes [10]) (rawBytes [11])
+    , pdBeaconStatus = BeaconReady
+    , pdBeaconValue = rawBytes [12, 13]
+    , pdMcHash = rawBytes [14]
+    , pdMateriosContext = rawBytes [15]
+    , pdPrizePoolHash = poolHashBytes
+    , pdIssuedAt = 100
+    , pdExpiresAt = 3_000
+    , pdRow1Tier = 1
+    , pdRow2Tier = 1
+    }
+
+prizeDatumAfterClaim :: PrizeDatum
+prizeDatumAfterClaim =
+  prizeDatumBeforeClaim { pdStatus = Claimed }
+
+poolDatumBeforeClaim :: B1PrizePoolDatum
+poolDatumBeforeClaim =
+  B1DirectUsdmV2Datum 100 50 0 0 0 0 0 prizeHash
+
+poolDatumAfterClaim :: Integer -> B1PrizePoolDatum
+poolDatumAfterClaim extraAtomic =
+  B1DirectUsdmV2Datum
+    (50 - div extraAtomic 10_000)
+    0 0 0 0 0 0 prizeHash
+
+directAssetValue :: Integer -> Value
+directAssetValue quantity =
+  singleton
+    (CurrencySymbol approvedDirectPolicy)
+    (TokenName approvedDirectName)
+    quantity
+
+ticketNftValue :: Value
+ticketNftValue =
+  singleton
+    (CurrencySymbol ticketPolicy)
+    (TokenName ticketName)
+    1
+
+prizeDatumOut :: Value -> PrizeDatum -> TxOut
+prizeDatumOut value datum =
+  TxOut
+    (scriptAddress prizeHash)
+    value
+    (OutputDatum (Datum (PlutusTx.toBuiltinData datum)))
+    Nothing
+
+poolDatumOut :: Value -> B1PrizePoolDatum -> TxOut
+poolDatumOut value datum =
+  TxOut
+    (scriptAddress poolHash)
+    value
+    (OutputDatum (Datum (PlutusTx.toBuiltinData datum)))
+    Nothing
+
+-- Synthetic paired-validator CEK fixture. Spending Value is conserved, but
+-- ledger minimum-ADA and Preprod UTxO admissibility are intentionally outside
+-- this test's claim; no ledger-validity conclusion is inferred from this data.
+-- D9 fails when the payout goes to the same payment key with a staking
+-- credential. R1 fails when one additional Direct-USDM sub-unit leaves Pool.
+pairedClaimInfo :: Bool -> Integer -> TxInfo
+pairedClaimInfo alternate extraAtomic =
+  let
+    ada n = singleton adaSymbol adaToken n
+    poolInputValue =
+      singleton (CurrencySymbol poolPolicy) (TokenName poolName) 1
+        <> directAssetValue 1_000_000
+        <> ada 7_500_000
+    poolOutputValue =
+      singleton (CurrencySymbol poolPolicy) (TokenName poolName) 1
+        <> directAssetValue (500_000 - extraAtomic)
+        <> ada 5_000_000
+    prizeValue = ada 2_000_000
+    ticketInputValue = ticketNftValue <> ada 2_500_000
+    canonicalPayoutValue = directAssetValue 500_000 <> ada 2_500_000
+    alternatePayoutValue =
+      directAssetValue 500_000 <> ticketNftValue
+        <> ada (if extraAtomic == 0 then 5_000_000 else 4_000_000)
+    ownerChangeValue =
+      ticketNftValue <> ada (if extraAtomic == 0 then 2_500_000 else 1_500_000)
+    extraOutput =
+      if extraAtomic == 0
+        then []
+        else
+          [ pubkeyOut
+              (Address (PubKeyCredential otherPkh) Nothing)
+              (directAssetValue extraAtomic <> ada 1_000_000)
+          ]
+    payoutOutput =
+      pubkeyOut
+        (if alternate then ownerStakingAddress else enterpriseAddress)
+        (if alternate then alternatePayoutValue else canonicalPayoutValue)
+    ownerChangeOutputs =
+      if alternate then [] else [pubkeyOut ownerStakingAddress ownerChangeValue]
+    poolInput =
+      TxInInfo poolClaimInputRef (poolDatumOut poolInputValue poolDatumBeforeClaim)
+    prizeInput =
+      TxInInfo prizeClaimInputRef (prizeDatumOut prizeValue prizeDatumBeforeClaim)
+    ticketInput =
+      TxInInfo ticketInputRef (pubkeyOut ownerStakingAddress ticketInputValue)
+    poolOutput =
+      poolDatumOut poolOutputValue (poolDatumAfterClaim extraAtomic)
+    prizeOutput =
+      prizeDatumOut prizeValue prizeDatumAfterClaim
+    outputs =
+      [poolOutput, prizeOutput, payoutOutput] <> ownerChangeOutputs <> extraOutput
+  in
+    TxInfo
+      [poolInput, prizeInput, ticketInput]
+      [directOracleReference]
+      outputs
+      mempty
+      mempty
+      []
+      AssocMap.empty
+      (interval (POSIXTime 1_000) (POSIXTime 2_000))
+      [ownerPkh]
+      AssocMap.empty
+      AssocMap.empty
+      (TxId (rawBytes [24]))
+
+applyPrizeClaimValidator info =
+  let
+    ctx = ScriptContext info (Spending prizeClaimInputRef)
+    p0 =
+      PlutusTx.unsafeApplyCode PrizeValidator.compiledValidatorFactory
+        (Lift.liftCode plcVersion100 poolHash)
+    p1 =
+      PlutusTx.unsafeApplyCode p0
+        (Lift.liftCode plcVersion100 defaultPrizeTable)
+    p2 =
+      PlutusTx.unsafeApplyCode p1
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData (OracleStateId oraclePolicy oracleName)))
+    p3 =
+      PlutusTx.unsafeApplyCode p2
+        (Lift.liftCode plcVersion100 oraclePublisher)
+    p4 =
+      PlutusTx.unsafeApplyCode p3
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData prizeDatumBeforeClaim))
+    p5 =
+      PlutusTx.unsafeApplyCode p4
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData Claim))
+  in
+    PlutusTx.unsafeApplyCode p5
+      (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData ctx))
+
+applyPoolClaimValidator info =
+  let
+    ctx = ScriptContext info (Spending poolClaimInputRef)
+    p0 =
+      PlutusTx.unsafeApplyCode B1PrizePool.compiledDirectUsdmV2ValidatorFactory
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData prizeHash))
+    p1 =
+      PlutusTx.unsafeApplyCode p0
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData (OracleStateId oraclePolicy oracleName)))
+    p2 =
+      PlutusTx.unsafeApplyCode p1
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData oraclePublisher))
+    p3 =
+      PlutusTx.unsafeApplyCode p2
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData poolPolicy))
+    p4 =
+      PlutusTx.unsafeApplyCode p3
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData poolName))
+    p5 =
+      PlutusTx.unsafeApplyCode p4
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData approvedDirectPolicy))
+    p6 =
+      PlutusTx.unsafeApplyCode p5
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData approvedDirectName))
+    p7 =
+      PlutusTx.unsafeApplyCode p6
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData poolDatumBeforeClaim))
+    p8 =
+      PlutusTx.unsafeApplyCode p7
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData (TicketClaimed 50)))
+  in
+    PlutusTx.unsafeApplyCode p8
+      (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData ctx))
 
 -- A synthetic TxInfo slice with full Value conservation. The claimant spends
 -- 100 units from an address with a staking credential, while the Pool supplies
@@ -531,6 +796,43 @@ evalAccepts compiled =
     Right _ -> True
     Left _ -> False
 
+{-# INLINABLE pairedClaimMarginCheck #-}
+pairedClaimMarginCheck :: BuiltinData -> BuiltinData -> BuiltinUnit
+pairedClaimMarginCheck beforeData afterData =
+  let
+    before = unsafeFromBuiltinData beforeData :: B1PrizePoolDatum
+    after = unsafeFromBuiltinData afterData :: B1PrizePoolDatum
+    deltaEev = ppTotalLiquidity after PlutusPrelude.- ppTotalLiquidity before
+    protectedBefore =
+      B1LegacyAdapter.b1PoolProtectedCapital
+        PreRichEconomicProfile.preRichEconomicProfileV1
+        before
+    protectedAfter =
+      B1LegacyAdapter.b1PoolProtectedCapital
+        PreRichEconomicProfile.preRichEconomicProfileV1
+        after
+  in
+    check
+      (B1LegacyAdapter.b1DirectClaimMarginValid
+        deltaEev
+        (protectedAfter PlutusPrelude.- protectedBefore))
+
+compiledPairedClaimMarginCheck =
+  $(PlutusTx.compile [|| pairedClaimMarginCheck ||])
+
+applyPairedClaimMarginCheck extraAtomic =
+  let
+    p0 =
+      PlutusTx.unsafeApplyCode compiledPairedClaimMarginCheck
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData poolDatumBeforeClaim))
+  in
+    PlutusTx.unsafeApplyCode p0
+      (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData (poolDatumAfterClaim extraAtomic)))
+
+pairedClaimInfoBalanced info =
+  foldr ((<>) . txOutValue . txInInfoResolved) mempty (txInfoInputs info)
+    == foldr ((<>) . txOutValue) mempty (txInfoOutputs info)
+
 assert :: Bool -> String -> IO ()
 assert condition label =
   if condition
@@ -660,5 +962,56 @@ main = do
   assert (evalAccepts (applyDirectSettlementCheck balancedUnrelatedClaimantInfoMintNegative 0))
     "negative net burn disqualifies the settlement asset"
 
-  putStrLn "D9 RESULT: source-exclusive asset qualification and exact aggregate Oracle settlement vectors passed"
+  let
+    d9AndR1Pass = pairedClaimInfo False 0
+    d9FailR1Pass = pairedClaimInfo True 0
+    d9PassR1Fail = pairedClaimInfo False 10_000
+    d9AndR1Fail = pairedClaimInfo True 10_000
+
+  assert (pairedClaimInfoBalanced d9AndR1Pass)
+    "paired Claim positive fixture conserves the complete spending Value"
+  assert (pairedClaimInfoBalanced d9FailR1Pass)
+    "D9-only negative fixture conserves the complete spending Value"
+  assert (pairedClaimInfoBalanced d9PassR1Fail)
+    "R1-only negative fixture conserves the complete spending Value"
+  assert (pairedClaimInfoBalanced d9AndR1Fail)
+    "combined D9/R1 negative fixture conserves the complete spending Value"
+
+  assert (evalAccepts (applyDirectSettlementCheck d9AndR1Pass 50_000_000))
+    "paired Claim positive fixture satisfies source-exclusive D9 settlement"
+  assert (evalAccepts (applyPairedClaimMarginCheck 0))
+    "paired Claim positive fixture satisfies the shared R1 margin"
+  assert (evalAccepts (applyPrizeClaimValidator d9AndR1Pass))
+    "compiled PrizeValidator accepts the complete Direct-USDM V2 Claim"
+  assert (evalAccepts (applyPoolClaimValidator d9AndR1Pass))
+    "compiled B1PrizePool validator accepts the same complete Direct-USDM V2 Claim"
+
+  assert (evalAccepts (applyDirectSettlementCheck d9FailR1Pass 0))
+    "D9-only negative fixture excludes the staking-credential payout"
+  assert (evalAccepts (applyPairedClaimMarginCheck 0))
+    "D9-only negative fixture retains a valid R1 margin"
+  assert (not (evalAccepts (applyPrizeClaimValidator d9FailR1Pass)))
+    "compiled PrizeValidator rejects a Claim that fails D9 while R1 remains valid"
+  assert (not (evalAccepts (applyPoolClaimValidator d9FailR1Pass)))
+    "compiled B1PrizePool validator rejects the same D9-only failure"
+
+  assert (evalAccepts (applyDirectSettlementCheck d9PassR1Fail 50_000_000))
+    "R1-only negative fixture still satisfies the exact D9 settlement"
+  assert (not (evalAccepts (applyPairedClaimMarginCheck 10_000)))
+    "R1-only negative fixture erodes Direct EEV by one more sub-unit than ProtectedCapital"
+  assert (not (evalAccepts (applyPrizeClaimValidator d9PassR1Fail)))
+    "compiled PrizeValidator rejects a D9-valid Claim that violates R1"
+  assert (not (evalAccepts (applyPoolClaimValidator d9PassR1Fail)))
+    "compiled B1PrizePool validator rejects the same R1-only failure"
+
+  assert (evalAccepts (applyDirectSettlementCheck d9AndR1Fail 0))
+    "combined negative fixture fails D9 source-qualified settlement"
+  assert (not (evalAccepts (applyPairedClaimMarginCheck 10_000)))
+    "combined negative fixture also violates the R1 margin"
+  assert (not (evalAccepts (applyPrizeClaimValidator d9AndR1Fail)))
+    "compiled PrizeValidator rejects the combined D9/R1 failure"
+  assert (not (evalAccepts (applyPoolClaimValidator d9AndR1Fail)))
+    "compiled B1PrizePool validator rejects the combined D9/R1 failure"
+
+  putStrLn "D9 RESULT: source-exclusive Oracle settlement plus paired Prize/Pool Claim and D9 x R1 matrix passed"
 
