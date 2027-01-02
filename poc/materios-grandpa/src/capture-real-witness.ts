@@ -3,17 +3,21 @@
  *
  * Evidence extraction + independent verification only:
  * - current public RPC is the project-documented /rpc endpoint;
- * - finds a real FRNK justification attached to a recent block;
- * - reads the GRANDPA authority set/set-id at that exact block;
- * - verifies signatures, quorum and GRANDPA vote ancestry with the existing verifier;
+ * - prefers the SDK outer grandpa_proveFinality proof for the exact primary
+ *   finalized checkpoint and verifies its (B,F] header bridge;
+ * - falls back to a block-attached/subscription justification only as a
+ *   single-block proof of that justification's own target;
+ * - reads the GRANDPA authority set/set-id as untrusted runtime-API evidence;
+ * - verifies signatures, quorum and both ancestry paths against that observed
+ *   authority snapshot, without claiming authority-set provenance;
  * - also probes recent session-committee inherent blocks for a real
  *   selection_inputs_hash commitment.
  *
  * IMPORTANT:
- * Verification against an authority set returned by state_call is not, by
- * itself, authenticated authority-set provenance. The B3-A authority-transition
- * boundary therefore remains OPEN unless the transition proof is independently
- * authenticated.
+ * A PASS in this capture is only a cryptographic check against an authority
+ * snapshot returned by the untrusted RPC. It does not authenticate that
+ * snapshot, its transition history, or a PRE-RICH round-to-checkpoint binding.
+ * The B3-A authority-transition boundary therefore remains OPEN.
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -1332,6 +1336,9 @@ async function main(): Promise<void> {
       signer_count:
         justification.commit.precommits.length,
       authority_set: {
+        source: "GrandpaApi state_call at justification target; untrusted RPC evidence",
+        source_block_hash: witness.blockHash,
+        provenance_verified: false,
         set_id: setId.toString(),
         authorities: authorities.map((authority) => ({
           public_key: bytesToHex(authority.publicKey),
@@ -1365,6 +1372,8 @@ async function main(): Promise<void> {
         cryptoVerification.status === "PASS",
       checkpoint_to_target_bridge_verified:
         cryptoVerification.checkpointBridgeVerified,
+      single_authority_set_fragment_only: true,
+      multi_fragment_authority_transition_chain_verified: false,
       authority_set_provenance_verified: false,
       authority_transition_provenance: false,
       overall_status:
