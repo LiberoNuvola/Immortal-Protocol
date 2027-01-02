@@ -163,6 +163,22 @@ directOracleReference :: TxInInfo
 directOracleReference =
   TxInInfo (TxOutRef (TxId (rawBytes [7])) 0) directOracleOutput
 
+unrelatedQuote :: OracleQuote
+unrelatedQuote =
+  OracleQuote unrelatedPolicy unrelatedName 2_000_000 1_500 oraclePublisher
+
+multiAssetOracleReference :: TxInInfo
+multiAssetOracleReference =
+  TxInInfo
+    (TxOutRef (TxId (rawBytes [8])) 0)
+    (oracleOutput
+      { txOutDatum =
+          OutputDatum
+            (Datum
+              (PlutusTx.toBuiltinData
+                (OracleQuoteSet [settlementQuote, unrelatedQuote])))
+      })
+
 oracleReferenceWithDatum :: OracleDatum -> TxInInfo
 oracleReferenceWithDatum datum =
   TxInInfo
@@ -258,6 +274,17 @@ prizeDatumBeforeClaim =
 prizeDatumAfterClaim :: PrizeDatum
 prizeDatumAfterClaim =
   prizeDatumBeforeClaim { pdStatus = Claimed }
+
+multiAssetPrizeDatumBeforeClaim :: PrizeDatum
+multiAssetPrizeDatumBeforeClaim =
+  prizeDatumBeforeClaim
+    { pdPaymentPolicy = settlementPolicy
+    , pdPaymentName = settlementName
+    }
+
+multiAssetPrizeDatumAfterClaim :: PrizeDatum
+multiAssetPrizeDatumAfterClaim =
+  multiAssetPrizeDatumBeforeClaim { pdStatus = Claimed }
 
 poolDatumBeforeClaim :: B1PrizePoolDatum
 poolDatumBeforeClaim =
@@ -365,7 +392,76 @@ pairedClaimInfo alternate extraAtomic =
       AssocMap.empty
       (TxId (rawBytes [24]))
 
+-- Full shared-Value paired Claim fixture using two different Pool-only
+-- settlement assets. A is worth 1 USDM per unit; B is worth 2 USDM per unit.
+-- A20 + B15 therefore settles exactly 50 protocol USDM units while the Pool's
+-- approved Direct-USDM balance remains unchanged at 100 sub-units.
+multiAssetPoolDatumAfterClaim :: B1PrizePoolDatum
+multiAssetPoolDatumAfterClaim =
+  B1DirectUsdmV2Datum 100 0 0 0 0 0 0 prizeHash
+
+multiAssetClaimInfo :: Integer -> TxInfo
+multiAssetClaimInfo paidB =
+  let
+    ada n = singleton adaSymbol adaToken n
+    assetA n =
+      singleton (CurrencySymbol settlementPolicy) (TokenName settlementName) n
+    assetB n =
+      singleton (CurrencySymbol unrelatedPolicy) (TokenName unrelatedName) n
+
+    poolInputValue =
+      singleton (CurrencySymbol poolPolicy) (TokenName poolName) 1
+        <> directAssetValue 1_000_000
+        <> assetA 20
+        <> assetB 16
+        <> ada 7_500_000
+    poolOutputValue =
+      singleton (CurrencySymbol poolPolicy) (TokenName poolName) 1
+        <> directAssetValue 1_000_000
+        <> assetB (16 - paidB)
+        <> ada 5_000_000
+    prizeValue = ada 2_000_000
+    ticketInputValue = ticketNftValue <> ada 2_500_000
+    enterprisePayoutValue =
+      assetA 20 <> assetB paidB <> ada 2_500_000
+    ownerChangeValue = ticketNftValue <> ada 2_500_000
+
+    poolInput =
+      TxInInfo poolClaimInputRef
+        (poolDatumOut poolInputValue poolDatumBeforeClaim)
+    prizeInput =
+      TxInInfo prizeClaimInputRef
+        (prizeDatumOut prizeValue multiAssetPrizeDatumBeforeClaim)
+    ticketInput =
+      TxInInfo ticketInputRef
+        (pubkeyOut ownerStakingAddress ticketInputValue)
+    poolOutput =
+      poolDatumOut poolOutputValue multiAssetPoolDatumAfterClaim
+    prizeOutput =
+      prizeDatumOut prizeValue multiAssetPrizeDatumAfterClaim
+    enterprisePayout =
+      pubkeyOut enterpriseAddress enterprisePayoutValue
+    ownerChange =
+      pubkeyOut ownerStakingAddress ownerChangeValue
+  in
+    TxInfo
+      [poolInput, prizeInput, ticketInput]
+      [multiAssetOracleReference]
+      [poolOutput, prizeOutput, enterprisePayout, ownerChange]
+      mempty
+      mempty
+      []
+      AssocMap.empty
+      (interval (POSIXTime 1_000) (POSIXTime 2_000))
+      [ownerPkh]
+      AssocMap.empty
+      AssocMap.empty
+      (TxId (rawBytes [25]))
+
 applyPrizeClaimValidator info =
+  applyPrizeClaimValidatorWithDatum info prizeDatumBeforeClaim
+
+applyPrizeClaimValidatorWithDatum info datum =
   let
     ctx = ScriptContext info (Spending prizeClaimInputRef)
     p0 =
@@ -382,7 +478,7 @@ applyPrizeClaimValidator info =
         (Lift.liftCode plcVersion100 oraclePublisher)
     p4 =
       PlutusTx.unsafeApplyCode p3
-        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData prizeDatumBeforeClaim))
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData datum))
     p5 =
       PlutusTx.unsafeApplyCode p4
         (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData Claim))
@@ -1025,6 +1121,55 @@ main = do
     "compiled PrizeValidator rejects the combined D9/R1 failure"
   assert (not (evalAccepts (applyPoolClaimValidator d9AndR1Fail)))
     "compiled B1PrizePool validator rejects the combined D9/R1 failure"
+
+  let
+    multiAssetExact = multiAssetClaimInfo 15
+    multiAssetUnderpaid = multiAssetClaimInfo 14
+    multiAssetOverpaid = multiAssetClaimInfo 16
+  assert (pairedClaimInfoBalanced multiAssetExact)
+    "multi-asset exact Claim fixture conserves the complete spending Value"
+  assert (pairedClaimInfoBalanced multiAssetUnderpaid)
+    "multi-asset underpayment fixture conserves the complete spending Value"
+  assert (pairedClaimInfoBalanced multiAssetOverpaid)
+    "multi-asset overpayment fixture conserves the complete spending Value"
+  assert
+    (evalAccepts (applyDirectSettlementCheck multiAssetExact 50_000_000))
+    "two Pool-only assets with separate Oracle quotes sum to the exact 50-unit USDM-equivalent payout"
+  assert
+    (not (evalAccepts (applyDirectSettlementCheck multiAssetUnderpaid 50_000_000)))
+    "multi-asset source-qualified settlement rejects the weighted 48-unit underpayment"
+  assert
+    (not (evalAccepts (applyDirectSettlementCheck multiAssetOverpaid 50_000_000)))
+    "multi-asset source-qualified settlement rejects the weighted 52-unit overpayment"
+  assert
+    (evalAccepts
+      (applyPrizeClaimValidatorWithDatum
+        multiAssetExact
+        multiAssetPrizeDatumBeforeClaim))
+    "compiled PrizeValidator accepts exact two-asset Pool-funded Claim settlement"
+  assert
+    (evalAccepts (applyPoolClaimValidator multiAssetExact))
+    "compiled B1PrizePool accepts the same exact two-asset Claim settlement"
+  assert
+    (not
+      (evalAccepts
+        (applyPrizeClaimValidatorWithDatum
+          multiAssetUnderpaid
+          multiAssetPrizeDatumBeforeClaim)))
+    "compiled PrizeValidator rejects multi-asset underpayment"
+  assert
+    (not (evalAccepts (applyPoolClaimValidator multiAssetUnderpaid)))
+    "compiled B1PrizePool rejects the same multi-asset underpayment"
+  assert
+    (not
+      (evalAccepts
+        (applyPrizeClaimValidatorWithDatum
+          multiAssetOverpaid
+          multiAssetPrizeDatumBeforeClaim)))
+    "compiled PrizeValidator rejects multi-asset overpayment"
+  assert
+    (not (evalAccepts (applyPoolClaimValidator multiAssetOverpaid)))
+    "compiled B1PrizePool rejects the same multi-asset overpayment"
 
   reportEvalBudget
     "PrizeValidator D9+R1 positive fixture"

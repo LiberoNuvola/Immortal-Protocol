@@ -25,10 +25,28 @@ import PlutusTx.Prelude
   )
 import PlutusTx.Test (EvalResult (..), evaluateCompiledCode)
 import PlutusLedgerApi.V2 (ScriptHash (..))
+import PlutusLedgerApi.V1.Address (Address (..))
+import PlutusLedgerApi.V1.Credential (Credential (..))
+import PlutusLedgerApi.V1.Crypto (PubKeyHash (..))
+import PlutusLedgerApi.V1.Interval (interval)
+import PlutusLedgerApi.V1.Scripts (Datum (..))
+import PlutusLedgerApi.V1.Time (POSIXTime (..))
+import PlutusLedgerApi.V1.Tx (TxId (..), TxOutRef (..))
+import PlutusLedgerApi.V2.Contexts
+  ( ScriptContext (..)
+  , ScriptPurpose (..)
+  , TxInInfo (..)
+  , TxInfo (..)
+  )
+import PlutusLedgerApi.V2.Tx (OutputDatum (..), TxOut (..))
+import qualified PlutusTx.AssocMap as AssocMap
+import OracleTypes (OracleStateId (..))
 import PlutusLedgerApi.V1.Value
   ( Value
   , CurrencySymbol (..)
   , TokenName (..)
+  , adaSymbol
+  , adaToken
   , singleton
   )
 
@@ -38,6 +56,7 @@ import qualified UniversalEconomicKernel
 import qualified PreRichEconomicProfile
 import Types
   ( B1PrizePoolDatum (..)
+  , B1PrizePoolAction (..)
   , ppTotalLiquidity
   )
 
@@ -181,6 +200,235 @@ directDatum :: B1PrizePoolDatum
 directDatum =
   B1DirectUsdmV2Datum 400 50 2 1 3 10 0 dummyPrizeHash
 
+-- Full compiled B1 V2 FundTreasury fixture. The input/output Pool singleton
+-- and Direct asset are explicit; non-Direct assets are separate Value entries.
+fundPoolPolicy :: Builtins.BuiltinByteString
+fundPoolPolicy = rawBytes (replicate 28 0x51)
+
+fundPoolName :: Builtins.BuiltinByteString
+fundPoolName = rawBytes [0x50, 0x4f, 0x4f, 0x4c]
+
+fundOtherPolicy :: Builtins.BuiltinByteString
+fundOtherPolicy = rawBytes (replicate 28 0x52)
+
+fundOtherName :: Builtins.BuiltinByteString
+fundOtherName = rawBytes [0x4f, 0x54, 0x48, 0x45, 0x52]
+
+fundSourcePkh :: PubKeyHash
+fundSourcePkh = PubKeyHash (rawBytes (replicate 28 0x53))
+
+fundOracleState :: OracleStateId
+fundOracleState = OracleStateId (rawBytes (replicate 28 0x54)) (rawBytes [0x4f, 0x52, 0x41, 0x43, 0x4c, 0x45])
+
+fundOraclePublisher :: PubKeyHash
+fundOraclePublisher = PubKeyHash (rawBytes (replicate 28 0x55))
+
+fundPoolRef :: TxOutRef
+fundPoolRef = TxOutRef (TxId (rawBytes [41])) 0
+
+fundSourceRef :: TxOutRef
+fundSourceRef = TxOutRef (TxId (rawBytes [42])) 0
+
+fundDatumBefore :: B1PrizePoolDatum
+fundDatumBefore =
+  B1DirectUsdmV2Datum 100 0 0 0 0 10 0 dummyPrizeHash
+
+fundDirectValue :: Integer -> Value
+fundDirectValue quantity =
+  singleton (CurrencySymbol approvedPolicy) (TokenName approvedName) quantity
+
+fundOtherValue :: Integer -> Value
+fundOtherValue quantity =
+  singleton (CurrencySymbol fundOtherPolicy) (TokenName fundOtherName) quantity
+
+fundAdaValue :: Integer -> Value
+fundAdaValue quantity = singleton adaSymbol adaToken quantity
+
+fundPoolValue :: Integer -> Integer -> Integer -> Value
+fundPoolValue directQuantity otherQuantity adaQuantity =
+  singleton
+    (CurrencySymbol fundPoolPolicy)
+    (TokenName fundPoolName)
+    1
+    <> fundDirectValue directQuantity
+    <> fundOtherValue otherQuantity
+    <> fundAdaValue adaQuantity
+
+fundScriptOutput :: Value -> B1PrizePoolDatum -> TxOut
+fundScriptOutput value datum =
+  TxOut
+    (Address (ScriptCredential dummyPoolScriptHash) Nothing)
+    value
+    (OutputDatum (Datum (PlutusTx.toBuiltinData datum)))
+    Nothing
+
+dummyPoolScriptHash :: ScriptHash
+dummyPoolScriptHash = ScriptHash (rawBytes (replicate 28 0x56))
+
+fundPubKeyOutput :: Value -> TxOut
+fundPubKeyOutput value =
+  TxOut
+    (Address (PubKeyCredential fundSourcePkh) Nothing)
+    value
+    NoOutputDatum
+    Nothing
+
+makeFundTreasuryContext
+  :: Integer
+  -> Integer
+  -> Integer
+  -> Integer
+  -> Integer
+  -> Integer
+  -> Value
+  -> Value
+  -> Integer
+  -> Integer
+  -> ScriptContext
+makeFundTreasuryContext
+  inputDirect
+  outputDirect
+  inputAda
+  outputAda
+  inputOther
+  outputOther
+  sourceInputValue
+  sourceOutputValue
+  outputLiquidity
+  txByte =
+    let
+      inputPool =
+        TxInInfo fundPoolRef
+          (fundScriptOutput
+            (fundPoolValue inputDirect inputOther inputAda)
+            fundDatumBefore)
+      sourceInput =
+        TxInInfo fundSourceRef (fundPubKeyOutput sourceInputValue)
+      outputDatum =
+        B1DirectUsdmV2Datum outputLiquidity 0 0 0 0 10 0 dummyPrizeHash
+      outputPool =
+        fundScriptOutput
+          (fundPoolValue outputDirect outputOther outputAda)
+          outputDatum
+      sourceOutput = fundPubKeyOutput sourceOutputValue
+      info =
+        TxInfo
+          [inputPool, sourceInput]
+          []
+          [outputPool, sourceOutput]
+          mempty
+          mempty
+          []
+          AssocMap.empty
+          (interval (POSIXTime 1_000) (POSIXTime 2_000))
+          []
+          AssocMap.empty
+          AssocMap.empty
+          (TxId (rawBytes [txByte]))
+    in
+      ScriptContext info (Spending fundPoolRef)
+
+fundPositiveContext :: ScriptContext
+fundPositiveContext =
+  makeFundTreasuryContext
+    1_000_000 1_100_000
+    5_000_000 5_000_000
+    25 25
+    (fundDirectValue 100_000)
+    mempty
+    110
+    43
+
+fundAdaSubstitutionContext :: ScriptContext
+fundAdaSubstitutionContext =
+  makeFundTreasuryContext
+    1_000_000 900_000
+    1_600_000 2_700_000
+    0 0
+    (fundAdaValue 1_100_000)
+    (fundDirectValue 100_000)
+    90
+    44
+
+fundForeignAssetSubstitutionContext :: ScriptContext
+fundForeignAssetSubstitutionContext =
+  makeFundTreasuryContext
+    1_000_000 900_000
+    5_000_000 5_000_000
+    0 100
+    (fundOtherValue 100)
+    (fundDirectValue 100_000)
+    90
+    45
+
+fundNonRepresentableContext :: ScriptContext
+fundNonRepresentableContext =
+  makeFundTreasuryContext
+    1_000_000 1_100_001
+    5_000_000 5_000_000
+    25 25
+    (fundDirectValue 100_001)
+    mempty
+    110
+    46
+
+fundDatumMismatchContext :: ScriptContext
+fundDatumMismatchContext =
+  makeFundTreasuryContext
+    1_000_000 1_100_000
+    5_000_000 5_000_000
+    25 25
+    (fundDirectValue 100_000)
+    mempty
+    109
+    47
+
+fundContextInfo :: ScriptContext -> TxInfo
+fundContextInfo (ScriptContext info _) = info
+
+fundContextBalanced :: ScriptContext -> Bool
+fundContextBalanced ctx =
+  let info = fundContextInfo ctx
+      inputValue =
+        foldr ((<>) . txOutValue . txInInfoResolved) mempty (txInfoInputs info)
+      outputValue =
+        foldr ((<>) . txOutValue) mempty (txInfoOutputs info)
+  in
+    inputValue == outputValue
+
+applyFundTreasuryValidator context =
+  let
+    p0 =
+      PlutusTx.unsafeApplyCode B1PrizePool.compiledDirectUsdmV2ValidatorFactory
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData dummyPrizeHash))
+    p1 =
+      PlutusTx.unsafeApplyCode p0
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData fundOracleState))
+    p2 =
+      PlutusTx.unsafeApplyCode p1
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData fundOraclePublisher))
+    p3 =
+      PlutusTx.unsafeApplyCode p2
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData fundPoolPolicy))
+    p4 =
+      PlutusTx.unsafeApplyCode p3
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData fundPoolName))
+    p5 =
+      PlutusTx.unsafeApplyCode p4
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData approvedPolicy))
+    p6 =
+      PlutusTx.unsafeApplyCode p5
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData approvedName))
+    p7 =
+      PlutusTx.unsafeApplyCode p6
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData fundDatumBefore))
+    p8 =
+      PlutusTx.unsafeApplyCode p7
+        (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData FundTreasury))
+  in
+    PlutusTx.unsafeApplyCode p8
+      (Lift.liftCode plcVersion100 (PlutusTx.toBuiltinData context))
+
 assert :: Bool -> String -> IO ()
 assert condition label =
   if condition
@@ -267,4 +515,26 @@ main = do
   assert (not (evalAccepts (applyExactEevCheck malformedPolicy approvedName malformedPolicyValue 1)))
     "a malformed non-28-byte policy parameter fails closed"
 
-  putStrLn "ALL B1 DIRECT-USDM V2 DATUM / CONVERSION TESTS PASSED"
+  assert (fundContextBalanced fundPositiveContext)
+    "compiled FundTreasury positive fixture conserves the complete Value"
+  assert (fundContextBalanced fundAdaSubstitutionContext)
+    "ADA substitution negative fixture conserves the complete Value"
+  assert (fundContextBalanced fundForeignAssetSubstitutionContext)
+    "foreign-asset substitution negative fixture conserves the complete Value"
+  assert (fundContextBalanced fundNonRepresentableContext)
+    "non-representable Direct-USDM negative fixture conserves the complete Value"
+  assert (fundContextBalanced fundDatumMismatchContext)
+    "mismatched Direct-EEV datum negative fixture conserves the complete Value"
+
+  assert (evalAccepts (applyFundTreasuryValidator fundPositiveContext))
+    "compiled B1 Direct-USDM V2 accepts FundTreasury when physical approved tUSDM increases exactly"
+  assert (not (evalAccepts (applyFundTreasuryValidator fundAdaSubstitutionContext)))
+    "compiled B1 Direct-USDM V2 rejects ADA gain substituted for a physical tUSDM loss"
+  assert (not (evalAccepts (applyFundTreasuryValidator fundForeignAssetSubstitutionContext)))
+    "compiled B1 Direct-USDM V2 rejects a foreign asset gain substituted for a physical tUSDM loss"
+  assert (not (evalAccepts (applyFundTreasuryValidator fundNonRepresentableContext)))
+    "compiled B1 Direct-USDM V2 fails closed when the continuing Pool has a non-representable tUSDM quantity"
+  assert (not (evalAccepts (applyFundTreasuryValidator fundDatumMismatchContext)))
+    "compiled B1 Direct-USDM V2 rejects a continuing datum that understates the physical Direct EEV"
+
+  putStrLn "ALL B1 DIRECT-USDM V2 DATUM / CONVERSION / FUND-TREASURY TESTS PASSED"
